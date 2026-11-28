@@ -611,3 +611,129 @@ that reads lowest on the cells of its table, which favours the bar. The recipe's
 mean of two seeds, the bar a single fit. The screen's predictions of the steps' gain missed on
 the forecaster's side, so rows 1 to 3 may be pessimistic too. A rehearsal of the held-out
 reading on a cut at 2022 is declared after this run.
+
+## 2026-11-28 — measured: the recipe leads the trees on the folds that did not choose it; the turbine's own hours add nothing to it
+
+**Question.** As declared above: does the recipe lead on the folds that did not choose it, from
+the start and from 47 hours; does a new farm's answer lead its bar once corrected by the
+turbine's own hours; do the steps saturate on fold 0 within 128,000?
+
+**Conditions.** Declared at `654cad415`. Two sessions on one Colab card each (RTX PRO 6000), four
+compiled fits at once: 5.7 and 6.5 hours, the card 97–98 % busy. Results archives `5054bc6f…`
+and `b3e2ef5a…`, each fit's adapters kept. The corrections and the reading on the Mac, 22
+minutes. Validation numbers, tier M.
+
+*Plausibility.* All 30 fits reached their steps with every adapter kept, finite losses and a
+falling loss (the first five logs' mean 0.069–0.127, the last five's 0.057–0.104). Each record
+names the declared arm, rank, rate, steps and seed, and none was fitted on a turbine it answers.
+Every cell and every own hour was answered. Fold 0's answers equal the screen's on every cell at
+every kept adapter (largest difference 0). Each correction answers every cell its answer
+answers. A script that shares no reading code computed rows 1 and 2 again from the cells: equal
+to the third decimal. The new farm's bar leaves out three answers fitted on the turbine's own
+hours, which cover a third to two thirds of the cells; there each reads 2.3–4.8 times the loss
+of the member kept.
+
+**The declared rows**, the mean of two seeds, days 2, 7 and 14 pooled, an interval over starts.
+
+| Row | Kelmarsh (3 turbines) | Penmanshiel (8 turbines) | Outcome |
+|---|---|---|---|
+| 1. s from the start, against the bar with history | 0.721 [0.686; 0.763] | 0.837 [0.806; 0.866] | candidate |
+| 2. c47 from 47 hours, against the tuned trees | 0.728 [0.672; 0.782] | 0.875 [0.837; 0.917] | candidate |
+| 3. o with the ridge, from the start, against the new farm's bar | 0.543 [0.518; 0.571] | 0.561 [0.534; 0.588] | candidate |
+
+Read beside (descriptive), geometric means of window ratios as the rows:
+
+| | Kelmarsh | Penmanshiel |
+|---|---|---|
+| rows 1 / 2 on every fold | 0.712 / 0.731 | 0.837 / 0.858 |
+| row 1, each seed alone | 0.764, 0.786 | 0.897, 0.923 |
+| row 1 per turbine | 0.67–0.80 | 0.69–0.93 |
+| row 2 per turbine | 0.65–0.81 | 0.46 and 0.54 (turbines 02, 14); 1.01–1.12 (the other six) |
+| rows 1 / 2, each turbine weighted alike, an interval over turbines | 0.722 / 0.728 (three turbines) | 0.837 [0.779; 0.889] / 0.874 [0.671; 1.064] |
+| row 1 on days 2 / 7 / 14 | 0.790 / 0.690 / 0.691 | 0.966 / 0.805 / 0.757 |
+| s from 47 hours, against the tuned trees | 0.894 | 1.019 |
+| o plain, against the new farm's bar | 0.531 [0.506; 0.559] | 0.564 [0.535; 0.592] |
+
+On Penmanshiel's turbines 02 and 14 the trees with history read 0.58–0.59 of the tuned trees' mean
+squared error, on the other six 0.90–0.97: the two likely depart from what the trees learnt on the
+fleet, which the forecaster reads from its 47 hours.
+
+**The corrections by the turbine's own hours**, folds other than 0 (o on every turbine).
+
+| Kelmarsh / Penmanshiel | Offset | Ridge | Small trees |
+|---|---|---|---|
+| on the trees, against the trees plain | 0.897 / 0.900 | 0.815 / 0.808 | 0.914 / 0.912 |
+| on s, against s plain | 0.998 / 1.004 | 1.002 / 1.018 [1.006; 1.030] | 1.184 / 1.179 |
+| on s, against the bar with history | 0.720 / 0.840 | 0.723 / 0.852 | 0.854 / 0.986 [0.943; 1.028] |
+| on o, against o plain | — | 1.023 [1.011; 1.035] / 0.995 | — |
+
+**The steps.** Pooled over every fold, s's curves against the zero-shot model fall to
+56,000–64,000 steps: from the start, each seed 0.52 → 0.41–0.42 on Kelmarsh, 0.54–0.55 → 0.41–0.42
+on Penmanshiel; from 47 hours 0.60 → 0.50 on Kelmarsh and 0.65 → 0.53–0.54 on Penmanshiel. s128 on
+fold 0, one seed, each kept adapter against its own at 64,000:
+
+| | 32,000 | 48,000 | 80,000 | 96,000 | 112,000 | 128,000 |
+|---|---|---|---|---|---|---|
+| Kelmarsh, s from the start | 1.078 | 1.049 | 1.071 | 0.975 | 1.037 | 0.975 |
+| Kelmarsh, s from 47 hours | 1.073 | 1.073 | 1.018 | 1.016 | 1.018 | 1.006 |
+| Penmanshiel, s from the start | 1.034 | 0.957 | 0.932 | 0.890 | 0.895 | 0.898 |
+| Penmanshiel, s from 47 hours | 1.024 | 0.994 | 0.940 | 0.923 | 0.946 | 0.922 |
+
+At 128,000, from the start, s128 reads 0.379 and 0.371 of the zero-shot model.
+
+**Where the gap lies**, s from the start against the bar with history, the ratio of mean squared
+errors, folds other than 0 (every fold in brackets):
+
+| | Kelmarsh | Penmanshiel |
+|---|---|---|
+| the six temperatures that follow load and pitch | 1.09 (1.06) | 1.08 (1.10) |
+| the other eleven | 0.63 (0.61) | 0.69 (0.66) |
+| the pitch motors / the hub / the transformer | 1.19–1.25 / 1.17 / 1.21 | 1.32–1.34 / 1.10 / 0.80 |
+| fifths of the hour's change, calmest to largest | 0.72, 0.75, 0.67, 0.77, 0.84 | 0.75, 0.79, 0.88, 0.86, 0.79 |
+
+From 47 hours the gap is wider: on the folds other than 0, c47 reads 1.35 and 1.47 of the tuned
+trees' mean squared error on the six, and per turbine 1.00–1.75 on the six and 0.39–1.18 on the
+rest. The trees read nothing the forecaster is not handed: the channel's 47 hours, the power's
+last day and the six operating conditions of the forecast hour all lie within its context and
+covariates.
+
+After the reading, the forecaster was blended with the bar's lowest member, the weights chosen on
+fold 0: for the forecaster 0.6 on Kelmarsh's six, 0.4 on Penmanshiel's, 0.8 on the rest of both.
+On the other folds the blend reads 0.650 [0.624; 0.680] and 0.723 [0.704; 0.738] against the bar
+with history; an even blend 0.697 and 0.756. This was not declared; it is a lead for a
+declaration.
+
+**Predictions against outcomes.**
+
+| Prediction | Outcome | Why missed |
+|---|---|---|
+| Row 1: Kelmarsh 0.55–0.84, Penmanshiel 0.68–1.02 | 0.721, 0.837 | — |
+| Row 2: Kelmarsh 0.60–0.91, Penmanshiel 0.68–1.03 | 0.728, 0.875 | — |
+| Row 3: 0.46–0.59 | 0.543, 0.561 | — |
+| The ridge against s and o plain: 0.90–1.00 | s 1.002, 1.018; o 1.023, 0.995 | the forecaster keeps no offset from the turbine's level (0.998, 1.004), half the ridge's take on the trees; its other terms add nothing, or harm |
+| s128, 128,000 against 64,000 from the start: 0.91–1.03 | Kelmarsh 0.975, Penmanshiel 0.898 | one more doubling was judged to take at most the screen's last (8.6 %); Penmanshiel's 64,000 lies above its 48,000 (0.957), and its curve fell to 96,000 |
+
+**Conclusions.**
+
+1. The recipe carries to the turbines that did not choose it: from the start it leads the trees
+   with a turbine's history by 28 % and 16 %, on every turbine of both farms.
+2. From 47 hours it leads the tuned trees by 27 % and 13 %, a candidate by the declared rule; on
+   Penmanshiel the lead is carried by two turbines of eight, the trees lead or tie on the other
+   six, and an interval over turbines reaches 1.064.
+3. The turbine's own hours add nothing to the forecaster, or harm it by up to 2 %; it already reads
+   the turbine's level from its context, and small trees on its residuals cost 18 %. The recipe
+   takes no correction, and a new farm's answer is o plain.
+4. The forecaster still trails the trees on the six temperatures that follow load and pitch,
+   without missing an input the trees read; blended with them after the reading, it gains a
+   further 10–14 %.
+5. On fold 0 Penmanshiel's steps level by 96,000: 128,000 reads 0.90 of 64,000 and 0.94 of 48,000
+   (one seed). Kelmarsh's gain, 2.5 % from the start and none from 47 hours, lies within the 3–9 %
+   its curve moves between kept adapters.
+
+**Limitations.** The intervals are over starts; Kelmarsh's folds 1 to 3 are three turbines and
+Penmanshiel's eight, and the turbines differ more than the starts. The recipe's answer is the mean
+of two seeds, the bar a single fit read at its member that reads lowest. The new farm's steps and
+arm were chosen on the cells row 3 reads, and its answer became o plain after this reading. s128
+is one seed on fold 0. The blend's form was chosen after the reading, its weights on fold 0 (one
+turbine on Kelmarsh), and its partner is the bar's member chosen on every fold. Two of five
+predictions missed: the ridge took less than judged, and Penmanshiel's steps paid more.
