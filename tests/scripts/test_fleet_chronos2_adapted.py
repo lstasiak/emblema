@@ -51,6 +51,9 @@ def test_adapters_kept_on_the_way_answer_under_a_name_of_their_own_at_a_constant
         named_as(constant, "checkpoint-8000", None)
     with pytest.raises(ValueError, match="constant rate and a name"):
         named_as([record(schedule="linear")], "checkpoint-8000", "s_8000")
+    assert named_as(constant, "checkpoint", "s_held", held=True) == "s_held"
+    with pytest.raises(ValueError, match="last hour's conditions are read under a name"):
+        named_as(constant, "checkpoint", None, held=True)
 
 
 def test_the_trainer_is_told_to_keep_adapters_and_run_faster_only_when_asked() -> None:
