@@ -737,3 +737,34 @@ arm were chosen on the cells row 3 reads, and its answer became o plain after th
 is one seed on fold 0. The blend's form was chosen after the reading, its weights on fold 0 (one
 turbine on Kelmarsh), and its partner is the bar's member chosen on every fold. Two of five
 predictions missed: the ridge took less than judged, and Penmanshiel's steps paid more.
+
+## 2026-11-28 — declared before the run: does the forecaster follow the forecast hour's conditions?
+
+**Question.** Read after the run above, the forecaster's loss to the trees on the six temperatures
+that follow load and pitch grows with the change of power from the last hour to the forecast hour
+(descriptive: from 0.98 to 1.21 on Kelmarsh and from 0.92 to 1.34–1.49 on Penmanshiel, from the
+calmest fifth to the largest). Does it make less of the forecast hour's conditions than the trees
+do, or as much, but map them less well?
+
+**Conditions.** The adapters kept by the run above: s seed 1 from the start and c47 seed 1 from 47
+hours, at 64,000 steps, each fold's own. The farm's trees as fitted for the bars
+(`_folds_until2020`). Each answers the cells of the run above twice: as before, and with the last
+hour's six conditions handed for the forecast hour's (`--held`), nothing else changed and the
+trees not fitted again. On the Mac. Validation numbers.
+
+**The measure.** On the folds other than 0, on the six and on the other eleven: each answer's mean
+squared error held over plain, on the cells both answer; the share log(the forecaster's) /
+log(the trees'), on every hour and on the two fifths of the largest change of power.
+
+| Share on the six, both farms and both answers | What follows |
+|---|---|
+| under 0.5 | the forecaster makes less of the hour's conditions: the next arm forecasts what the trees leave (their residual) |
+| 0.8 or over | it reads them as the trees do and maps them less well: the next arm is handed the trees' answer as a known covariate |
+| between, or the farms or answers disagree | both arms go to the rehearsal |
+
+**Prediction.** A share of 0.3 to 0.7 on the six, by judgement: the loss to the trees is near
+nought in the calmest fifth, where the conditions hardly move, and grows with their change, which
+neither cause alone rules out.
+
+**Limitations.** One seed; the trees are the farm's base trees, not the bars' members; the share
+compares two answers whose plain losses differ.
