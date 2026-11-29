@@ -768,3 +768,79 @@ neither cause alone rules out.
 
 **Limitations.** One seed; the trees are the farm's base trees, not the bars' members; the share
 compares two answers whose plain losses differ.
+
+## 2026-11-29 — measured: the forecaster gains from the forecast hour's conditions what the trees gain; the gap on the six lies there on Kelmarsh and elsewhere on Penmanshiel
+
+**Question.** As declared above: does the forecaster make less of the forecast hour's conditions
+than the trees, or as much, but map them less well?
+
+**Conditions.** Declared at `9814e188c`, run at that commit on the Mac (M1 Pro, MPS, fp32; the
+trees on the CPU): 34 minutes. Validation numbers. The plain answers are the run's above. The
+held trees were fitted again, which the declaration did not say; fitted again plain, they equal
+the cells' trees (`_folds_until2020`) on every cell of both farms, so only the hour handed
+differs.
+
+**The declared share**, folds other than 0, each answer's mean squared error held over plain on
+the cells all four answer, and log(the forecaster's) / log(the trees'):
+
+| | Forecaster | Trees | Share | In the largest two fifths of power's change |
+|---|---|---|---|---|
+| Kelmarsh, s from the start, the six | 2.84 | 3.36 | **0.86** | 0.86 |
+| Kelmarsh, c47 from 47 hours, the six | 2.42 | 3.36 | **0.73** | 0.69 |
+| Penmanshiel, s from the start, the six | 3.79 | 4.41 | **0.90** | 0.86 |
+| Penmanshiel, c47 from 47 hours, the six | 3.04 | 4.41 | **0.75** | 0.73 |
+| Kelmarsh, s / c47, the other eleven | 3.58 / 2.96 | 2.54 | 1.37 / 1.16 | 1.24 / 1.01 |
+| Penmanshiel, s / c47, the other eleven | 3.34 / 2.62 | 2.20 | 1.53 / 1.22 | 1.51 / 1.17 |
+
+By the geometric mean of window ratios, the shares on the six are 0.81 and 0.79 for s and 0.66
+and 0.67 for c47; per turbine 0.73–0.84 for s and 0.61–0.73 for c47.
+
+**Outcome.** s reads 0.8 or over on both farms, c47 between 0.5 and 0.8: the answers disagree,
+so by the rule both arms go to the rehearsal — the forecaster forecasting what the trees leave,
+and the forecaster handed the trees' answer as a known covariate.
+
+**Read after the run: what the share measures.** With the hour held, the two answers are nearly
+level on the six, so the share is set mostly by the gap between their plain losses, not by how
+much each reads the conditions. Read instead by each answer's gain from the hour's conditions
+(held less plain mean squared error), and by the gap with the hour held (descriptive):
+
+| The six | Plain, forecaster / trees | Held, forecaster / trees | Gain, forecaster / trees |
+|---|---|---|---|
+| Kelmarsh, s / c47 | 1.13 / 1.41 | 0.95 / 1.02 | 0.88 / 0.85 |
+| Penmanshiel, s / c47 | 1.21 / 1.61 | 1.04 / 1.11 | 0.99 / 0.96 |
+| Penmanshiel, s / c47, the largest two fifths of change | 1.41 / 1.94 | 1.06 / 1.11 | 1.00 / 0.99 |
+
+On the other eleven the forecaster gains 0.92–1.06 of the trees' gain and leads them held or not
+(plain 0.54–0.76, held 0.81–0.90). c47 gains what s gains; its smaller share comes from its larger
+plain loss.
+
+**Where Penmanshiel's gap lies, read after the run** (s seed 1 against the farm's base trees,
+the hour held, folds other than 0; descriptive). It is spread over every turbine (1.00–1.09) and
+lies on the pitch motors (1.05–1.06), the stator (1.03) and the transformer (1.02); on the hub the
+forecaster leads (0.84). It is no matter of level: a turbine's, start's and temperature's mean
+error carries 6–7 % of either answer's squared error, and the offset by own hours takes 1.5 % off
+the forecaster's. It is no matter of the data's form: on fold 0, complete hours read 1.09 of the
+trees on the six, the recipe 1.02. It grows with power's change in the hour before (0.93 to 1.10
+by fifths) and sits where the six heat: in the fifth of the largest rise into the forecast hour
+it reads 1.17 and both answers fall short, the forecaster more (mean error −0.45 against −0.40;
+plain, −0.14 against −0.10); in the largest fall it reads 0.92. Those fifths are cut on the
+outcome itself, so they place the gap, not explain it.
+
+**Prediction against outcome.** Predicted a share of 0.3 to 0.7; read 0.73 to 0.90. The share was
+a poor gauge of the question: it follows the plain gap.
+
+**Conclusions.**
+
+1. The forecaster reads the forecast hour's conditions: held at the last hour, its error on the
+   six grows 2.4 to 3.8 times, and it gains from them 85–99 % of what the trees gain.
+2. On Kelmarsh the gap on the six is that missing gain: held, the forecaster is level with the
+   trees or ahead (0.95, 1.02).
+3. On Penmanshiel the gains are equal and the gap stays when the hour is held (1.04, 1.11), also
+   where power changes most: it lies outside the forecast hour's conditions, and what causes it
+   is not yet known.
+4. Whether either declared arm closes either gap is not known; the rehearsal reads both.
+
+**Limitations.** The declared share follows the plain gap, a flaw of the declaration, and the
+rule's outcome rests on it; the gain reading that replaces it was chosen after the run. One seed
+of each answer; the trees are the farm's base trees, not the bars' members; held at the last hour
+is one way of taking the hour's change away.
