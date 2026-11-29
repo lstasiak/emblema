@@ -977,3 +977,52 @@ trees fitted on one turbine fewer than those its cells are answered by (two agai
 Kelmarsh, seven against eight on Penmanshiel), answering hours of the years they were fitted on,
 where the cells come after the cut: what the hybrids learn of the trees may differ from what they
 meet. The trees' hours are of fold 0 alone; another fold needs its own.
+
+## 2026-11-29 — declared before the run: the 47-hour hybrids answered again from their own 47 hours
+
+**Question.** The screen's run handed each hybrid, for every hour of its context, the trees' answer
+for that hour, and a tree's answer reads the 47 hours before its hour. On the rung of 47 hours the
+answers for the context's earlier hours so read up to 47 more hours of the turbine's temperatures
+and power than the rung, c47 and the tuned trees read; 87 % of fold 0's windows had the whole 47
+more. The screen's verdicts on that rung are void, and are not reported. The rung
+from the start is untouched: there the trees read no hour before the start, as the forecaster.
+Do tc47 and tr47 still lead c47 when each window's trees read only its 47 hours?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section |
+| Trees' hours | the screen's files built again (`fleet_tree_hours.py`, the same command): beside the same arrays, for each window of fold 0's cells the trees' answers for its 47 hours and its own, read from none of the turbine's hours before those 47 — its first hour none, the later ones as the trees answer a turbine with fewer hours. A rung of 47 hours is handed these and refuses a hybrid fit without them; the rung from the start is handed the start's as before |
+| Answers | every kept adapter of the screen's 16 hybrid fits, unchanged, answers fold 0's cells again on both rungs; the bases are the screen's s and c47 answers |
+| Machines | the Mac (M1 Pro, MPS, fp32), two answers at once; validation numbers |
+| Tried first | the rebuilt files' arrays equal the screen's, their windows are the cells', each window's own hour equals the start's answer and its first hour is blank; tests in which a reading before a window's 47 hours moves and its answers do not; the whole reading run on the screen's answers, reproducing that reading line for line; one answer on the Mac (tc47, seed 1, 56,000 steps, Kelmarsh; 110 s): on the rung from the start within 2·10⁻⁵ of the card on every cell, and on the rung of 47 hours 1.012 of the same adapter's void answers in the declared measure — read before the predictions were written |
+
+The fits learnt beside trees' answers read from every hour before. Handed answers read from
+fewer, a hybrid meets less than it learnt from: a lead read here holds, a loss leaves open whether
+the hybrid or the mismatch lost.
+
+**The rules** are the screen's, unchanged, on the new answers. *Plausibility, or stop and find the
+cause:* every one of the 16 fits as declared; on the rung from the start, whose trees' answers did
+not change, the Mac answers every cell the card answered and within 0.001 of it.
+
+**Read beside** (descriptive): the rules decide, as declared, on the mean of the two seeds' log
+ratios (`hybrid.py`); beside, the same rules on the mean of two seeds' answers, the answer the
+recipe gives. tc and tr from 47 hours against s, each hybrid against the tuned trees and
+on the six and the other eleven, as declared.
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| tc47 against c47, the rule's statistic | 0.92 to 0.99 on Kelmarsh, 0.84 to 0.92 on Penmanshiel: leads on Penmanshiel, trails on neither, so adopted and chosen | the void reading's 0.918 and 0.841 as the lower edges, since the leak handed more; widened upwards by the trial's 1.012 and the void reading's two-seed intervals' widths (0.925–0.991, 0.818–0.884); the bounded trees answer the window's earlier hours with a squared error of 0.068 against 0.065 and 0.046 against 0.045 |
+| tr47 against c47, the rule's statistic | 0.99 to 1.06 on Kelmarsh, 0.82 to 0.90 on Penmanshiel: adopted only if Kelmarsh stays level | the void reading's 0.991 and 0.816 as the lower edges, widened as above |
+| beside, the mean of two seeds' answers | tc47 0.96 to 1.02 and 0.85 to 0.92; tr47 1.07 to 1.13 and 0.86 to 0.93 | the void reading's 0.957, 0.851, 1.069, 0.860 as lower edges, widened as above |
+
+**What it changes.** tc47 adopted: the rehearsal hands the rung of 47 hours bounded trees with
+tc47's fits. Neither adopted: the rehearsal keeps c47 there, and fits that learn from bounded
+trees are named as the open question.
+
+**Limitations.** As the screen's. The fits were not refitted, so the answers meet trees read from
+fewer hours than the fits learnt from. The Mac answers the hybrids where the card answered their
+bases; the rung from the start measures that difference on the same adapters.
