@@ -876,3 +876,49 @@ which a skewed forecast's mean would give back; elsewhere its errors are near sy
 
 **Limitations.** The mean is taken from 21 levels, flat in the tails, which understates a long
 tail; two seeds; the same cells the run read.
+
+## 2026-11-29 — measured: read at the mean of its quantiles, the forecaster gains too little to keep
+
+**Question.** As declared above: read at the mean of its quantiles instead of the median, does the
+forecaster lose less?
+
+**Conditions.** Declared at `39f06ca98`, run at that commit on the Mac (M1 Pro, MPS, fp32), the
+two farms side by side: 65 minutes. Validation numbers. The median answers are the run of
+2026-11-28's; read again from them, the rows' points equal that run's.
+
+**The statistic**, the mean of two seeds, folds other than 0, mean squared error at the mean over
+that at the median, on the same cells:
+
+| | Every temperature | The six | The other eleven | Rule |
+|---|---|---|---|---|
+| s from the start, Kelmarsh / Penmanshiel | 0.990 / 0.995 | 0.985 / 0.993 | 0.996 / 0.997 | the median stays |
+| c47 from 47 hours, Kelmarsh / Penmanshiel | 1.000 / 1.060 | 0.994 / 1.110 | 1.005 / 1.026 | the median stays |
+
+Rows 1 and 2 read at the mean: Kelmarsh 0.723 and 0.734, Penmanshiel 0.839 and 0.879 (at the
+median 0.721, 0.728, 0.837 and 0.875): each a little worse.
+
+**Read after the run** (descriptive, the six, fifths of the hour's change of temperature cut on
+the outcome). Where the six rise most, the mean reads 0.95–1.00 of the median and moves the answer
+towards the outcome in 57–61 % of cells, but gives back only 0.005–0.019 of a shortfall of
+0.11–0.19. Where they hardly move, it reads 1.04–1.12 and moves the answer away in 62–66 %. c47's
+loss on Penmanshiel is seed 2's (seed 1 1.003, seed 2 1.211) and lies in ten cells of three
+forecast hours on two turbines, whose answers' quantiles on one side run far: they add 283 to the
+summed squared error, which rises by 257 in all; without them c47 reads 0.994.
+
+**Prediction against outcome.** Predicted 0.97 to 1.00 on every temperature, read in range in three
+cells of four (c47 on Penmanshiel 1.060 outside); predicted 0.93 to 0.99 on the six, in range in
+one of four (s on Kelmarsh 0.985). The forecast's skew points the right way where the six heat,
+but moves the answer far too little to close the shortfall.
+
+**Conclusions.**
+
+1. Read at the mean, the forecaster gains at most 1.5 % on the six and 1.0 % on every temperature;
+   on Penmanshiel from 47 hours one seed's answers at a few hours lose 11 % on the six.
+2. A small part of the median's shortfall where the six heat is the forecast's skew; most is not.
+3. The recipe keeps the median.
+4. Penmanshiel's gap on the six stays placed — on the pitch motors, stator and transformer, in the
+   hours the six heat and after a change of power — and unexplained.
+
+**Limitations.** The mean is taken from 21 levels, flat in the tails, which understates a long
+tail (on the side of gain; a fuller tail would have shifted c47's ten cells further); two seeds;
+the cells the run of 2026-11-28 read.
