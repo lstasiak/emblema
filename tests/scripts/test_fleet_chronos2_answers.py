@@ -9,6 +9,7 @@ import pytest
 from numpy.typing import NDArray
 
 from scripts.chronos2_ladder import CONTEXT
+from scripts.fleet_adaptation import turbine_series
 from scripts.fleet_chronos2_answers import (
     CONCURRENT,
     NBM,
@@ -21,6 +22,7 @@ from scripts.fleet_chronos2_answers import (
     nbm_input,
     neighbours_mean,
     rung_input,
+    tree_hours,
 )
 from scripts.fleet_hours import CHANNELS, CONDITIONS, TARGETS, WINDOW, Turbine, axis_of, hour_of
 
@@ -254,3 +256,104 @@ def test_only_the_rungs_asked_for_are_answered() -> None:
     out = answered(cells, turbines, echo, median=1, cap=8192, rungs=(NBM, NBM_OWN))
 
     assert set(out) == {NBM, NBM_OWN}
+
+
+def test_a_starts_trees_answers_are_sliced_on_the_farms_hours_none_outside() -> None:
+    answers = np.arange(4 * len(TARGETS), dtype=np.float64).reshape(4, len(TARGETS))
+
+    out = tree_hours((100, answers), 98, 106)
+
+    assert out.shape == (len(TARGETS), 8)
+    assert np.isnan(out[:, :2]).all()
+    assert np.isnan(out[:, 6:]).all()
+    assert out[:, 2:6] == pytest.approx(answers.T)
+
+
+def test_a_hybrid_is_handed_the_trees_as_it_read_them_in_training() -> None:
+    new = turbine("1", 2.0).before(BEGIN)
+    window = BEGIN + 60
+    answers = np.full((400, len(TARGETS)), 0.5) + np.arange(400.0)[:, None]
+    trees = (BEGIN, answers)
+    plain = nbm_input(NBM_OWN, window, BEGIN, new.values, cap=8192)
+    covariate = nbm_input(
+        NBM_OWN, window, BEGIN, new.values, cap=8192, trees=trees, hybrid="covariate"
+    )
+    residual = nbm_input(
+        NBM_OWN, window, BEGIN, new.values, cap=8192, trees=trees, hybrid="residual"
+    )
+    trained = turbine_series(
+        turbine("1", 2.0),
+        BEGIN + 400,
+        trees=np.zeros((BEGIN + 400, len(TARGETS))),
+        hybrid="covariate",
+    )[0]
+
+    assert plain is not None
+    assert covariate is not None
+    assert residual is not None
+    assert list(covariate["past_covariates"]) == list(trained["past_covariates"])
+    assert list(covariate["future_covariates"]) == list(trained["future_covariates"])
+    assert covariate["past_covariates"]["t5"] == pytest.approx(answers[:60, 5])
+    assert covariate["future_covariates"]["t5"].tolist() == [60.5]
+    assert residual["target"] == pytest.approx(plain["target"] - answers[:60].T)
+    with pytest.raises(ValueError, match="none are handed"):
+        nbm_input(NBM, window, BEGIN, new.values, cap=8192, hybrid="residual")
+    with pytest.raises(ValueError, match="no hybrid 'sum'"):
+        nbm_input(NBM, window, BEGIN, new.values, cap=8192, trees=trees, hybrid="sum")
+
+
+def test_a_residual_answer_adds_the_trees_back_and_a_hybrid_needs_their_hour() -> None:
+    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
+    axis = axis_of("1", START)
+    answers = np.full((400, len(TARGETS)), 3.0)
+    answers[70, 0] = np.nan
+    cells = [(BEGIN + 50, axis, 0), (BEGIN + 70, axis, 0)]
+    rungs = (NBM, NBM_OWN)
+
+    residual = answered(
+        cells,
+        turbines,
+        echo,
+        median=1,
+        cap=8192,
+        rungs=rungs,
+        trees={axis: (BEGIN, answers)},
+        hybrid="residual",
+    )
+    covariate = answered(
+        cells,
+        turbines,
+        echo,
+        median=1,
+        cap=8192,
+        rungs=rungs,
+        trees={axis: (BEGIN, answers)},
+        hybrid="covariate",
+    )
+
+    for rung in rungs:
+        # echo hands back the target's last hour: 1.0 less the trees' 3.0, and the 3.0 back.
+        assert residual[rung] == {cells[0]: pytest.approx(1.0)}
+        assert covariate[rung] == {cells[0]: 1.0}
+    with pytest.raises(ValueError, match="normal-behaviour rungs alone"):
+        answered(
+            cells,
+            turbines,
+            echo,
+            median=1,
+            cap=8192,
+            trees={axis: (BEGIN, answers)},
+            hybrid="residual",
+        )
+    with pytest.raises(ValueError, match="cannot hold the hour's conditions"):
+        answered(
+            cells,
+            turbines,
+            echo,
+            median=1,
+            cap=8192,
+            rungs=rungs,
+            held=True,
+            trees={axis: (BEGIN, answers)},
+            hybrid="residual",
+        )

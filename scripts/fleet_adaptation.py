@@ -15,6 +15,10 @@ A cell is answered only where the hour's six conditions all read, and a farm's e
 lack one: a fit may read every span, or only those cut from the hours whose conditions all read
 (``complete``).
 
+A hybrid fit reads the farm's trees beside each hour (``fleet_tree_hours.py``): their answer for
+every temperature as a covariate known in the forecast hour (``covariate``), or the temperatures
+less that answer as the target (``residual``), whose forecast the answer is then added back to.
+
 A cell is answered from at most the thirty days since its turbine's start, so a history is cut
 into spans of thirty days and the hour after, each a series: a training draw then reads the
 hours from a span's start, as a cell reads those from its turbine's start, and the forecaster's
@@ -58,6 +62,9 @@ Series = dict[str, Any]
 SPAN = 30 * HOURS_PER_DAY
 # A span reading fewer target hours than one cell's 47 and its hour teaches next to nothing.
 LEAST_READ = 48
+# The trees' answer handed as a covariate the forecaster learns to weigh, or taken off the target
+# so that it forecasts only what the trees leave.
+HYBRIDS = ("covariate", "residual")
 
 
 def folds(names: Sequence[str], count: int) -> list[tuple[str, ...]]:
@@ -125,25 +132,48 @@ def spans(read: NDArray[np.bool_]) -> list[slice]:
     return out
 
 
-def turbine_series(turbine: Turbine, until: int, *, complete: bool = False) -> list[Series]:
+def turbine_series(
+    turbine: Turbine,
+    until: int,
+    *,
+    complete: bool = False,
+    trees: Floats | None = None,
+    hybrid: str = "",
+) -> list[Series]:
     """A turbine's spans before ``until`` in the normal-behaviour form.
 
     The conditions are marked known in the forecast hour; in training the forecaster takes
     their value there from the series itself. With ``complete``, the spans are cut from the
-    hours whose conditions all read: from the first of them on, and kept by their count.
+    hours whose conditions all read: from the first of them on, and kept by their count. With
+    ``hybrid``, ``trees`` (``[until, temperatures]``) is read as the module says: a covariate
+    ``t<temperature>`` known in the forecast hour, or taken off the target.
+
+    Raises:
+        ValueError: If a hybrid names no known form or lacks the trees' hours, or trees are
+            handed to a fit that is not hybrid.
     """
+    if hybrid not in ("", *HYBRIDS):
+        raise ValueError(f"no hybrid {hybrid!r}: {HYBRIDS}")
+    if bool(hybrid) != (trees is not None):
+        raise ValueError("a hybrid fit, and only one, reads the trees' hours")
+    if trees is not None and trees.shape != (until, len(TARGETS)):
+        raise ValueError(f"the trees' hours are {trees.shape}, not {(until, len(TARGETS))}")
     values = turbine.values[:until, : len(CHANNELS)]
     read = np.isfinite(values[:, : len(TARGETS)]).any(axis=1)
     if complete:
         read &= np.isfinite(values[:, list(CONDITIONS)]).all(axis=1)
-    return [
-        {
-            "target": values[span, : len(TARGETS)].T.copy(),
-            "past_covariates": {f"s{i}": values[span, i].copy() for i in CONDITIONS},
-            "future_covariates": {f"s{i}": None for i in CONDITIONS},
-        }
-        for span in spans(read)
-    ]
+    out = []
+    for span in spans(read):
+        target = values[span, : len(TARGETS)].T.copy()
+        past = {f"s{i}": values[span, i].copy() for i in CONDITIONS}
+        future: dict[str, None] = {f"s{i}": None for i in CONDITIONS}
+        if trees is not None and hybrid == "residual":
+            target = target - trees[span].T
+        elif trees is not None:
+            past |= {f"t{c}": trees[span, c].copy() for c in range(len(TARGETS))}
+            future |= {f"t{c}": None for c in range(len(TARGETS))}
+        out.append({"target": target, "past_covariates": past, "future_covariates": future})
+    return out
 
 
 def mission_series(values: Floats) -> list[Series]:
@@ -188,6 +218,9 @@ class FitRecord:
         compiled: Whether the model was compiled for the card; the same model, run faster.
         loader_workers: Processes drawing the batches beside the trainer's, 0 for none; with any,
             each draws from its own seeded stream, so the draws differ from those of none.
+        hybrid: How it read the farm's trees beside each hour (``HYBRIDS``), or ``""``.
+        tree_hours: The trees' file's ``about`` (``fleet_tree_hours.py``) as JSON with sorted
+            keys, which its answers must be handed again, or ``""``.
     """
 
     name: str
@@ -213,6 +246,8 @@ class FitRecord:
     complete: bool = False
     compiled: bool = False
     loader_workers: int = 0
+    hybrid: str = ""
+    tree_hours: str = ""
 
     def write(self, directory: Path) -> None:
         (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")
@@ -244,18 +279,24 @@ def training_series(
     share: float = 0.0,
     seed: int = 1,
     complete: bool = False,
+    trees: Mapping[str, Floats] | None = None,
+    hybrid: str = "",
 ) -> TrainingSet:
     """Every series a fit reads.
 
     ``farms`` holds each farm's turbines by the farm's name; ``left_out`` names the turbines
     that must not be read, as ``<farm>/<name>``. The missions' series, drawn by ``seed``, are
-    ``share`` of all. With ``complete``, see ``turbine_series``.
+    ``share`` of all. With ``complete``, see ``turbine_series``; with ``hybrid``, every turbine
+    read is read beside its trees' hours in ``trees``, by ``<farm>/<name>``.
 
     Raises:
         ValueError: If the cut lies past the years read, a turbine left out is not loaded, a
             turbine held unread is handed, the share is outside (0, 1) with missions, or the
-            missions hold too few series for it.
+            missions hold too few series for it; or if a hybrid fit reads missions, or a turbine
+            whose trees' hours are not handed.
     """
+    if hybrid and missions:
+        raise ValueError("a hybrid fit reads the farms' turbines alone, not the missions")
     if until > READ_UNTIL:
         raise ValueError(f"a fit may read nothing from {READ_UNTIL}, not until {until}")
     loaded = {f"{farm}/{t.name}" for farm, turbines in farms.items() for t in turbines}
@@ -271,7 +312,16 @@ def training_series(
                 raise ValueError(f"turbine {turbine.name} is held unread")
             if f"{farm}/{turbine.name}" in left_out:
                 continue
-            made = turbine_series(turbine, cut, complete=complete)
+            name = f"{farm}/{turbine.name}"
+            if hybrid and name not in (trees or {}):
+                raise ValueError(f"the trees' hours of {name} are not handed")
+            made = turbine_series(
+                turbine,
+                cut,
+                complete=complete,
+                trees=(trees or {}).get(name) if hybrid else None,
+                hybrid=hybrid,
+            )
             if made:
                 series += made
                 read.append(f"{farm}/{turbine.name}")

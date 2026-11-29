@@ -238,3 +238,68 @@ def test_a_fits_record_reads_back_as_written(tmp_path: Path) -> None:
     assert older in kept
     (tmp_path / "fit.json").write_text(kept.replace(older, ""))
     assert FitRecord.read(tmp_path) == fit
+
+
+def test_a_hybrid_reads_the_trees_beside_each_hour_as_a_covariate_or_off_the_target() -> None:
+    one = turbine("01")
+    cut = hour_of(CUT)
+    trees = np.full((cut, len(TARGETS)), 0.25) + np.arange(cut, dtype=np.float64)[:, None] / 10
+    plain = turbine_series(one, cut)
+    covariate = turbine_series(one, cut, trees=trees, hybrid="covariate")
+    residual = turbine_series(one, cut, trees=trees, hybrid="residual")
+
+    assert len(plain) == len(covariate) == len(residual)
+    first = spans(np.isfinite(one.values[:cut, 0]))[0]
+    names = {f"t{c}" for c in range(len(TARGETS))}
+    assert set(covariate[0]["past_covariates"]) - set(plain[0]["past_covariates"]) == names
+    assert set(covariate[0]["future_covariates"]) - set(plain[0]["future_covariates"]) == names
+    assert covariate[0]["past_covariates"]["t3"] == pytest.approx(trees[first, 3])
+    assert np.array_equal(covariate[0]["target"], plain[0]["target"])
+    assert residual[0]["target"] == pytest.approx(plain[0]["target"] - trees[first].T)
+    assert residual[0]["past_covariates"].keys() == plain[0]["past_covariates"].keys()
+
+
+def test_a_hybrid_without_its_trees_or_trees_without_a_hybrid_are_refused() -> None:
+    one, cut = turbine("01"), hour_of(CUT)
+    trees = np.zeros((cut, len(TARGETS)))
+    with pytest.raises(ValueError, match="no hybrid"):
+        turbine_series(one, cut, trees=trees, hybrid="sum")
+    with pytest.raises(ValueError, match="only one, reads the trees"):
+        turbine_series(one, cut, trees=trees)
+    with pytest.raises(ValueError, match="only one, reads the trees"):
+        turbine_series(one, cut, hybrid="residual")
+    with pytest.raises(ValueError, match="trees' hours are"):
+        turbine_series(one, cut, trees=trees[:-1], hybrid="residual")
+    farms = {"penmanshiel": [turbine("01"), turbine("02")]}
+    with pytest.raises(ValueError, match="penmanshiel/02 are not handed"):
+        training_series(
+            farms, left_out=(), until=CUT, trees={"penmanshiel/01": trees}, hybrid="residual"
+        )
+    with pytest.raises(ValueError, match="not the missions"):
+        training_series(
+            farms,
+            left_out=(),
+            until=CUT,
+            missions={"m": np.zeros((10, 3))},
+            share=0.5,
+            trees={},
+            hybrid="residual",
+        )
+
+
+def test_each_turbine_read_is_read_beside_its_own_trees() -> None:
+    farms = {"penmanshiel": [turbine("01"), turbine("02"), turbine("07")]}
+    cut = hour_of(CUT)
+    trees = {
+        f"penmanshiel/{n}": np.full((cut, len(TARGETS)), float(k))
+        for k, n in enumerate(("01", "02"))
+    }
+
+    out = training_series(
+        farms, left_out=("penmanshiel/07",), until=CUT, trees=trees, hybrid="covariate"
+    )
+
+    per_turbine = len(turbine_series(turbine("01"), cut))
+    assert out.turbines == ("penmanshiel/01", "penmanshiel/02")
+    assert {float(s["past_covariates"]["t0"][0]) for s in out.series[:per_turbine]} == {0.0}
+    assert {float(s["past_covariates"]["t0"][0]) for s in out.series[per_turbine:]} == {1.0}
