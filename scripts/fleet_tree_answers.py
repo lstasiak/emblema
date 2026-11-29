@@ -54,7 +54,7 @@ import hashlib
 import json
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -143,6 +143,30 @@ def fleet_rows(
     return out
 
 
+def fitted_without(
+    rows_of: Mapping[str, tuple[Floats, Floats]],
+    unread: Collection[str],
+    fit: Fit,
+    *,
+    seed: int,
+    channel: int,
+    most: int = MOST_ROWS,
+) -> Callable[[Floats], Floats] | None:
+    """The channel's trees fitted on every turbine's rows but those ``unread``, if enough.
+
+    ``rows_of`` is ``fleet_rows``'s, its turbines in the order they are read; the rows kept are
+    drawn by ``seed`` and the channel, and the fit is seeded by ``seed``.
+    """
+    others = [v for t, v in rows_of.items() if t not in unread]
+    if not others:
+        return None
+    rows = np.concatenate([r for r, _ in others])
+    if len(rows) < ROWS_PER_FEATURE * rows.shape[1]:
+        return None
+    targets = np.concatenate([y for _, y in others])
+    return fit(*drawn(rows, targets, seed + channel, most), seed)
+
+
 def drawn(rows: Floats, targets: Floats, seed: int, most: int = MOST_ROWS) -> tuple[Floats, Floats]:
     """At most ``most`` of the rows, drawn by ``seed``, in their order; every row at nought."""
     if not most or len(rows) <= most:
@@ -213,15 +237,14 @@ def answered(
                     if year != until:
                         continue
                     wanted = [k for k in keys if k[2] == channel]
+                    if not wanted:
+                        continue
                     unread = {name, *(left_out or {}).get(name, ())}
-                    others = [v for t, v in rows_of.items() if t not in unread]
-                    if not wanted or not others:
+                    model = fitted_without(
+                        rows_of, unread, fit, seed=seed, channel=channel, most=most
+                    )
+                    if model is None:
                         continue
-                    rows = np.concatenate([r for r, _ in others])
-                    if len(rows) < ROWS_PER_FEATURE * rows.shape[1]:
-                        continue
-                    targets = np.concatenate([y for _, y in others])
-                    model = fit(*drawn(rows, targets, seed + channel, most), seed)
                     into = {s: out[tree + s] for s in suffixes}
                     answer_cells(
                         into,
