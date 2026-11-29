@@ -844,3 +844,35 @@ a poor gauge of the question: it follows the plain gap.
 rule's outcome rests on it; the gain reading that replaces it was chosen after the run. One seed
 of each answer; the trees are the farm's base trees, not the bars' members; held at the last hour
 is one way of taking the hour's change away.
+
+## 2026-11-29 — declared before the run: is the forecaster read at the wrong point of its forecast?
+
+**Question.** The measure scores each answer's squared error, which the mean of a forecast makes
+least; the trees answer the mean, the forecaster has been read at its median. Where the six heat,
+both fall short and the forecaster more (the section above). Read at the mean of its quantiles,
+does the forecaster lose less?
+
+**Conditions.** The adapters of the run of 2026-11-28: s and c47, seeds 1 and 2, 64,000 steps,
+each fold's own. Every cell answered again with each answer the mean of the forecast's 21
+quantiles — trapezoids between the levels, flat beyond 0.01 and 0.99 (`--estimate mean`) —
+nothing else changed. On the Mac. Validation numbers. On simulated cells the statistic below
+reads 1.000 for a symmetric forecast at two spreads of the loss, 0.98 and 0.94 for a forecast
+skewed as its truth, and 1.000 for a skewed truth the forecast cannot skew
+(`known_truth.py` with the run's files).
+
+**The statistic.** Per farm and answer, the mean of two seeds, folds other than 0, every
+temperature: the mean squared error read at the mean over that read at the median, on the same
+cells. Beside: the six and the other eleven; the run's rows 1 and 2 read at the mean against the
+same bars.
+
+| s and c47 each, on both farms | What follows |
+|---|---|
+| 0.98 or under | the recipe reads that answer at the mean from now on: the run's rows are read again at the mean, and the held-out reading declares it |
+| over 0.98 on either farm | the median stays for that answer |
+
+**Prediction.** 0.97 to 1.00 on every temperature, 0.93 to 0.99 on the six, by judgement: the
+forecaster falls short on the six's largest rises by 0.04–0.05 more than the trees, a part of
+which a skewed forecast's mean would give back; elsewhere its errors are near symmetric.
+
+**Limitations.** The mean is taken from 21 levels, flat in the tails, which understates a long
+tail; two seeds; the same cells the run read.
