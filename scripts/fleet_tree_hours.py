@@ -10,7 +10,13 @@ from trees that never read that hour:
 - a start the fit answers (``answered/<axis>``): the hours from the start to the end of its first
   span, as the new turbine has them (``Turbine.before``), answered by the trees its cells were
   answered by, fitted on the turbines outside the fold: wherever those answered a cell, this is
-  their answer at its hour.
+  their answer at its hour. The rung that reads every hour since the start is handed these;
+- each window of the start's cells (``bounded/<axis>``, by ``windows/<axis>``): the same trees'
+  answers for the window's 47 hours and its own, read from none of the turbine's hours before
+  those 47. A tree's answer for an hour reads the 47 before it, so the start's answers for the
+  window's earlier hours read further back than the rung of 47 hours allows; these read what
+  that rung reads, its first hour none, its later ones from the hours since it, as the trees
+  answer a turbine with fewer than 47 hours.
 
 Every tree is fitted before the cut as ``fleet_tree_answers.py`` fits it, on the same rows, draws
 and seeds; with ``--gaps`` as its ``gaps`` trees are, on the rows whose conditions are not all read
@@ -22,8 +28,10 @@ on macOS:
         --cells DIR/answers-kelmarsh-all.csv --fit-until 2020-01-01 --folds 4 --fold 0 \\
         --out FILE.npz
 
-Writes one array per turbine read (``[hours before the cut, temperatures]``) and per start
-answered (``[SPAN + 1 hours from the start, temperatures]``), NaN where the trees answer not, and
+Writes one array per turbine read (``[hours before the cut, temperatures]``), per start
+answered (``[SPAN + 1 hours from the start, temperatures]``) and per start's windows
+(``[windows, CONTEXT + 1 hours to the window, temperatures]``, the windows beside), NaN where the
+trees answer not, and
 ``about``, as JSON: the farm, the fold and its turbines, the cut, the seed, the trees' form
 (``gaps``, ``most_rows``) and the manifest the hourly means were read from, which a hybrid fit's
 record keeps and its answers are held to.
@@ -34,7 +42,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -99,10 +107,37 @@ def answered_hours(
     return out
 
 
+def bounded_hours(
+    values: Floats,
+    kind: Rows,
+    channel: int,
+    window: int,
+    model: Callable[[Floats], Floats],
+    *,
+    gaps: bool = False,
+) -> Floats:
+    """``[CONTEXT + 1]``: the trees' answer for each hour from ``window - CONTEXT`` to ``window``.
+
+    Read from none of ``values``' hours before ``window - CONTEXT``: what a rung handed those 47
+    hours may know. Only the hours a row reads are kept, so this is ``answered_hours`` on the
+    values with every earlier hour blank, at a fraction of the cost.
+
+    Raises:
+        ValueError: If the window lies too early for a row of its first hour to be read.
+    """
+    first = window - 2 * CONTEXT
+    if first < 0:
+        raise ValueError(f"the window {window} lies before the hours its rows read")
+    local = values[first : window + 1].copy()
+    local[:CONTEXT] = np.nan
+    hours = np.arange(CONTEXT, 2 * CONTEXT + 1, dtype=np.int64)
+    return answered_hours(local, kind, channel, hours, model, gaps=gaps)
+
+
 def fold_hours(
     turbines: Sequence[Turbine],
     fold: Sequence[str],
-    starts: Sequence[str],
+    starts: Mapping[str, Sequence[int]],
     fit: Fit,
     *,
     cut: date,
@@ -110,33 +145,41 @@ def fold_hours(
     most: int = MOST_ROWS,
     gaps: bool = False,
 ) -> dict[str, Floats]:
-    """Every array the fold's hybrid fits read: ``read/<name>`` and ``answered/<axis>``.
+    """Every array the fold's hybrid fits read and are handed.
 
-    ``starts`` are the axes of the fold's cells.
+    ``read/<name>``, ``answered/<axis>`` and ``bounded/<axis>`` by ``windows/<axis>``; ``starts``
+    are the axes of the fold's cells, each with its cells' windows.
 
     Raises:
-        ValueError: If a start's turbine is outside the fold, or a start lies before the cut.
+        ValueError: If a start's turbine is outside the fold, a start lies before the cut, or a
+            window not after its start's first 47 hours.
     """
-    for axis in starts:
+    for axis, windows in starts.items():
         name, day = parsed_axis(axis)
         if name not in fold:
             raise ValueError(f"{axis} is no start of the fold {sorted(fold)}")
         if day < cut:
             raise ValueError(f"{axis} starts before the trees' cut {cut}")
+        if any(w < hour_of(day) + CONTEXT for w in windows):
+            raise ValueError(f"{axis} has a window within its first {CONTEXT} hours")
     kind = ROWS[TREE]
     until = hour_of(cut)
     reading = [t for t in turbines if t.name not in fold]
     by_name = {t.name: t for t in turbines}
     read = {t.name: (scorable(t.values), latest(t.values)) for t in turbines}
-    out = {f"read/{t.name}": np.full((until, len(TARGETS)), np.nan) for t in reading}
+    out: dict[str, Floats] = {
+        f"read/{t.name}": np.full((until, len(TARGETS)), np.nan) for t in reading
+    }
     news = {}
-    for axis in starts:
+    for axis, windows in starts.items():
         name, day = parsed_axis(axis)
         start = hour_of(day)
         values = by_name[name].before(start).values
         end = min(start + SPAN + 1, len(values))
         news[axis] = (values, np.arange(start, end, dtype=np.int64))
         out[f"answered/{axis}"] = np.full((SPAN + 1, len(TARGETS)), np.nan)
+        out[f"windows/{axis}"] = np.array(sorted(windows), dtype=np.float64)
+        out[f"bounded/{axis}"] = np.full((len(windows), CONTEXT + 1, len(TARGETS)), np.nan)
     own = np.arange(CONTEXT, until, dtype=np.int64)
     for channel in range(len(TARGETS)):
         rows_of = fleet_rows(turbines, read, kind, channel, until, gaps=gaps)
@@ -155,6 +198,10 @@ def fold_hours(
             out[f"answered/{axis}"][: len(hours), channel] = answered_hours(
                 values, kind, channel, hours, model, gaps=gaps
             )
+            for row, window in enumerate(out[f"windows/{axis}"].astype(np.int64)):
+                out[f"bounded/{axis}"][row, :, channel] = bounded_hours(
+                    values, kind, channel, int(window), model, gaps=gaps
+                )
     return out
 
 
@@ -182,11 +229,14 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         raise SystemExit(str(error)) from error
     turbines = loaded_farm(arguments.hourly)
     fold = folds([t.name for t in turbines], arguments.folds)[arguments.fold]
-    starts = sorted({a for _, a, _ in read_cells(arguments.cells) if parsed_axis(a)[0] in fold})
+    starts: dict[str, set[int]] = {}
+    for window, axis, _ in read_cells(arguments.cells):
+        if parsed_axis(axis)[0] in fold:
+            starts.setdefault(axis, set()).add(window)
     out = fold_hours(
         turbines,
         fold,
-        starts,
+        {axis: sorted(windows) for axis, windows in starts.items()},
         xgboost_fit(arguments.jobs),
         cut=arguments.fit_until,
         seed=arguments.seed,
@@ -206,7 +256,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     }
     arguments.out.parent.mkdir(parents=True, exist_ok=True)
     # Every array by its name; typed loosely, as numpy's own keywords share the namespace.
-    arrays: dict[str, Any] = {k: v.astype(np.float32) for k, v in out.items()}
+    arrays: dict[str, Any] = {
+        k: v.astype(np.int64 if k.startswith("windows/") else np.float32) for k, v in out.items()
+    }
     np.savez_compressed(arguments.out, about=np.array(json.dumps(stated)), **arrays)
     read = sum(k.startswith("read/") for k in out)
     print(f"{arguments.out}: {read} turbines read, {len(starts)} starts")

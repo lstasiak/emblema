@@ -36,6 +36,7 @@ import faulthandler
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -73,9 +74,37 @@ NBM_OWN = "chronos2_nbm_own"
 KNOWN = {NBM: CONDITIONS, NBM_CURRENTS: (*CONDITIONS, *CURRENTS), NBM_OWN: CONDITIONS}
 RUNGS = ("chronos2_47", EACH, OWN, NEIGHBOURS, CONCURRENT, NBM, NBM_CURRENTS, NBM_OWN)
 STARTUP_SECONDS = 300
-# A start's trees' answers (``fleet_tree_hours.py``): its first hour, and ``[hours, temperatures]``
-# from it.
+# Trees' answers for a run of hours: its first hour, and ``[hours, temperatures]`` from it.
 TreeHours = tuple[int, Floats]
+
+
+@dataclass(frozen=True)
+class StartTrees:
+    """A start's trees' answers (``fleet_tree_hours.py``), for each rung as much as it may know.
+
+    A tree's answer for an hour reads the 47 hours before it, so the answers a rung is handed for
+    the hours it reads must come from no hour it does not.
+
+    Attributes:
+        span: The answers from the start: read from no hour before it, as the rung from the start.
+        windows: Each cell window's answers for its 47 hours and its own, ``[CONTEXT + 1,
+            temperatures]``, read from none of the turbine's hours before those 47.
+    """
+
+    span: TreeHours
+    windows: Mapping[int, Floats]
+
+    def of(self, rung: str, window: int) -> TreeHours:
+        """The answers a rung's window is handed.
+
+        Raises:
+            ValueError: If a rung of 47 hours asks for a window whose answers are not held.
+        """
+        if rung == NBM_OWN:
+            return self.span
+        if window not in self.windows:
+            raise ValueError(f"no trees' answers bounded to the 47 hours of window {window}")
+        return window - CONTEXT, self.windows[window]
 
 
 def neighbours_mean(turbines: Sequence[Turbine], new: str) -> Floats:
@@ -121,7 +150,8 @@ def nbm_input(
     hour; with ``held``, the last hour's in its place, as if the hour's change were unknown.
     ``values`` are the new turbine's, every channel read, unknown before ``start``. A hybrid fit
     is handed the farm's ``trees`` as it read them (``fleet_adaptation.turbine_series``): their
-    answers over the same hours and in the forecast hour as covariates, or taken off the target.
+    answers over the same hours and in the forecast hour as covariates, or taken off the target;
+    answers read from no hour the rung is not handed (``StartTrees.of``).
 
     Raises:
         ValueError: If a hybrid names no known form, or is handed no trees' answers.
@@ -180,7 +210,7 @@ def answered(
     rungs: Sequence[str] = RUNGS,
     held: bool = False,
     weights: Floats | None = None,
-    trees: Mapping[str, TreeHours] | None = None,
+    trees: Mapping[str, StartTrees] | None = None,
     hybrid: str = "",
     say: Callable[[str], None] = lambda _: None,
 ) -> dict[str, dict[Key, float]]:
@@ -188,13 +218,14 @@ def answered(
 
     With ``held`` the normal-behaviour rungs are handed the last hour's conditions in place of
     the forecast hour's (``nbm_input``). A ``hybrid`` fit is handed each start's ``trees`` by
-    axis, and answers a cell only where the trees answer its hour; under ``residual`` their
-    answer is added back to the forecast.
+    axis, each rung's as it may know them (``StartTrees.of``), and answers a cell only where the
+    trees answer its hour; under ``residual`` their answer is added back to the forecast.
 
     Raises:
         ValueError: If a cell's axis names a turbine not loaded, the forecaster answers another
             number of variates, or a cell no finite value; or if a hybrid is asked for a rung
-            other than the normal-behaviour ones, or with the hour's conditions held.
+            other than the normal-behaviour ones, or with the hour's conditions held, or a
+            rung of 47 hours without its window's bounded answers (``StartTrees.of``).
     """
     if hybrid and any(rung not in KNOWN for rung in rungs):
         raise ValueError("a hybrid fit answers the normal-behaviour rungs alone")
@@ -218,6 +249,11 @@ def answered(
             means[name] = neighbours_mean(turbines, name)
     out: dict[str, dict[Key, float]] = {rung: {} for rung in rungs}
     started = time.monotonic()
+
+    def given_trees(rung: str, window: int, axis: str) -> TreeHours | None:
+        held_trees = (trees or {}).get(axis) if hybrid else None
+        return None if held_trees is None else held_trees.of(rung, window)
+
     for rung in rungs:
         if rung == EACH:
             out[rung] = alone(
@@ -234,7 +270,7 @@ def answered(
                         news[axis][1],
                         cap,
                         held=held,
-                        trees=(trees or {}).get(axis) if hybrid else None,
+                        trees=given_trees(rung, window, axis),
                         hybrid=hybrid,
                     )
                     if rung in KNOWN
@@ -265,7 +301,8 @@ def answered(
                             continue
                         mean = point(output[channel, :, 0], median, weights)
                         if hybrid:
-                            given = tree_hours((trees or {})[axis], window, window + 1)[channel, 0]
+                            hours = (trees or {})[axis].of(rung, window)
+                            given = tree_hours(hours, window, window + 1)[channel, 0]
                             if not np.isfinite(given):
                                 continue
                             mean += given if hybrid == "residual" else 0.0

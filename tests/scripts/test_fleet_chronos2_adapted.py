@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from scripts.chronos2_ladder import CONTEXT
 from scripts.fleet_adaptation import FitRecord
 from scripts.fleet_chronos2_adapted import (
     answer_trees,
@@ -20,6 +21,7 @@ from scripts.fleet_chronos2_adapted import (
     saving,
     speeding,
 )
+from scripts.fleet_chronos2_answers import NBM
 from scripts.fleet_hours import TARGETS, axis_of, hour_of
 from tests.scripts.test_fleet_adaptation import record
 
@@ -84,7 +86,12 @@ def test_the_trainer_is_told_to_keep_adapters_and_run_faster_only_when_asked() -
 
 
 def tree_file(
-    path: Path, fold: tuple[str, ...], read: tuple[str, ...], starts: tuple[str, ...]
+    path: Path,
+    fold: tuple[str, ...],
+    read: tuple[str, ...],
+    starts: tuple[str, ...],
+    *,
+    bounded: bool = True,
 ) -> Path:
     """A file as fleet_tree_hours.py writes it, each array filled with its turbine's number."""
     about = {
@@ -100,6 +107,12 @@ def tree_file(
         f"read/{t}": np.full((5, len(TARGETS)), float(t), dtype=np.float32) for t in read
     }
     arrays |= {f"answered/{a}": np.full((3, len(TARGETS)), 9.0, dtype=np.float32) for a in starts}
+    if bounded:
+        arrays |= {f"windows/{a}": np.array([700, 900], dtype=np.int64) for a in starts}
+        arrays |= {
+            f"bounded/{a}": np.stack([np.full((48, len(TARGETS)), float(w)) for w in (7, 9)])
+            for a in starts
+        }
     np.savez_compressed(path, about=np.array(json.dumps(about)), **arrays)
     return path
 
@@ -161,8 +174,16 @@ def test_a_hybrid_arms_cells_are_handed_the_trees_each_fit_read_and_no_others(
     out = answer_trees(files, fits)
 
     assert set(out) == {first, axis_of("04", AFTER)}
-    assert out[first][0] == hour_of(AFTER)
-    assert (out[first][1] == 9.0).all()
+    assert out[first].span[0] == hour_of(AFTER)
+    assert (out[first].span[1] == 9.0).all()
+    assert set(out[first].windows) == {700, 900}
+    assert (out[first].windows[900] == 9.0).all()
+    assert out[first].of(NBM, 700)[0] == 700 - CONTEXT
+    unbounded = read_tree_hours(
+        tree_file(tmp_path / "u.npz", ("01", "07"), ("02",), (first,), bounded=False)
+    )
+    with pytest.raises(ValueError, match="no trees' answers bounded to the windows"):
+        answer_trees([unbounded, files[1]], fits)
     with pytest.raises(ValueError, match="no file holds the trees the fits read"):
         answer_trees(files[:1], fits)
     with pytest.raises(ValueError, match="no fit read the trees"):

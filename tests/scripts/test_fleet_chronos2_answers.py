@@ -18,6 +18,7 @@ from scripts.fleet_chronos2_answers import (
     NEIGHBOURS,
     OWN,
     RUNGS,
+    StartTrees,
     answered,
     nbm_input,
     neighbours_mean,
@@ -309,6 +310,9 @@ def test_a_residual_answer_adds_the_trees_back_and_a_hybrid_needs_their_hour() -
     answers[70, 0] = np.nan
     cells = [(BEGIN + 50, axis, 0), (BEGIN + 70, axis, 0)]
     rungs = (NBM, NBM_OWN)
+    bounded = {w: np.full((CONTEXT + 1, len(TARGETS)), 3.0) for w, _, _ in cells}
+    bounded[BEGIN + 70][-1, 0] = np.nan
+    trees = {axis: StartTrees((BEGIN, answers), bounded)}
 
     residual = answered(
         cells,
@@ -317,7 +321,7 @@ def test_a_residual_answer_adds_the_trees_back_and_a_hybrid_needs_their_hour() -
         median=1,
         cap=8192,
         rungs=rungs,
-        trees={axis: (BEGIN, answers)},
+        trees=trees,
         hybrid="residual",
     )
     covariate = answered(
@@ -327,7 +331,7 @@ def test_a_residual_answer_adds_the_trees_back_and_a_hybrid_needs_their_hour() -
         median=1,
         cap=8192,
         rungs=rungs,
-        trees={axis: (BEGIN, answers)},
+        trees=trees,
         hybrid="covariate",
     )
 
@@ -342,7 +346,7 @@ def test_a_residual_answer_adds_the_trees_back_and_a_hybrid_needs_their_hour() -
             echo,
             median=1,
             cap=8192,
-            trees={axis: (BEGIN, answers)},
+            trees=trees,
             hybrid="residual",
         )
     with pytest.raises(ValueError, match="cannot hold the hour's conditions"):
@@ -354,6 +358,78 @@ def test_a_residual_answer_adds_the_trees_back_and_a_hybrid_needs_their_hour() -
             cap=8192,
             rungs=rungs,
             held=True,
-            trees={axis: (BEGIN, answers)},
+            trees=trees,
             hybrid="residual",
         )
+
+
+def test_each_rung_is_handed_the_trees_answers_read_from_its_own_hours_alone() -> None:
+    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
+    axis = axis_of("1", START)
+    window = BEGIN + 120
+    cells = [(window, axis, 0)]
+    # The start's answers read every hour since it; the window's, its 47 hours alone.
+    trees = {
+        axis: StartTrees(
+            (BEGIN, np.full((400, len(TARGETS)), 5.0)),
+            {window: np.full((CONTEXT + 1, len(TARGETS)), 7.0)},
+        )
+    }
+    handed: list[Any] = []
+
+    def recording(items: Sequence[Any]) -> list[NDArray[np.float32]]:
+        handed.extend(items)
+        return echo(items)
+
+    covariate = answered(
+        cells,
+        turbines,
+        recording,
+        median=1,
+        cap=8192,
+        rungs=(NBM, NBM_OWN),
+        trees=trees,
+        hybrid="covariate",
+    )
+    residual = answered(
+        cells,
+        turbines,
+        echo,
+        median=1,
+        cap=8192,
+        rungs=(NBM, NBM_OWN),
+        trees=trees,
+        hybrid="residual",
+    )
+
+    short, own = handed
+    assert short["past_covariates"]["t3"].tolist() == [7.0] * CONTEXT
+    assert short["future_covariates"]["t3"].tolist() == [7.0]
+    assert own["past_covariates"]["t3"].tolist() == [5.0] * 120
+    assert own["future_covariates"]["t3"].tolist() == [5.0]
+    assert covariate[NBM] == {cells[0]: 1.0}
+    # echo hands back the target's last hour, the trees' answer taken off and then added back.
+    assert residual[NBM] == {cells[0]: pytest.approx(1.0)}
+    assert residual[NBM_OWN] == {cells[0]: pytest.approx(1.0)}
+    elsewhere = {axis: StartTrees(trees[axis].span, {window + 1: trees[axis].windows[window]})}
+    with pytest.raises(ValueError, match="bounded to the 47 hours of window"):
+        answered(
+            cells,
+            turbines,
+            echo,
+            median=1,
+            cap=8192,
+            rungs=(NBM,),
+            trees=elsewhere,
+            hybrid="covariate",
+        )
+    assert answered(
+        cells,
+        turbines,
+        echo,
+        median=1,
+        cap=8192,
+        rungs=(NBM_OWN,),
+        trees=elsewhere,
+        hybrid="covariate",
+    ) == {NBM_OWN: {cells[0]: 1.0}}

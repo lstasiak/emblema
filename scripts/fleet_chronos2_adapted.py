@@ -20,7 +20,8 @@ either way bear a name of their own (``--named``).
 
 ``fit --hybrid covariate|residual --tree-hours FILE`` reads beside each hour the farm's trees'
 answers for the fold (``fleet_tree_hours.py``), as ``fleet_adaptation.turbine_series`` says;
-``answer --tree-hours FILE...`` hands a hybrid fit's cells the same, one file per fold.
+``answer --tree-hours FILE...`` hands a hybrid fit's cells the same, one file per fold, each rung
+the trees' answers read from no hour it is not handed (``fleet_chronos2_answers.StartTrees``).
 
 The forecaster and its adapters are not dependencies of this package, so this runs in its own
 environment and reads nothing of it:
@@ -79,7 +80,7 @@ from scripts.fleet_chronos2_answers import (  # noqa: E402
     NBM,
     NBM_OWN,
     STARTUP_SECONDS,
-    TreeHours,
+    StartTrees,
     answered,
 )
 from scripts.fleet_hours import (  # noqa: E402
@@ -186,15 +187,16 @@ def fit_trees(
 def answer_trees(
     files: Sequence[tuple[Mapping[str, Any], Mapping[str, Floats]]],
     records: Sequence[FitRecord],
-) -> dict[str, TreeHours]:
+) -> dict[str, StartTrees]:
     """Each start's trees' answers for a hybrid arm's cells, by axis.
 
     Each fit is handed the file whose ``about`` its record keeps: the same trees it read.
 
     Raises:
-        ValueError: If a fit has no such file, a file no fit, or two files one fit.
+        ValueError: If a fit has no such file, a file no fit, or two files one fit; or if a start
+            lacks its windows' bounded answers.
     """
-    out: dict[str, TreeHours] = {}
+    out: dict[str, StartTrees] = {}
     wanted = {r.tree_hours for r in records}
     given: list[str] = []
     for about, arrays in files:
@@ -207,7 +209,18 @@ def answer_trees(
         for name, values in arrays.items():
             if name.startswith("answered/"):
                 axis = name.removeprefix("answered/")
-                out[axis] = (hour_of(parsed_axis(axis)[1]), values)
+                if f"bounded/{axis}" not in arrays or f"windows/{axis}" not in arrays:
+                    raise ValueError(f"no trees' answers bounded to the windows of {axis}")
+                windows = arrays[f"windows/{axis}"].astype(np.int64)
+                bounded = arrays[f"bounded/{axis}"]
+                if len(windows) != len(bounded):
+                    raise ValueError(
+                        f"{axis} holds {len(bounded)} windows' answers for {len(windows)} windows"
+                    )
+                out[axis] = StartTrees(
+                    (hour_of(parsed_axis(axis)[1]), values),
+                    {int(w): b for w, b in zip(windows, bounded, strict=True)},
+                )
     missing = sorted(wanted - set(given))
     if missing:
         raise ValueError(f"no file holds the trees the fits read: {missing}")
