@@ -222,6 +222,31 @@ def test_held_answers_follow_the_last_hours_conditions_on_every_known_rung() -> 
         assert held[rung] == {cells[0]: float(window - 1)}
 
 
+def test_with_weights_each_rung_answers_the_weighed_sum_of_its_quantiles() -> None:
+    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
+    cells = [(BEGIN + 50, axis_of("1", START), 0)]
+
+    def spread(handed: Sequence[Any]) -> list[NDArray[np.float32]]:
+        """A forecaster standing in: quantiles 1, 2 and 6 for every variate."""
+        out = []
+        for item in handed:
+            variates = (item["target"] if isinstance(item, dict) else item).shape[0]
+            out.append(
+                np.tile(
+                    np.array([1.0, 2.0, 6.0], dtype=np.float32)[None, :, None], (variates, 1, 1)
+                )
+            )
+        return out
+
+    weights = np.array([0.2, 0.5, 0.3])
+    plain = answered(cells, turbines, spread, median=1, cap=8192)
+    weighed = answered(cells, turbines, spread, median=1, cap=8192, weights=weights)
+
+    for rung in RUNGS:
+        assert plain[rung] == {cells[0]: 2.0}
+        assert weighed[rung] == {cells[0]: pytest.approx(3.0)}
+
+
 def test_only_the_rungs_asked_for_are_answered() -> None:
     turbines = [turbine("1", 1.0), turbine("2", 2.0)]
     cells = [(BEGIN + 50, axis_of("1", START), 0)]

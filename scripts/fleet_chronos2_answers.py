@@ -143,9 +143,10 @@ def answered(
     batch: int = 32,
     rungs: Sequence[str] = RUNGS,
     held: bool = False,
+    weights: Floats | None = None,
     say: Callable[[str], None] = lambda _: None,
 ) -> dict[str, dict[Key, float]]:
-    """Each of ``rungs``' median for every cell.
+    """Each of ``rungs``' median for every cell, or with ``weights`` its quantiles so weighed.
 
     With ``held`` the normal-behaviour rungs are handed the last hour's conditions in place of
     the forecast hour's (``nbm_input``).
@@ -173,7 +174,9 @@ def answered(
     started = time.monotonic()
     for rung in rungs:
         if rung == EACH:
-            out[rung] = alone(cells, news, predict, median, batch=batch * len(WINDOW))
+            out[rung] = alone(
+                cells, news, predict, median, batch=batch * len(WINDOW), weights=weights
+            )
         else:
             handed_all = (
                 (
@@ -205,12 +208,17 @@ def answered(
                         key = (window, axis, channel)
                         if key not in scored:
                             continue
-                        mean = float(output[channel, median, 0])
+                        mean = point(output[channel, :, 0], median, weights)
                         if not np.isfinite(mean):
                             raise ValueError(f"{rung} answered no finite value for {key}")
                         out[rung][key] = mean
         say(f"{rung}: {len(out[rung])} cells in {time.monotonic() - started:.0f} s")
     return out
+
+
+def point(quantiles: NDArray[np.floating[Any]], median: int, weights: Floats | None) -> float:
+    """One variate's answer from its quantiles: the median, or their sum by ``weights``."""
+    return float(quantiles[median] if weights is None else quantiles @ weights)
 
 
 def alone(
@@ -220,6 +228,7 @@ def alone(
     median: int,
     *,
     batch: int,
+    weights: Floats | None = None,
 ) -> dict[Key, float]:
     """Each cell's median with its channel's 47 hours handed alone.
 
@@ -233,7 +242,7 @@ def alone(
         for key, output in zip(part, outputs, strict=True):
             if output.shape[0] != 1:
                 raise ValueError(f"the model answered {output.shape[0]} variates for one")
-            mean = float(output[0, median, 0])
+            mean = point(output[0, :, 0], median, weights)
             if not np.isfinite(mean):
                 raise ValueError(f"{EACH} answered no finite value for {key}")
             out[key] = mean

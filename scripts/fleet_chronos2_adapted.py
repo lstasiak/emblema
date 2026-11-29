@@ -14,7 +14,9 @@ form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model:
 - ``<arm>_nbm_own``: every hour since the start, up to the most the model reads.
 
 With ``--held`` the forecast hour's conditions are the last hour's, a probe of how far the
-answers follow the hour's change; such answers bear a name of their own (``--named``).
+answers follow the hour's change; with ``--estimate mean`` each answer is the mean of the
+forecast's quantiles instead of their median (``chronos2_answers.mean_weights``). Answers read
+either way bear a name of their own (``--named``).
 
 The forecaster and its adapters are not dependencies of this package, so this runs in its own
 environment and reads nothing of it:
@@ -49,7 +51,7 @@ from numpy.typing import NDArray
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.chronos2_answers import median_index  # noqa: E402
+from scripts.chronos2_answers import mean_weights, median_index  # noqa: E402
 from scripts.chronos2_ladder import (  # noqa: E402
     CONTEXT,
     Input,
@@ -105,21 +107,22 @@ def assigned(records: Sequence[FitRecord], cells: Sequence[Key]) -> dict[str, li
 
 
 def named_as(
-    records: Sequence[FitRecord], checkpoint: str, named: str | None, *, held: bool = False
+    records: Sequence[FitRecord], checkpoint: str, named: str | None, *, otherwise: bool = False
 ) -> str:
     """The answers' name: the fits' arm, or ``named``.
 
-    Adapters kept on the way, and answers handed the last hour's conditions, bear ``named``.
+    Adapters kept on the way, and answers read ``otherwise`` (the last hour's conditions handed,
+    or another estimate than the median), bear ``named``.
 
     Raises:
         ValueError: If adapters kept on the way are read without a name of their own, or from
             a fit whose rate was not constant, where they are no fit of fewer steps; or if
-            answers handed the last hour's conditions bear no name of their own.
+            answers read otherwise bear no name of their own.
     """
     if checkpoint != "checkpoint" and (not named or any(r.schedule != "constant" for r in records)):
         raise ValueError("adapters kept on the way are read under a constant rate and a name")
-    if held and not named:
-        raise ValueError("answers handed the last hour's conditions are read under a name")
+    if otherwise and not named:
+        raise ValueError("answers read otherwise than the plain median are read under a name")
     return named or records[0].arm
 
 
@@ -308,7 +311,8 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
         raise SystemExit(f"the fits answer {sorted(farms)}, not one farm")
     by_fit = assigned(records, cells)
     try:
-        arm = named_as(records, arguments.checkpoint, arguments.named, held=arguments.held)
+        otherwise = arguments.held or arguments.estimate != "median"
+        arm = named_as(records, arguments.checkpoint, arguments.named, otherwise=otherwise)
     except ValueError as error:
         raise SystemExit(str(error)) from error
     out: dict[str, dict[Key, float]] = {arm + suffix: {} for suffix in RUNGS.values()}
@@ -323,6 +327,7 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
         )
         faulthandler.cancel_dump_traceback_later()
         cap = int(pipeline.model_context_length)
+        weights = mean_weights(pipeline.quantiles) if arguments.estimate == "mean" else None
 
         given = answered(
             mine,
@@ -333,6 +338,7 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
             batch=arguments.batch,
             rungs=tuple(RUNGS),
             held=arguments.held,
+            weights=weights,
             say=said(record.name),
         )
         for rung, suffix in RUNGS.items():
@@ -389,6 +395,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     answering.add_argument("--named", help="the answers' name instead of the fits' arm")
     answering.add_argument(
         "--held", action="store_true", help="the last hour's conditions in the forecast hour's"
+    )
+    answering.add_argument(
+        "--estimate", choices=("median", "mean"), default="median", help="of the quantiles"
     )
     answering.add_argument("--out", type=Path, required=True)
     fitting.add_argument("--model", default="amazon/chronos-2")
