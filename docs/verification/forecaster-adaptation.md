@@ -922,3 +922,58 @@ but moves the answer far too little to close the shortfall.
 **Limitations.** The mean is taken from 21 levels, flat in the tails, which understates a long
 tail (on the side of gain; a fuller tail would have shifted c47's ten cells further); two seeds;
 the cells the run of 2026-11-28 read.
+
+## 2026-11-29 — declared before the run: the forecaster handed the farm's trees, a screen on fold 0
+
+**Question.** The probe of the forecast hour's conditions sent two arms to the rehearsal: the
+forecaster handed the farm's trees' answer as a known covariate, and the forecaster forecasting
+what the trees leave, their answer added back. Penmanshiel's gap on the six is still unexplained.
+Does either arm lead the recipe? They are screened here first, on the cut of 2020: fold 0 of 2022
+holds one turbine of Kelmarsh and about ten starts, too few to judge new arms. This adds a step the
+probe's declaration did not name; an arm adopted here goes to the rehearsal.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; the publications and cells of the screen |
+| Trees' hours | for fold 0 of each farm, the farm's normal-behaviour trees before 2020, fitted as the tuned bar's `gaps` member (every row, conditions missing allowed): each turbine read, every hour before the cut, by trees fitted without it and the fold; each start of the fold, its first span, by the trees its cells were answered by (`fleet_tree_hours.py --gaps --most-rows 0`); a fit's record keeps the file's publication, form, fold and cut, and its answers are refused another |
+| Arms | the recipe — rank 8, a constant rate of 10⁻⁴, 64,000 steps kept every 8,000, compiled — with the trees' answers read beside each hour: tc as covariates, tr off the target (`--hybrid covariate` or `residual`), each with s's draws of 47 to 720 hours, and as tc47 and tr47 with c47's draws of exactly 47 hours; seeds 1 and 2; fold 0 of each farm |
+| Answers | every cell of fold 0 at every kept adapter, handed the same trees' hours; the answer is the mean of the two seeds. The bases are the screen's s and c47 answers of the same cells |
+| Machines | tier M: two sessions on a Colab card (RTX PRO 6000), one per farm, four compiled fits at once; the reading on the Mac. Validation numbers |
+| Tried first | the trees' hours equal the cells' `gaps` trees within the six significant figures of the cells' files at every cell of fold 0 those answer (they leave 132 of Kelmarsh's 12,518 and 34 of Penmanshiel's 24,174 blank, where a reading is missing; the trees' hours answer those too); a fit of 20 steps of tc and tr on each farm and of tc47 and tr47 on Kelmarsh on the Mac, each answering 340 real cells (the first fits' errors there were printed); the whole reading on stand-in answers and records; the rules on made-up curves |
+
+**The rules**, the screen's (2026-11-27). Each arm's curve of the mean of two seeds against the
+zero-shot model; its plateau the fewest steps within 2 % of its best; an arm leads its base where,
+each at its own plateau, it reads 3 % or more lower with both seeds on the same side, and trails
+where the same holds the other way. On each rung a hybrid is adopted where it leads its base on a
+farm and trails on neither: from the start, tc and tr against s; from 47 hours, tc47 and tr47
+against c47 — each against the recipe's answer with the same draws. An adopted arm's steps are its
+larger plateau over the two farms. New here: if both are adopted on a rung, the one with the
+larger mean lead over the farms is taken.
+
+*Plausibility, or stop and find the cause.* Every fit reaches its steps with every adapter kept,
+finite and falling losses, and its record names the form and draws its label says. Each session
+runs the screen's versions of torch, transformers, accelerate, peft and the forecaster, and answers
+the screen's s adapter of seed 1 at 64,000 on every cell of fold 0 again, within 0.001 of the
+screen's answers. Each hybrid's seed and adapter answers at least 0.99 of the cells
+its base answers.
+
+**Read beside** (descriptive): tc and tr from 47 hours against s there, the trees' gain with the
+same draws; each arm at its plateau against the bar with history (from the start) and the tuned
+trees (from 47 hours); each hybrid on the six and the other eleven against its base.
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| tr from the start against s | 0.84 to 0.97: adopted | blended with the bar's lowest member after the run of 2026-11-28, s read 0.87–0.94 and 0.84–0.88 of itself (the blend's intervals over s's point); likely optimistic, as that member was corrected by the turbine's own hours and the blend's weights were chosen on fold 0 |
+| tc from the start against s | 0.90 to 1.02: adopted only on a farm under 0.97, likelier not | judgement: 17 covariates the adapter must learn to read, at s's steps |
+| tr47 / tc47 from 47 hours against c47 | 0.84 to 1.00: adopted / 0.90 to 1.03: likelier not | the same sources and judgement, widened: no blend was read from 47 hours; that c47 reads 1.35 and 1.47 of the tuned trees' squared error on the six says the trees hold what it lacks there |
+
+**Limitations.** Fold 0 holds one turbine of Kelmarsh and two of Penmanshiel, and chose the recipe
+the hybrids are measured against. The hybrids keep the recipe's settings, untuned. A fit reads
+trees fitted on one turbine fewer than those its cells are answered by (two against three on
+Kelmarsh, seven against eight on Penmanshiel), answering hours of the years they were fitted on,
+where the cells come after the cut: what the hybrids learn of the trees may differ from what they
+meet. The trees' hours are of fold 0 alone; another fold needs its own.
