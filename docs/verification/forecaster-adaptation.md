@@ -1220,3 +1220,106 @@ read beside per turbine. As in the screen, a fit reads trees fitted on one turbi
 those that answer its cells (two against three on Kelmarsh, seven against eight on Penmanshiel). The bases were answered in run B's sessions, the hybrids in this run's; the
 packages and fold 0's answers tie the sessions together. The tc47 fits learn from trees' answers
 read from every hour before, and are handed bounded ones.
+
+## 2026-11-30 — measured: on the folds that did not choose them the covariate hybrids lead the plain recipe, and blends of that recipe with the trees match or beat them
+
+**Question.** As declared above: do tc and tc47 lead the plain recipe on the folds that did not
+choose them?
+
+**Conditions.** Declared and run at `fa62d1737`, tier M, validation numbers.
+- Two Colab sessions on an RTX PRO 6000, one per farm: Penmanshiel's 5.6 hours by the cell's own
+  count; Kelmarsh's ended without printing its time, its fits taking 1,700 to 7,200 s.
+- Every one of the 28 fits reached its steps with falling losses and is the arm, draws and fold its
+  label says. Both sessions ran the screen's packages, and every hybrid answered every cell its
+  base answered. The rule's ratios and intervals were recounted from the cells without the
+  reading's code.
+- *A breach of the declared plausibility.* Fold 0's answers, from the screen's adapters, agree with
+  the Mac's within 10⁻⁴ in every window of Kelmarsh and 1,422 of Penmanshiel's 1,423. In one, Penmanshiel's turbine 08, start
+  2021-01-17, window 44821, on the 47-hour rung, 13 to 17 of its 17 temperatures differ by up to
+  0.042 (1.4 %) in each of the 32 answers. The inputs (fetched by digest), the cells and the code are the same, and the
+  Mac answers that window identically on its CPU and on MPS (the adapter with the largest
+  difference, kept with the run's files). The card
+  differs there through something the whole window shares; what is not shown. The rule reads only
+  the folds other than 0, both sides answered on the card, so the reading went on, by the user's
+  decision taken before any result was seen.
+
+**The rule**, the mean of two seeds' answers on the folds other than 0, tc at 64,000 steps against
+s and tc47 at 56,000 against c47, both bases those of the run of 2026-11-28 at 64,000:
+
+| | Kelmarsh (3 turbines) | Penmanshiel (8 turbines) | Verdict |
+|---|---|---|---|
+| tc against s, from the start | 0.899 [0.874; 0.923]: leads | 0.918 [0.892; 0.946]: leads | **adopted** |
+| tc47 against c47, 47 hours | 0.916 [0.890; 0.945]: leads | 0.881 [0.860; 0.901]: leads | **adopted** |
+
+Every turbine reads below 1 (tc 0.82–0.95, tc47 0.84–1.00; tc47 on Penmanshiel's 14 at 0.997), and so does each seed against the base's same seed (0.84–0.91). On the six the
+hybrids read 0.82 and 0.80 (tc) and 0.81 and 0.73 (tc47) of their bases, on the other eleven
+0.95–1.00. The curves against the zero-shot model still fall at 64,000 on both farms. Beside: tc
+at 56,000 reads 0.923 and 0.933; tc47 at 64,000 0.898 and 0.873; tc from 47 hours against c47
+1.016 and 0.930.
+
+**The rows against the bars**, as the rows of 2026-11-28 were read:
+
+| | Kelmarsh | Penmanshiel | The plain recipe, 2026-11-28 |
+|---|---|---|---|
+| tc, from the start, against the trees with history | 0.648 [0.623; 0.677] | 0.769 [0.751; 0.786] | 0.721 and 0.837 |
+| tc47, 47 hours, against the tuned trees | 0.667 [0.625; 0.711] | 0.771 [0.739; 0.804] | 0.728 and 0.875 |
+
+Against the least gain of 0.80, every upper edge is under it but tc47's on Penmanshiel (0.804).
+
+**Prediction against outcome.** Both verdicts as predicted (adopted). On Penmanshiel every ratio
+and row fell in its range. On Kelmarsh every one fell below it: tc 0.899 for 0.92–1.02, tc47 0.916
+for 0.93–1.02, the rows 0.648 and 0.667 for 0.66–0.74 and 0.68–0.74. The ranges were widened
+towards 1 because fold 0 chose the arms. For tc, fold 0's turbine was its weakest on Kelmarsh
+(0.956, against 0.82–0.95); tc47's miss came from turbines 3 and 5 (0.920, 0.863).
+
+**Read after the run** (descriptive, not declared; on the Mac): the plain recipe
+blended with the very trees' answer the hybrid is handed, one weight for the six and one for the
+other eleven, chosen on fold 0 on a grid of 0.05 and scored on the other folds. At the forecast
+hour the trees' answer reads only what each rung allows. Hybrid, blend and base are read on the
+same windows; intervals over starts.
+
+| | Blend against the base | Hybrid against the blend | Blend's row against the bar |
+|---|---|---|---|
+| Kelmarsh, from the start | 0.925 | 0.972 [0.946; 0.999] | 0.667 [0.639; 0.700] |
+| Kelmarsh, 47 hours | 0.889 | 1.031 [1.000; 1.063] | 0.647 [0.618; 0.681] |
+| Penmanshiel, from the start | 0.890 | 1.031 [1.011; 1.054] | 0.745 [0.724; 0.765] |
+| Penmanshiel, 47 hours | 0.819 | 1.076 [1.054; 1.097] | 0.717 [0.696; 0.739] |
+
+- By the declared thresholds the blend leads both hybrids on Penmanshiel, on 7 of 8 turbines each,
+  and is level with them on Kelmarsh, where the hybrid's edge from the start rests on one turbine
+  of three and mostly one seed. Weights chosen on the scored folds gain at most 0.003.
+- A single weight for all 17 temperatures makes the blend weaker (0.947, 0.919, 0.933, 0.869); the
+  hybrid then leads from the start on Kelmarsh (0.949) and is level elsewhere. The six were named
+  earlier in this note, but the split was chosen after the hybrids' gain was seen to lie there.
+- The run of 2026-11-28 had blended s with the bar's lowest member, weights on fold 0: 0.650 and
+  0.723 against the bar with history on these folds: better than the blend here on both farms and
+  than tc on Penmanshiel (0.723 against 0.769), level with tc on Kelmarsh (0.650 against 0.648).
+- On the six (pooled squared error against the bar): from the start s reads 1.09 and 1.08, tc 0.88
+  and 0.91, the blend 0.88 and 0.85; from 47 hours c47 1.35 and 1.47, tc47 1.08 and 1.14, the blend
+  0.96 and 0.92.
+- On fold 0, weights chosen there, the hybrid against this blend read 1.030, 1.089, 0.982 and
+  1.016: the blend ahead on one of four, level on three. The blend of 2026-11-28 already pointed
+  here; a blend declared as the screen's control would likely have shown this on fold 0, and this
+  run would have been spared.
+
+**Conclusions.**
+
+1. By the declared rule tc and tc47 are adopted: on the folds that did not choose them they lead
+   the plain recipe by 8–12 % on each farm, below 1 on every turbine.
+2. Blends of the plain recipe with the trees, two weights fixed on fold 0, match the hybrids on
+   Kelmarsh and beat them on Penmanshiel, without fitting the forecaster to the trees. That this
+   fitting adds more is not shown; from the start on Kelmarsh it may (0.972 [0.946; 0.999]).
+3. The hybrids and the blends contain the trees that form the bar, so their rows do not measure
+   the forecaster alone. Its own claim stays the plain recipe's: it leads the trees with history
+   by 28 and 16 % on these folds (2026-11-28).
+4. The declaration carried an adopted hybrid to the rehearsal. It is not carried, since its
+   answer contains the bar's trees (2 and 3): the rehearsal
+   reads the forecaster alone, s and c47 at more steps. Fold 0, one seed, at 128,000 against
+   64,000: Kelmarsh 0.975 and 1.006, Penmanshiel 0.898 and 0.922 (from the start, from 47 hours).
+5. The trees inside the answer narrow the gap on the six on both farms; from 47 hours the hybrid
+   still trails there (1.08 and 1.14). Why the forecaster trails on the six stays unexplained.
+
+**Limitations.** The folds share fold 0's years and cut; Kelmarsh's are three turbines. The blends
+were designed after the readings, on their cells, with weights fixed out of fold; they are
+strawmen here, not declared arms. The tc47 fits learn from unbounded trees' answers and are handed
+bounded ones; the blend reads only the forecast hour, where unbounded and bounded answers agree.
