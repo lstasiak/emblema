@@ -1151,3 +1151,72 @@ s's 0.520).
 - The 47-hour rung was answered on the Mac and its bases on the card. On the rung from the start
   the two agree within 10⁻⁴ on the same adapters.
 - Trees' hours exist for fold 0 alone; the rehearsal needs them for every fold and cut.
+
+## 2026-11-30 — declared before the run: the covariate hybrids on the folds that did not choose them
+
+**Question.** On fold 0, which chose them, tc and tc47 led the plain recipe. Do they lead it on the
+folds that did not choose them, on the cells and against the bases of run B's rows? The answer
+decides which arms the rehearsal at the cut of 2022, declared after this run, carries.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; the publications, cells and cut (2020) of run B |
+| Fits | tc (draws of 47 to 720 hours) and tc47 (draws of exactly 47), the screen's settings unchanged — rank 8, a constant rate of 10⁻⁴, 64,000 steps kept every 8,000, compiled, the trees' answers as covariates — on every fold other than 0 (Kelmarsh 1 to 3, Penmanshiel 1 to 4), seeds 1 and 2: 28 fits. Fold 0's are the screen's |
+| Trees' hours | for each fold, as fold 0's: the farm's gaps trees before 2020, every row; each turbine read by trees fitted without it and the fold; each start's span and each cell window's 47 hours by the trees its cells were answered by |
+| Answers | every kept adapter answers every cell, each cell by its fold's fit, handed its fold's trees' answers: from the start the start's, from 47 hours the window's bounded ones |
+| Bases | run B's s and c47 at 64,000 steps, the mean of two seeds, on the same cells |
+| Machines | tier M: two sessions on a Colab card (RTX PRO 6000), one per farm, four fits at once; the reading on the Mac. Validation numbers |
+| Tried first | each fold's trees' hours equal the cells' gaps trees within 10⁻⁴ (the cells keep six significant figures) wherever those answer, each window's own hour equals its start's answer and its first hour is blank; a fit of 20 steps on a fold other than 0 of each farm, answering 340 real cells; the whole reading on stand-in answers, whose fold 0 is the Mac's real answers and reads 0.963 for tc47 on Kelmarsh as the reading of 2026-11-30 did; the rule on made-up rows; the plausibility checks on broken stand-ins |
+
+What each answer reads (a tree's answer for an hour reads the 47 hours before it, the power's last
+24 and the hour's six conditions):
+
+| | From the start: tc, s, the bar with history | From 47 hours: tc47, c47, the tuned trees |
+|---|---|---|
+| The turbine's temperatures and power | every hour since the start | the 47 hours before the window |
+| The six conditions | those hours and the forecast hour | those hours and the forecast hour |
+| The trees' answers (tc, tc47) | for those hours and the forecast hour, from no hour before the start | for those hours and the forecast hour, from no hour before the 47 |
+| Other turbines | trees and fits on turbines outside the cell's fold, before 2020 | the same |
+
+Tests move a reading outside a cell's hours and require nothing handed to it to change.
+
+**The rule.** On the folds other than 0, tc at 64,000 steps against s from the start, and tc47 at
+56,000 against c47 from 47 hours, as the screen chose the steps; each the mean of two seeds'
+answers. The steps are those the screen's statistic chose; the mean of two seeds' answers chose the
+reverse on fold 0 (tc 56,000, tc47 64,000), read beside. A hybrid leads a farm where its ratio is 0.97 or lower and the interval's upper edge
+under 1; trails where the ratio is 1.03 or higher and the lower edge over 1; and is level
+otherwise. It is adopted where it leads on a farm and trails on neither; an adopted hybrid
+replaces its base on its rung in the rehearsal.
+
+*Plausibility, or stop and find the cause.* Every fit reaches its steps with every adapter kept
+and finite, falling losses, and its record names the arm, form, draws and fold its label says;
+each session runs the screen's versions of the packages; its answers for fold 0, from the screen's
+adapters, are within 0.001 of the Mac's on both rungs at every kept adapter; each hybrid answers
+at least 0.99 of the cells its base answers.
+
+**Read beside** (descriptive): each hybrid's row against its bar, as run B's rows were read, and
+its upper edge against the preregistered least gain of the cold start, 0.80; tc at 56,000 and tc47 at 64,000; tc from 47 hours against c47;
+each seed against the base's same seed; per turbine; the six and the other eleven; each arm's
+curve against the zero-shot model on these folds.
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| tc against s | 0.92 to 1.02 on Kelmarsh, 0.84 to 0.96 on Penmanshiel: level or leading, and leading; adopted | fold 0 at the same steps, 0.956 [0.917; 0.995] and 0.879 [0.841; 0.917]; widened towards 1, since fold 0 chose the arm and its steps |
+| tc47 against c47 | 0.93 to 1.02 and 0.81 to 0.95: level or leading, and leading; adopted | fold 0, 0.963 [0.931; 0.996] and 0.841 [0.808; 0.877], turbines 0.803 and 0.880; widened alike |
+| tc's row against the bar with history | 0.66 to 0.74 and 0.70 to 0.80 | run B's row 1, 0.721 and 0.837, times the ranges above |
+| tc47's row against the tuned trees | 0.68 to 0.74 and 0.71 to 0.83 | run B's row 2, 0.728 and 0.875, times the ranges above |
+
+**What it changes.** Either hybrid adopted, even on one farm's lead alone: the rehearsal carries it on its rung with the trees'
+hours of every fold at the cut of 2022. Neither: the rehearsal carries s and c47, and the hybrids
+are a result of fold 0 alone.
+
+**Limitations.** The folds share fold 0's years and cut. Kelmarsh's three folds are three turbines
+and Penmanshiel's four are eight; the interval over starts understates the spread over turbines,
+read beside per turbine. As in the screen, a fit reads trees fitted on one turbine fewer than
+those that answer its cells (two against three on Kelmarsh, seven against eight on Penmanshiel). The bases were answered in run B's sessions, the hybrids in this run's; the
+packages and fold 0's answers tie the sessions together. The tc47 fits learn from trees' answers
+read from every hour before, and are handed bounded ones.
