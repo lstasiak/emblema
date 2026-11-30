@@ -1389,3 +1389,62 @@ Kelmarsh's curve moved 3–9 % between kept adapters on fold 0, more than the pl
 steps take the larger plateau, so its noise can only push them later. The
 steps and the rows come from the same cells, which flatters the rows by a little; the rows at
 128,000 are read beside for that.
+
+## 2026-11-30 — declared before the run: the steps on a corpus near the held-out one, in place of the rehearsal above
+
+**Why the rehearsal above is not run.** Its likeliest outcome, a plateau at its last kept adapter
+of 128,000, is the step count the held-out reading would take without it, and it could not see
+whether a larger corpus needs more. Its rows were to be read beside only, on ten dates. In its
+place the recipe is fitted twice as long; the lead at a later cut is read beside only.
+
+**Question.** On a corpus near the held-out reading's, does the forecaster gain from steps past
+128,000? The held-out reading fixes its steps before it reads anything.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; the publications, the rehearsal's cells and its bars (declared above) |
+| Shape | fold 1 left out: Penmanshiel's 02 and 10 (of five folds), the fits reading the other eight turbines before 2022, 536 series, 0.68 of the held-out reading's 793 and 1.56 times those of 2026-11-28; Kelmarsh's 3 (of four), the fits reading 1, 4 and 5, 207 series, 0.64 of 324 |
+| Fits | the recipe — rank 8, a constant rate of 10⁻⁴, compiled — for 256,000 steps kept every 16,000, seeds 1 and 2: on Penmanshiel, where 128,000 read 0.90 of 64,000 on fold 0, s (draws of 47 to 720 hours) and c47 (exactly 47); on Kelmarsh, where s gained 2.5 % and c47 was never fitted past 64,000, c47 alone, its fits taking the card's slots as Penmanshiel's shorter c47 fits end; 6 fits, four to a card |
+| Cells | the fold's starts in 2022, first month, days 2, 7 and 14: Penmanshiel 20 starts on 10 dates, 8,144 cells; Kelmarsh 10 starts, 4,075 cells |
+| Machines | tier M: one Colab session (RTX PRO 6000), four fits at once while there are four, about 6 to 8 hours and 60 to 80 units by the screen's pace, as far as the last two fits fill the card, which no run has timed; progress is checked early. The reading on the Mac. Validation numbers |
+| Tried first | fits of 20 steps at this cut and these folds (536 and 207 series) answering 340 real cells on both rungs; the whole reading on stand-in answers of both farms and seeds, one curve still falling and one levelling, each giving the steps the rule says; the rule on made-up curves; the plausibility checks on broken stand-ins |
+
+What each answer reads is as declared for the rehearsal above.
+
+**The rule.** Each arm's answer is the mean of two seeds' answers. A curve still moves a few per
+cent between kept adapters, so each arm's curve against the zero-shot model is read in three
+bands of three kept adapters: around 64,000 (48,000 to 80,000), 128,000 (112,000 to 144,000) and
+256,000 (224,000 to 256,000, centred on 240,000), each the geometric mean of its three ratios. The arm's steps are the fewest of the three whose band reads
+within 3 % of the best band, on each farm read; the arm's steps are the larger over the farms
+read (s on Penmanshiel, c47 on both). On made-up curves with 2–4 % noise between kept
+adapters, one seed, the rule picks the true steps two times in three or more: on a flat curve it
+errs towards more steps, which costs compute, not accuracy; on a curve still falling past 128,000
+it picks 128,000 between one time in eight and one in four. Two seeds' mean should do better.
+
+*Plausibility, or stop and find the cause.* Every fit reaches 256,000 with every adapter kept and
+finite, falling losses, and its record names the turbines, cut, seed and draws its label says; the
+session runs the screen's packages and answers the screen's s adapter of seed 1 at 64,000 on
+every cell of each farm's fold 0 again within 0.001; every answer gives at least 0.99
+of the cells the zero-shot model gives.
+
+**Read beside** (descriptive): the curves; each arm against its bar at 64,000, 128,000 and 256,000
+(s from the start against the bar with history, c47 from 47 hours against the tuned trees).
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| s | the band at 256,000 0.92 to 1.00 of the band at 128,000: steps 128,000 or 256,000 | s128 on fold 0 levelled by 96,000 on 344 series; this corpus is 1.56 times larger (judgement) |
+| c47 | 0.95 to 1.03 on each farm: steps 64,000 or 128,000 | c47's curve rose 3 % after 56,000 on Penmanshiel's fold 0 (judgement) |
+| s against the bar with history at its steps, Penmanshiel | 0.66 to 0.90 | the recipe cut at 2020 on these cells, 0.804 [0.738; 0.878] (seed 1 alone 0.847), times the steps' gain |
+| c47 against the tuned trees at its steps | Penmanshiel 0.58 to 0.82, Kelmarsh 0.70 to 0.99 | the same, 0.705 [0.632; 0.782] and 0.854 [0.740; 0.962] |
+
+**What it changes.** The held-out reading takes each arm's steps from here, for both farms. s is
+read on Penmanshiel alone: on Kelmarsh's fold 0 it gained nothing from 64,000 to 128,000 and lost
+nothing (0.975 and 1.006).
+
+**Limitations.** s on one farm; c47 on Kelmarsh on one turbine, whose noise can only push the steps
+up, the larger over the farms being taken; the fits read 0.68 and 0.64 of the held-out corpus, so its plateau
+may still come later. The rows rest on ten dates and are read beside only.
