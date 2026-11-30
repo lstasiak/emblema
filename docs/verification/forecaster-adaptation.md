@@ -1323,3 +1323,69 @@ same windows; intervals over starts.
 were designed after the readings, on their cells, with weights fixed out of fold; they are
 strawmen here, not declared arms. The tc47 fits learn from unbounded trees' answers and are handed
 bounded ones; the blend reads only the forecast hour, where unbounded and bounded answers agree.
+
+## 2026-11-30 — declared before the run: a rehearsal of the held-out reading's steps at the cut of 2022
+
+**Question.** The held-out reading fits the forecaster on every turbine read before 2023, 2.35
+times the series the fits of 2026-11-28 read, and must fix its steps before it reads anything. Its
+curves still fell at 64,000 steps, and on Penmanshiel's fold 0 128,000 read 0.90 of 64,000. How
+many steps does the recipe need on a corpus near the held-out one, and at those steps does it still
+lead the classical bars at a later cut? The forecaster alone is read: the trees are the bar, not a
+part of the answer.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; the publications and cells of the screen |
+| Shape | one fold out, the fewest turbines the folds allow: Kelmarsh's turbine 3 (fold 1 of four), Penmanshiel's 02 and 10 (fold 1 of five). The fits read the farm's other turbines before 2022: 207 and 536 series, 0.64 and 0.68 of the held-out reading's 324 and 793, against 135 and 344 at the cut of 2020 |
+| Cells | the fold's starts in 2022, first month, days 2, 7 and 14: Kelmarsh 10 starts and 4,075 cells, Penmanshiel 20 starts (every turbine on each of 10 dates) and 8,144 cells. Read before, with fits cut at 2020, in the reading of 2026-11-28 |
+| Fits | s (draws of 47 to 720 hours) and c47 (exactly 47), the recipe — rank 8, a constant rate of 10⁻⁴, compiled — for 128,000 steps kept every 16,000; seeds 1 and 2: 8 fits |
+| Bars | those of 2026-11-28, fitted before 2022 without the fold: the farm's trees tuned (as they are, slow, with gaps, with the other farm beside in the farm's scores) and with the turbine's history (offset, ridge, small trees) |
+| Machines | tier M: one Colab session (RTX PRO 6000), four fits at once, about 5 hours, about 50 units; the bars and the reading on the Mac. Validation numbers |
+| Tried first | a fit of 20 steps at this cut answering 340 real cells on both rungs; the bars at this cut, their plain trees equal in two kinds' files, and in reach of their errors at the cut of 2020; the whole reading on stand-in answers; the rule on made-up rows; the plausibility checks on broken stand-ins |
+
+What each answer reads: s every hour of the turbine since its start in 2022, c47 the 47 hours before
+the window, both with the six conditions over those hours and in the forecast hour, from fits on
+the other turbines' hours before 2022. The bars read the same hours of the turbine and trees fitted
+on the other turbines before 2022. Nothing reads an hour of 2022 of another turbine, or a frozen
+turbine. Every channel is scaled as the publication scales it, for the forecaster and the bars
+alike.
+
+**The reading.** Each arm's answer is the mean of two seeds' answers. Its curve against the
+zero-shot model over the kept adapters gives each farm's plateau, the fewest steps within 2 % of
+its best; the arm's steps are the larger plateau over the two farms, named unsaturated if that is
+the last kept adapter.
+
+*Plausibility, or stop and find the cause.* Every fit reaches its steps with every adapter kept and
+finite, falling losses, and its record names the turbines, cut, seed and draws its label says; the
+session runs the screen's packages and answers the screen's s adapter of seed 1 at 64,000 on every
+cell of fold 0 again within 0.001; every answer gives at least 0.99 of the cells the zero-shot
+model gives.
+
+**Read beside** (descriptive): at the arm's steps and at 128,000, s from the start against the bar
+with history and c47 from 47 hours against the tuned trees, the bar's member that reads lowest,
+intervals over the starts' dates, each row's outcome as the held-out reading would read it (the
+least gain met where the upper edge is under 0.80, a lead short of it where under 1); 128,000
+against 64,000 on each curve; after the run, each seed alone and per turbine.
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| s's plateau | Kelmarsh 64,000 to 128,000, Penmanshiel 96,000 to 128,000; the steps likely 128,000 and unsaturated | s128 on Penmanshiel's fold 0 fell to 96,000 (0.898 of 64,000) on a smaller corpus; Kelmarsh's gained 2.5 % |
+| c47's plateau | 64,000 to 128,000 | c47 was never fitted past 64,000; on Penmanshiel's fold 0 its curve rose 3 % after 56,000 (judgement) |
+| 128,000 against 64,000 | s: Kelmarsh 0.95 to 1.03, Penmanshiel 0.86 to 1.00; c47 0.90 to 1.05 | s128 on fold 0, one seed (0.975, 0.898), widened for the larger corpus; c47 by judgement |
+| s against the bar with history | Kelmarsh 0.62 to 0.82, Penmanshiel 0.66 to 0.90 | the recipe cut at 2020 on these cells, 0.734 [0.669; 0.817] and 0.804 [0.738; 0.878], times the steps' gain; its seed 2 alone read 0.922 on Penmanshiel |
+| c47 against the tuned trees | Kelmarsh 0.70 to 0.99, Penmanshiel 0.58 to 0.82 | the same, against the member it leads least: 0.854 [0.740; 0.962] (slow) and 0.705 [0.632; 0.782] (gaps) |
+
+**What it changes.** The held-out reading takes each arm's steps from here; an unsaturated plateau
+gives it 128,000, named as possibly short. The rows feed its predictions, not its rule.
+
+**Limitations.** The fits read 0.64 and 0.68 of the held-out corpus: a plateau there may still come
+later. One turbine of Kelmarsh and two of Penmanshiel, ten dates of starts: the intervals rest on
+ten units and are coarse, a percentile bootstrap over ten clusters covering less than it says.
+Kelmarsh's curve moved 3–9 % between kept adapters on fold 0, more than the plateau's 2 %; the
+steps take the larger plateau, so its noise can only push them later. The
+steps and the rows come from the same cells, which flatters the rows by a little; the rows at
+128,000 are read beside for that.
