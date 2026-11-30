@@ -1026,3 +1026,128 @@ trees are named as the open question.
 **Limitations.** As the screen's. The fits were not refitted, so the answers meet trees read from
 fewer hours than the fits learnt from. The Mac answers the hybrids where the card answered their
 bases; the rung from the start measures that difference on the same adapters.
+
+## 2026-11-30 — measured: handed the farm's trees as covariates, the forecaster leads the plain recipe on fold 0 on both rungs
+
+**Question.** As declared in the two sections above: does the forecaster handed the farm's trees'
+answers, as covariates (tc, tc47) or off the target (tr, tr47), lead the plain recipe on fold 0?
+
+**Conditions.** Tier M, validation numbers.
+- The fits and the first answers ran at `e94f5f25c` on a Colab card (RTX PRO 6000), one session
+  per farm: 2.5 and 2.7 hours, as the cells counted them.
+- The 47-hour rung was answered again at `38a5b9059` on the Mac (M1 Pro, MPS, fp32), every adapter
+  on both rungs, in five hours. One of the Mac's two lanes stopped at 21:51 when loading an adapter
+  passed its five-minute guard; it wrote nothing, and was resumed for its remaining 27 answers.
+- The card answered the screen's s adapter byte for byte as the screen did; on the rung from the
+  start the Mac answered every cell as the card did, within 10⁻⁴. Every fit reached its steps
+  with falling losses; every hybrid answered at least 0.99 of its base's cells.
+- A recount from the cells, without the reading's code, gave every ratio in the tables.
+- The void reading and one trial answer were seen before the correction's predictions were
+  written, as that declaration says.
+
+**The defect, and what it cost.** In the first answers, the trees' answers for a 47-hour
+context's earlier hours read up to 47 more hours of the turbine than the rung, c47 and the tuned
+trees read; that reading is void. Answered again with each window's trees bounded to its 47
+hours, the rule's statistic rose by 0.5 to 1.8 %: tc47 from 0.918
+and 0.841 to 0.924 and 0.856, tr47 from 0.991 and 0.816 to 1.003 and 0.820. Penmanshiel's tc47 and
+Kelmarsh's tr47 changed plateau (48k to 32k, 16k to 8k). On Penmanshiel's six the leak had carried
+more: tc47 against the tuned trees went from 0.976 to 1.024. The adopted arm and its steps are
+those of the void reading. Only the forecast hour's inputs had been checked. Tests now move a
+reading outside a cell's hours and require the trees' answers handed to it to stay put.
+
+**The rules' statistic**, each arm at its plateau against its base at its own: the mean of the two
+seeds' log ratios (each seed's in brackets; beside, tc and tr from 47 hours lead s on both farms):
+
+| | Kelmarsh | Penmanshiel | Verdict |
+|---|---|---|---|
+| tc against s, from the start | 0.959 (0.943, 0.976): leads, 56k | 0.869 (0.880, 0.858): leads, 64k | **adopted**, 64,000 steps |
+| tr against s, from the start | 1.112 (1.114, 1.111): trails, 24k | 0.926 (0.918, 0.934): leads, 40k | not adopted |
+| tc47 against c47, 47 hours | 0.924 (0.928, 0.920): leads, 56k | 0.856 (0.872, 0.840): leads, 32k | **adopted and chosen**, 56,000 steps |
+| tr47 against c47, 47 hours | 1.003 (0.992, 1.013): level, 8k | 0.820 (0.828, 0.812): leads, 8k | adopted, not chosen: the smaller mean lead |
+
+**The recipe's answer**, the mean of two seeds' answers at the same plateaus, with intervals over
+starts:
+
+| | Kelmarsh | Penmanshiel |
+|---|---|---|
+| tc against s | 0.970 [0.927; 1.012] | 0.889 [0.848; 0.930]; turbines 01 0.873, 08 0.905 |
+| tr against s | 1.190 [1.131; 1.250] | 0.977 [0.928; 1.027] |
+| tc47 against c47 | 0.963 [0.931; 0.996] | 0.873 [0.843; 0.901]; turbines 01 0.818, 08 0.932 |
+| tr47 against c47 | 1.085 [1.034; 1.137] | 0.865 [0.828; 0.898] |
+
+The same rules on the mean of two seeds' answers, each arm at its own plateau there (read
+beside): tc level on Kelmarsh and leading on Penmanshiel, adopted at 56,000 steps; tc47 leading on
+both, adopted and chosen at 64,000; tr and tr47 trailing on Kelmarsh.
+
+The hybrids' seeds agree more: their mean squared difference over their mean's error is 0.30 for
+s and 0.27 to 0.33 for c47, against 0.14 to 0.24 for tc and tc47 and 0.02 to 0.05 for tr and tr47.
+Averaging the seeds gains the hybrids less than their bases, so the rule's statistic overstates
+the hybrids' gain over the answer the recipe gives.
+
+**Against the bars** (mean of two seeds, the bar's lowest member; intervals over starts):
+
+| | Kelmarsh, all | Kelmarsh, the six | Penmanshiel, all | Penmanshiel, the six |
+|---|---|---|---|---|
+| s, from the start, against the trees with history | 0.686 | 0.944 | 0.830 | 1.185 |
+| tc, the same | 0.666 [0.632; 0.700] | 0.875 [0.801; 0.949] | 0.738 [0.714; 0.761] | 0.921 [0.886; 0.958] |
+| tr, the same | 0.816 | 0.926 | 0.811 | 0.884 |
+| c47, 47 hours, against the tuned trees | 0.742 | 1.140 | 0.826 | 1.385 |
+| tc47, the same | 0.714 [0.677; 0.757] | 1.026 [0.955; 1.096] | 0.721 [0.691; 0.753] | 1.024 [0.964; 1.091] |
+| tr47, the same | 0.805 | 0.979 | 0.714 | 0.879 [0.820; 0.936] |
+
+**Where the residual form loses** (per temperature, a pooled ratio of squared errors over the
+base's; not part of the recount). The residual form puts the trees' answer into
+every temperature with weight 1; the covariate form can learn to discount it.
+
+- From the start, tr follows the trees' miss over s's with a slope of 0.45 and 0.44 in logs, tc
+  with 0.13 and 0.09. At 47 hours: tr47 0.52 and 0.49, tc47 0.18 and 0.14.
+- Where the trees miss 4 to 10 times more than s (Kelmarsh's CPU, rotor bearing and top box), tr
+  misses 1.7 to 2.2 times more. tc misses at most 14 % more on a temperature, tc47 up to 30 % (the
+  rotor bearing).
+- They are also among the temperatures where the trees missed least, relative to the cells, on
+  the hours the fits learnt from: 0.16 to 0.63 of their error on the cells (Penmanshiel's CPU
+  0.26). Over the 17, this ratio and the trees' miss over s's correlate −0.84 and −0.61 in logs.
+- A form that cannot discount the trees and fits that learnt them as better than they are on the
+  cells predict the same pattern; this run does not separate the two.
+- On the six and the other eleven: tr 0.92 and 0.74, 1.18 and 1.13 of s; tc 0.88 and 0.78, 0.95
+  and 0.93; tr47 0.78 and 0.61, 1.11 and 0.98 of c47; tc47 0.87 and 0.75, 0.94 and 1.02.
+
+**Prediction against outcome.**
+
+| Prediction | Outcome |
+|---|---|
+| tr from the start 0.84–0.97, adopted | 1.112 and 0.926, trails on Kelmarsh: missed |
+| tc from the start 0.90–1.02, likelier not | 0.959 and 0.869, adopted: verdict missed, Penmanshiel below the range |
+| tr47 0.84–1.00, adopted | 1.003 and 0.820, adopted: verdict met, both points outside the range |
+| tc47 0.90–1.03, likelier not | 0.924 and 0.856, adopted: verdict missed, Penmanshiel below the range |
+| correction, the rule's statistic: tc47 0.92–0.99 and 0.84–0.92, adopted and chosen; tr47 0.99–1.06 and 0.82–0.90, adopted only if Kelmarsh is level | 0.924, 0.856, 1.003 and 0.820, verdicts as predicted: met, tr47 on Penmanshiel at the edge |
+| correction, the mean of two seeds' answers: tc47 0.96–1.02 and 0.85–0.92; tr47 1.07–1.13 and 0.86–0.93 | at the mean's own plateaus 0.937, 0.843, 1.072, 0.851: missed, three below. The ranges came from the rule's plateaus, where all four fall inside (0.963, 0.873, 1.085, 0.865) |
+
+The tr prediction came from a blend that could weigh the trees down. tc was judged slow to learn
+17 covariates; it led from 8,000 steps (Kelmarsh, 0.425 of the zero-shot model's error against
+s's 0.520).
+
+**Conclusions.**
+
+1. Handed the farm's trees as covariates, the forecaster leads the plain recipe on fold 0 by the
+   rules on both rungs and farms. In the answer the recipe gives, at the rules' plateaus, the lead
+   is 3 % and 11 % from the start (on Kelmarsh level, its interval reaching 1.012) and 4 % and
+   13 % from 47 hours.
+2. tc and tc47 go to the rehearsal; tr and tr47 do not. The residual form loses on the temperatures
+   where the trees miss most; whether for its form or for trees better on the hours it learnt from
+   is open.
+3. Handing the forecaster the trees closes Penmanshiel's gap on the six without explaining it. From
+   the start tc reads 0.921 of the trees with history, where s read 1.185. From 47 hours tc47 is
+   level with the tuned trees (1.024), where c47 read 1.385.
+4. Averaging two seeds gains the hybrids less than the recipe, so the rehearsal decides on the
+   mean of two seeds' answers.
+5. At 47 hours the fits learnt from trees that read every hour before, and were handed bounded
+   ones. They lead anyway; fits that learn from bounded trees are untested.
+
+**Limitations.**
+- Fold 0 chose the recipe, the steps and now the arms. It holds one turbine of Kelmarsh and two
+  of Penmanshiel, and on Penmanshiel the lead differs by turbine (tc47 0.818 and 0.932).
+- The hybrids keep the recipe's settings, untuned.
+- The 47-hour rung was answered on the Mac and its bases on the card. On the rung from the start
+  the two agree within 10⁻⁴ on the same adapters.
+- Trees' hours exist for fold 0 alone; the rehearsal needs them for every fold and cut.
