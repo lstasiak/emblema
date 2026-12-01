@@ -89,21 +89,25 @@ def covariates(neighbours: Floats, hours: slice) -> dict[str, Floats]:
     return {f"n{c}": neighbours[hours, c] for c in range(len(TARGETS))}
 
 
-def nbm_input(rung: str, window: int, start: int, values: Floats, cap: int) -> Input | None:
+def nbm_input(
+    rung: str, window: int, start: int, values: Floats, cap: int, *, held: bool = False
+) -> Input | None:
     """What a normal-behaviour rung is handed for one window, or None without its hour.
 
     The temperatures are the target; the rung's signals are covariates over the same hours —
     the 47 before, or every one since ``start`` up to ``cap`` — and, known, in the forecast
-    hour. ``values`` are the new turbine's, every channel read, unknown before ``start``.
+    hour; with ``held``, the last hour's in its place, as if the hour's change were unknown.
+    ``values`` are the new turbine's, every channel read, unknown before ``start``.
     """
     known = KNOWN[rung]
-    if not np.isfinite(values[window, list(known)]).all():
+    hour = window - 1 if held else window
+    if not np.isfinite(values[hour, list(known)]).all():
         return None
     length = min(window - start, cap) if rung == NBM_OWN else CONTEXT
     return {
         "target": before(values[:, : len(TARGETS)], window, length),
         "past_covariates": {f"s{i}": before(values[:, [i]], window, length)[0] for i in known},
-        "future_covariates": {f"s{i}": values[window : window + 1, i] for i in known},
+        "future_covariates": {f"s{i}": values[hour : hour + 1, i] for i in known},
     }
 
 
@@ -138,9 +142,13 @@ def answered(
     cap: int,
     batch: int = 32,
     rungs: Sequence[str] = RUNGS,
+    held: bool = False,
     say: Callable[[str], None] = lambda _: None,
 ) -> dict[str, dict[Key, float]]:
     """Each of ``rungs``' median for every cell.
+
+    With ``held`` the normal-behaviour rungs are handed the last hour's conditions in place of
+    the forecast hour's (``nbm_input``).
 
     Raises:
         ValueError: If a cell's axis names a turbine not loaded, the forecaster answers another
@@ -170,7 +178,7 @@ def answered(
             handed_all = (
                 (
                     (window, axis),
-                    nbm_input(rung, window, news[axis][0], news[axis][1], cap)
+                    nbm_input(rung, window, news[axis][0], news[axis][1], cap, held=held)
                     if rung in KNOWN
                     else rung_input(
                         rung,

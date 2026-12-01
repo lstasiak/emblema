@@ -9,6 +9,8 @@ import pytest
 
 from scripts.adaptation_cell import (
     _WORK,
+    ADAPTERS,
+    WEIGHTS,
     AdaptationPlan,
     cell_of,
     main,
@@ -17,6 +19,7 @@ from scripts.adaptation_cell import (
     wrapped,
 )
 from scripts.cell_parts import faults_of
+from scripts.put_archive import files_of
 
 COMMIT = "a" * 40
 INPUTS = "b" * 64
@@ -53,7 +56,7 @@ def test_the_plan_reads_its_pieces_and_the_cell_keeps_its_rules(tmp_path: Path) 
     assert "chronos-forecasting==2.3.2 peft==0.18.1" in cell
     assert "export HF_HUB_OFFLINE=1" in cell
     assert "nvidia-cuda-mps-control -d" in cell
-    assert "--exclude '*.safetensors'" in cell
+    assert "--exclude '*/model.safetensors' '*.bin' '*.pt' '*.pth'" in cell
     assert "pip install -q -e . 2>" in cell
     assert "nvidia-cuda-mps-control -d" not in cell_of(read_plan(plan_files(tmp_path, per_card=1)))
 
@@ -102,6 +105,9 @@ def work(tmp_path: Path, plan: AdaptationPlan, *, failing: str = "") -> list[str
     (scripts / "fleet_chronos2_adapted.py").write_text(
         "import os, sys\n"
         f"open({str(tmp_path / 'calls.txt')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+        f"bars = open({str(tmp_path / 'bars.txt')!r}, 'a')\n"
+        "bars.write(os.environ.get('TQDM_MININTERVAL', 'unset') + ' '\n"
+        "           + os.environ.get('TQDM_MAXINTERVAL', 'unset') + '\\n')\n"
         "failing = os.environ['FAILING']\n"
         "fails = failing and sys.argv[1] == 'fit' and sys.argv[-3].endswith(failing)\n"
         "sys.exit(1 if fails else 0)\n"
@@ -122,6 +128,7 @@ def work(tmp_path: Path, plan: AdaptationPlan, *, failing: str = "") -> list[str
         .replace("@STOP@", "")
         .replace("@UTILISATION@", "")
         .replace("@WEIGHTS@", "'*.bin'")
+        .replace("@ADAPTERS@", ADAPTERS)
     )
     script = f"set -u\nW={work}\nF={tmp_path / 'f'}\nI=/inputs\nT=$(mktemp -d)\nSTART=0\nNET=5\n"
     environment = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAILING": failing}
@@ -172,6 +179,8 @@ def test_the_workers_run_every_fit_once_then_the_answers_with_the_paths_filled(
         f"answer --fits {f}/fits/f2 --device cuda",
     ]
     assert work(tmp_path, PLAN) == []
+    # Every piece redraws its bars once a minute, not ten times a second.
+    assert set((tmp_path / "bars.txt").read_text().splitlines()) == {"60 60"}
 
 
 def test_a_failed_fit_holds_its_answers_and_a_run_again_redoes_only_what_is_not_done(
@@ -192,3 +201,86 @@ def test_a_failed_fit_holds_its_answers_and_a_run_again_redoes_only_what_is_not_
     assert after_refit == [
         f"answer --fits {tmp_path}/f/fits/f1 --out {tmp_path}/w/answers/a1.csv --device cuda"
     ]
+
+
+def test_each_checkpoints_adapters_and_records_go_back_and_no_full_weights(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "f" / "fits" / "f1" / "checkpoint-8000"
+    checkpoint.mkdir(parents=True)
+    for name in (
+        "adapter_config.json",
+        ADAPTERS,
+        "optimizer.pt",
+        "rng_state.pth",
+        "model.safetensors",
+    ):
+        (checkpoint / name).write_text("x")
+    (checkpoint.parent / "fit.json").write_text("{}")
+
+    work(tmp_path, PLAN)
+    back = sorted(str(f.relative_to(tmp_path / "w")) for f in (tmp_path / "w" / "fits").rglob("*"))
+
+    assert back == [
+        "fits/f1",
+        "fits/f1/checkpoint-8000",
+        "fits/f1/checkpoint-8000/adapter_config.json",
+        f"fits/f1/checkpoint-8000/{ADAPTERS}",
+        "fits/f1/fit.json",
+    ]
+    # The archive's own exclusions would hold a full model back even if it were copied.
+    assert files_of(checkpoint.parent.parent.parent, ["fits"], WEIGHTS) == [
+        "fits/f1/checkpoint-8000/adapter_config.json",
+        f"fits/f1/checkpoint-8000/{ADAPTERS}",
+        "fits/f1/fit.json",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("schedule", "final", "sent"),
+    [("constant", "x", False), ("constant", "y", True), ("linear", "x", True)],
+)
+def test_a_fits_final_adapters_go_back_unless_kept_on_the_way_at_a_constant_rate(
+    tmp_path: Path, schedule: str, final: str, sent: bool
+) -> None:
+    fit = tmp_path / "f" / "fits" / "f1"
+    # The twin sorts after another kept checkpoint: every kept one is compared, not the first.
+    kept = (("checkpoint-16000", "w"), ("checkpoint-8000", "x"))
+    for name, adapters in (*kept, ("checkpoint", final)):
+        (fit / name).mkdir(parents=True)
+        (fit / name / "adapter_config.json").write_text("{}")
+        (fit / name / ADAPTERS).write_text(adapters)
+    (fit / "fit.json").write_text(f'{{\n  "schedule": "{schedule}"\n}}')
+
+    work(tmp_path, PLAN)
+    back = tmp_path / "w" / "fits" / "f1"
+
+    assert [(back / name / ADAPTERS).read_text() for name, _ in kept] == ["w", "x"]
+    assert (back / "checkpoint").exists() is sent
+    if sent:
+        assert (back / "checkpoint" / ADAPTERS).read_text() == final
+
+
+TWO = AdaptationPlan(
+    name="n",
+    commit=COMMIT,
+    inputs=INPUTS,
+    per_card=2,
+    fits=("f1 fit --out @F@/fits/f1", "f2 fit --out @F@/fits/f2"),
+    answers=(
+        "a answer --fits @F@/fits/f1 @F@/fits/f2 @IN@/fits/f0 --checkpoint c --out @W@/a.csv",
+    ),
+)
+
+
+def test_an_answer_of_several_fits_waits_on_each_and_follows_any_redone(tmp_path: Path) -> None:
+    first = work(tmp_path, TWO, failing="f2")
+    again = work(tmp_path, TWO)
+    with (tmp_path / "w" / "results.txt").open("a") as results:
+        results.write("[f2] exit 0 in 1 s\n")
+    after_refit = work(tmp_path, TWO)
+
+    # Its second fit failed: the answer waits, though the first ended well.
+    assert sorted(c.split()[0] for c in first) == ["fit", "fit"]
+    assert [c.split()[0] for c in again] == ["fit", "answer"]
+    # The second fit was redone after the answer: the answer is redone too.
+    assert [c.split()[0] for c in after_refit] == ["answer"]
+    assert work(tmp_path, TWO) == []

@@ -193,10 +193,13 @@ class Rows:
     conditions: tuple[int, ...] = ()
     load: bool = False
 
-    def of(self, values: Floats, recent: Floats, hours: Ints, channel: int) -> Floats:
+    def of(
+        self, values: Floats, recent: Floats, hours: Ints, channel: int, *, held: bool = False
+    ) -> Floats:
         """``[hours, features]``; a row holding a missing reading is neither fitted nor answered.
 
-        ``recent`` is ``latest(values)``.
+        ``recent`` is ``latest(values)``. With ``held`` the conditions are the last hour's, as
+        if the forecast hour's change were unknown.
         """
         parts = [filled_rows(sliding_window_view(values[:, channel], CONTEXT)[hours - CONTEXT])]
         if self.window:
@@ -204,7 +207,7 @@ class Rows:
         if self.power:
             parts.append(values[hours, POWER][:, None])
         if self.conditions:
-            parts.append(values[hours][:, list(self.conditions)])
+            parts.append(values[hours - 1 if held else hours][:, list(self.conditions)])
         if self.load:
             history = sliding_window_view(values[:, POWER], CONTEXT)[hours - CONTEXT]
             parts.append(filled_or_missing(history)[:, -LOAD_HOURS:])

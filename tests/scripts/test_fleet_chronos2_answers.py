@@ -178,6 +178,50 @@ def test_the_normal_behaviour_rungs_answer_the_temperatures_where_the_hour_is_kn
         assert out[rung] == {(BEGIN + 50, axis, 0): 1.0}
 
 
+def test_held_the_forecast_hour_is_handed_the_last_hours_conditions_and_nothing_else() -> None:
+    ramped = turbine("1", 2.0)
+    ramped.values[:, : len(TARGETS)] += np.arange(float(len(ramped.values)))[:, None]
+    new = ramped.before(BEGIN)
+    new.values[:, CONDITIONS[2]] = np.arange(float(len(new.values)))
+    window = BEGIN + 60
+    key = f"s{CONDITIONS[2]}"
+
+    for rung in (NBM, NBM_OWN):
+        plain = nbm_input(rung, window, BEGIN, new.values, cap=8192)
+        held = nbm_input(rung, window, BEGIN, new.values, cap=8192, held=True)
+        assert plain is not None
+        assert held is not None
+        assert held["future_covariates"][key].tolist() == [float(window - 1)]
+        assert np.array_equal(held["target"], plain["target"], equal_nan=True)
+        for name, past in plain["past_covariates"].items():
+            assert np.array_equal(held["past_covariates"][name], past, equal_nan=True)
+    new.values[window, CONDITIONS[0]] = np.nan
+    assert nbm_input(NBM, window, BEGIN, new.values, cap=8192, held=True) is not None
+    new.values[window - 1, CONDITIONS[0]] = np.nan
+    assert nbm_input(NBM, window, BEGIN, new.values, cap=8192, held=True) is None
+
+
+def test_held_answers_follow_the_last_hours_conditions_on_every_known_rung() -> None:
+    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
+    turbines[0].values[:, CONDITIONS[2]] = np.arange(float(len(turbines[0].values)))
+    window = BEGIN + 50
+    cells = [(window, axis_of("1", START), 0)]
+    key = f"s{CONDITIONS[2]}"
+
+    def condition(handed: Sequence[Any]) -> list[NDArray[np.float32]]:
+        """A forecaster standing in: the forecast hour's condition, for every variate."""
+        values = [float(item["future_covariates"][key][0]) for item in handed]
+        return [np.full((len(TARGETS), 3, 1), v, dtype=np.float32) for v in values]
+
+    rungs = (NBM, NBM_OWN)
+    plain = answered(cells, turbines, condition, median=1, cap=8192, rungs=rungs)
+    held = answered(cells, turbines, condition, median=1, cap=8192, rungs=rungs, held=True)
+
+    for rung in rungs:
+        assert plain[rung] == {cells[0]: float(window)}
+        assert held[rung] == {cells[0]: float(window - 1)}
+
+
 def test_only_the_rungs_asked_for_are_answered() -> None:
     turbines = [turbine("1", 1.0), turbine("2", 2.0)]
     cells = [(BEGIN + 50, axis_of("1", START), 0)]

@@ -7,7 +7,8 @@ telemetry, its channels in groups of at most seventeen as the target alone. Ever
 before one cut, the hour the fit's cells start after. Two kinds of fit read a system as new:
 
 - a turbine of a known farm: the farm's other turbines, the turbines of a fold left out, so
-  that each fit answers the cells of the turbines it never read;
+  that each fit answers the cells of the turbines it never read; in one arm another farm's
+  turbines beside them;
 - a farm: the other farm's turbines, and in one arm the missions beside them.
 
 A cell is answered from at most the thirty days since its turbine's start, so a history is cut
@@ -53,6 +54,8 @@ Series = dict[str, Any]
 SPAN = 30 * HOURS_PER_DAY
 # A span reading fewer target hours than one cell's 47 and its hour teaches next to nothing.
 LEAST_READ = 48
+# Fields of arms no longer fitted here, at the values a plain fit wrote: older records keep them.
+RETIRED = {"complete": False, "hybrid": "", "tree_hours": ""}
 
 
 def folds(names: Sequence[str], count: int) -> list[tuple[str, ...]]:
@@ -65,6 +68,43 @@ def folds(names: Sequence[str], count: int) -> list[tuple[str, ...]]:
         raise ValueError(f"{len(names)} turbines cannot be dealt into {count} folds")
     ordered = sorted(names)
     return [tuple(ordered[n::count]) for n in range(count)]
+
+
+def scope_of(
+    farm: str,
+    names: Sequence[str],
+    *,
+    fold: int | None = None,
+    of: int | None = None,
+    other: str | None = None,
+    beside: str | None = None,
+    missions: bool = False,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The farm's turbines a fit answers, and those it must not read, as ``<farm>/<name>``.
+
+    A fit reads the farm without fold ``fold`` of ``of``, with the farm ``beside`` as well when
+    named, and answers the fold; or it reads the farm ``other`` alone, with the missions when
+    asked, and answers every turbine of the farm.
+
+    Raises:
+        ValueError: If neither a fold nor another farm is named, or both; if a farm is read
+            beside no fold; if the missions are read beside a fold; or if the farm itself is
+            named as the other one.
+    """
+    if farm in (other, beside):
+        raise ValueError(f"{farm} is the farm answered, not another one")
+    if other:
+        if fold is not None or of is not None or beside:
+            raise ValueError("a fit reads either a fold's farm or another farm alone, not both")
+        return tuple(names), ()
+    if missions:
+        raise ValueError("missions are read beside another farm alone")
+    if fold is None or of is None:
+        raise ValueError("name a fold of the farm, or another farm")
+    dealt = folds(names, of)
+    if not 0 <= fold < of:
+        raise ValueError(f"the farm is dealt into folds 0 to {of - 1}, not {fold}")
+    return dealt[fold], tuple(f"{farm}/{name}" for name in dealt[fold])
 
 
 def spans(read: NDArray[np.bool_]) -> list[slice]:
@@ -138,6 +178,9 @@ class FitRecord:
             23, so 128 draws about six spans.
         save_every: The steps between adapters kept on the way, or 0.
         seed: Seeds the draws and the adapters' start.
+        compiled: Whether the model was compiled for the card; the same model, run faster.
+        loader_workers: Processes drawing the batches beside the trainer's, 0 for none; with any,
+            each draws from its own seeded stream, so the draws differ from those of none.
     """
 
     name: str
@@ -160,13 +203,24 @@ class FitRecord:
     batch: int
     save_every: int
     seed: int
+    compiled: bool = False
+    loader_workers: int = 0
 
     def write(self, directory: Path) -> None:
         (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")
 
     @classmethod
     def read(cls, directory: Path) -> FitRecord:
+        """The record a fit wrote.
+
+        Raises:
+            ValueError: If it names an arm no longer fitted here, whose adapters would
+                otherwise be answered as a plain fit's.
+        """
         data = json.loads((directory / "fit.json").read_text())
+        for field, plain in RETIRED.items():
+            if data.pop(field, plain) != plain:
+                raise ValueError(f"{directory.name} was fitted with {field}, no longer read here")
         for field in ("answers", "turbines", "missions"):
             data[field] = tuple(data[field])
         return cls(**data)
@@ -193,9 +247,9 @@ def training_series(
 ) -> TrainingSet:
     """Every series a fit reads.
 
-    ``farms`` holds each farm's turbines by the farm's name; ``left_out`` names the turbines of
-    the farms that must not be read. The missions' series, drawn by ``seed``, are ``share`` of
-    all.
+    ``farms`` holds each farm's turbines by the farm's name; ``left_out`` names the turbines
+    that must not be read, as ``<farm>/<name>``. The missions' series, drawn by ``seed``, are
+    ``share`` of all.
 
     Raises:
         ValueError: If the cut lies past the years read, a turbine left out is not loaded, a
@@ -204,7 +258,7 @@ def training_series(
     """
     if until > READ_UNTIL:
         raise ValueError(f"a fit may read nothing from {READ_UNTIL}, not until {until}")
-    loaded = {t.name for turbines in farms.values() for t in turbines}
+    loaded = {f"{farm}/{t.name}" for farm, turbines in farms.items() for t in turbines}
     absent = sorted(set(left_out) - loaded)
     if absent:
         raise ValueError(f"turbines {absent} are left out but not loaded")
@@ -215,7 +269,7 @@ def training_series(
         for turbine in turbines:
             if turbine.name in HELD_UNREAD:
                 raise ValueError(f"turbine {turbine.name} is held unread")
-            if turbine.name in left_out:
+            if f"{farm}/{turbine.name}" in left_out:
                 continue
             made = turbine_series(turbine, cut)
             if made:
@@ -236,7 +290,9 @@ def training_series(
 
 def refused(record: FitRecord, cells: Iterable[Key]) -> list[str]:
     """Why the fit may not answer the cells: any it read, or any starting before its cut."""
-    read = {name.partition("/")[2] for name in record.turbines}
+    read = {
+        name for farm, _, name in (t.partition("/") for t in record.turbines) if farm == record.farm
+    }
     cut = date.fromisoformat(record.until)
     out = []
     for axis in sorted({k[1] for k in cells}):

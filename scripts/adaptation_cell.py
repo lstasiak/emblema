@@ -5,12 +5,14 @@ archive ``put_archive.py`` wrote; the forecaster's weights are fetched once, und
 every process after runs offline. Fits run several to a card under CUDA MPS; each piece's command
 is ``fleet_chronos2_adapted.py`` with the plan's arguments, ``@IN@`` standing for the inputs,
 ``@F@`` for the fits on the machine's disk and ``@W@`` for the directory of results on Drive. The
-answers run, as many at once, once the fits have ended; an answer reads its fit's checkpoints
-(``--fits @F@/fits/<fit's label>``) only once that fit ended well, and again after the fit is
-redone. A cell run again skips what is done and redoes what failed or was cut short, a fit from its
-first step. What came of it, the weights left out, goes back to the store as one transient
-archive, whose key is printed to paste back. Every network step runs under a limit and the cell
-never exits non-zero.
+answers run, as many at once, once the fits have ended; an answer reads its fits' checkpoints
+(``--fits @F@/fits/<fit's label>...``) only once each of those fits ended well, and again after
+any of them is redone. A cell run again skips what is done and redoes what failed or was cut
+short, a fit from its first step. What came of it, with each checkpoint's adapters but no full
+weights or optimiser states, goes back to the store as one transient archive, whose key is
+printed to paste back; a fit at a constant rate whose last kept adapters are its final ones sends
+them once, under their step. Progress bars redraw once a minute. Every network step runs under a
+limit and the cell never exits non-zero.
 
 The plan:
 
@@ -51,8 +53,10 @@ from scripts.cell_parts import (  # noqa: E402
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 PIECE = re.compile(r"[A-Za-z0-9_.-]+")
-# The adapters and models stay on Drive; what is read on the Mac goes back.
-WEIGHTS = ("*.safetensors", "*.bin", "*.pt", "*.pth")
+# A full model's weights and the optimiser's states stay on the machine; the adapters, a few MB a
+# checkpoint, go back, so that a fit can be answered again without being run again.
+WEIGHTS = ("*/model.safetensors", "*.bin", "*.pt", "*.pth")
+ADAPTERS = "adapter_model.safetensors"
 FORECASTER = ("chronos-forecasting==2.3.2", "peft==0.18.1")
 
 
@@ -153,7 +157,8 @@ def cell_of(plan: AdaptationPlan) -> str:
         .replace("@MONITOR@", start.strip("\n"))
         .replace("@STOP@", stop)
         .replace("@UTILISATION@", utilisation.strip("\n"))
-        .replace("@WEIGHTS@", " ".join(f"'{glob}'" for glob in WEIGHTS)),
+        .replace("@WEIGHTS@", " ".join(f"'{glob}'" for glob in WEIGHTS))
+        .replace("@ADAPTERS@", ADAPTERS),
     ]
     return "\n".join(part.strip("\n") for part in parts if part) + "\n"
 
@@ -190,7 +195,7 @@ for attempt in 1 2 3; do
   echo "forecaster install attempt $attempt did not finish"
 done
 if [ "$GOT" != yes ]; then echo "forecaster not installed"; exit 0; fi
-pip list 2>/dev/null | grep -iE '^(torch|transformers|accelerate|peft|chronos)' \
+pip list 2>/dev/null | grep -iE '^(torch|transformers|accelerate|peft|chronos|tqdm)' \
   | tee -a $W/machine.txt
 python -c 'import torch; print("capability", torch.cuda.get_device_capability())' \
   | tee -a $W/machine.txt
@@ -213,6 +218,8 @@ export HF_HUB_OFFLINE=1
 
 _WORK = r"""
 PER_CARD=@PER_CARD@
+# Bars redrawn ten times a second fill a log with megabytes; a minute shows the pace.
+export TQDM_MININTERVAL=60 TQDM_MAXINTERVAL=60
 @MONITOR@
 mkdir -p $W/logs $W/answers $F/fits $T/claimed
 touch $W/results.txt
@@ -221,13 +228,27 @@ done_at() {
   grep -n "^\[$1\] exit" $W/results.txt | tail -1 \
     | awk -F: '/\] exit 0 / { print $1; found = 1 } END { if (!found) print 0 }'
 }
-fit_of() { [[ $1 =~ --fits\ @F@/fits/([^ ]+) ]] && echo "${BASH_REMATCH[1]}"; }
-# A fit is done once it ends well; an answer once it ended well after its fit last did.
+# The fits of this cell an answer reads: each @F@ path after --fits, up to the next flag.
+fits_of() {
+  local tail=${1#*--fits } path
+  [ "$tail" = "$1" ] && return 0
+  set -f
+  for path in ${tail%% --*}; do
+    case $path in @F@/fits/*) echo "${path#@F@/fits/}" ;; esac
+  done
+  set +f
+}
+# A fit is done once it ends well; an answer once it ended well after all its fits did.
 current() {  # label rest
   local fit at
   at=$(done_at "$1")
-  fit=$(fit_of "$2")
-  [ "$at" -gt 0 ] && { [ -z "$fit" ] || [ "$at" -gt "$(done_at "$fit")" ]; }
+  [ "$at" -gt 0 ] || return 1
+  for fit in $(fits_of "$2"); do [ "$at" -gt "$(done_at "$fit")" ] || return 1; done
+}
+# Whether every fit an answer reads has ended well.
+ready() {  # rest
+  local fit
+  for fit in $(fits_of "$1"); do [ "$(done_at "$fit")" -gt 0 ] || return 1; done
 }
 piece() {  # kind label arguments...
   local kind=$1 label=$2 start status
@@ -239,14 +260,13 @@ piece() {  # kind label arguments...
   echo "[$label] exit $status in $(( $(date +%s) - start )) s" >> $W/results.txt
 }
 worker() {  # list
-  local line label rest args fit
+  local line label rest args
   # Without -r: a backslash at a line's end joins a piece written over several lines.
   while read line; do
     label=${line%% *}; rest=${line#* }
     current "$label" "$rest" && continue
-    fit=$(fit_of "$rest")
-    # An answer waits on a fit that ended well; its own line says why it did not run.
-    if [ -n "$fit" ] && [ "$(done_at "$fit")" -eq 0 ]; then continue; fi
+    # An answer waits on its fits ending well; their own lines say why it did not run.
+    ready "$rest" || continue
     # The shell's exclusive create: uutils mkdir (Ubuntu 26.04) lets two through.
     ( set -C; : > $T/claimed/$label ) 2>/dev/null || continue
     args=${rest//@IN@/$I}; args=${args//@W@/$W}; args=${args//@F@/$F}
@@ -269,8 +289,22 @@ while read line; do
   if ! current "$label" "$rest"; then echo "$label"; LEFT=$(( LEFT + 1 )); fi
 done < <(cat $W/fits.txt $W/answers.txt)
 [ "$LEFT" -eq 0 ] && echo none
-# The fits' records beside the answers; their weights stay on the machine.
-( cd $F && find fits -name '*.json' -exec cp --parents {} $W/ \; )
+# Whether a fit kept its final adapters on the way too: at a constant rate
+# those are read in their place, so the final ones need not go back twice.
+twin() {  # the final checkpoint's directory
+  local other final=$1/@ADAPTERS@
+  grep -q '"schedule": "constant"' "${1%/*}/fit.json" 2>/dev/null || return 1
+  for other in "$1"-*/@ADAPTERS@; do
+    cmp -s "$other" "$final" && return 0
+  done
+  return 1
+}
+# The fits' records and adapters beside the answers; the copy keeps paths on BSD and GNU.
+( cd $F && find fits \( -name '*.json' -o -name @ADAPTERS@ \) \
+  | while read -r kept; do
+      case ${kept%/*} in */checkpoint) twin "${kept%/*}" && continue ;; esac
+      mkdir -p "$W/${kept%/*}" && cp "$kept" "$W/$kept"
+    done )
 GOT=no
 for attempt in 1 2 3; do
   if timeout $NET python scripts/put_archive.py --root $W answers fits logs results.txt \
