@@ -320,3 +320,89 @@ sensor's sentinel is not seen until values are read. What the sixteen undescribe
 measure is read from their names. A cell counts as held when it is neither empty nor a word for
 a missing value. A gap in the grid is not told apart from a stop.
 
+## 2026-12-01 — measured: the third farm's thirty temperatures all vary and behave as five signals, and after an early blade retrofit one turbine's generator reads a degree and a half low
+
+**Question.** Do the thirty temperatures read of Hill of Towie hold real readings, the sixteen
+its publisher does not describe among them? What do the physical ranges and the robust score do
+to them, how do a farm's turbines move together, and does a blade retrofit change a temperature
+its operating conditions explain?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Commit | the one that adds this section |
+| Machine | Mac (M1 Pro), CPU; 22 seconds on four processes, then 4 seconds |
+| Read | the eleven turbines not held unread, every ten minutes that start before 2023 (held unread declared at `fb30a2c1`, [preregistration](../preregistration.md)); 252 files, a row of a turbine held unread dropped by its station while still text |
+| Commands | `scripts/hill_of_towie_hours.py hours --root data/raw/hill_of_towie --out DIR`, then `scripts/hill_of_towie_fleet.py --hourly DIR --out DIR` |
+| Scores | as the other farms' publications: a reading outside its unit's range removed, then the robust score held to 100, its deviation floored at a twentieth of the standard one, fitted on the readings before 2020 |
+| Recount | by another path, kept with the run's files (pandas, no stream): two temperatures' fitted count, median, deviations and mean agree to twelve digits, and one turbine's 1,488 hourly means of December 2019 and January 2020 in three channels to the stored precision |
+
+**What was read.** Each of the 35 channels holds 3,988,066 to 3,988,069 readings, and a turbine
+59,292 to 60,860 hours of the 61,368.
+
+| | Readings removed, above their unit's range | Readings at the score's bound |
+|---|---:|---:|
+| The four gearbox bearings | 1,733 to 1,749 each (0.04 %) | 0 |
+| `DeltaTmp` | 2,400 (0.06 %) | 0 |
+| Ten other temperatures | 1 to 17 each | 0 |
+| Fifteen temperatures and the ambient one | 0 | 0, but the converter's water: 23,091 (0.58 %) |
+| Wind speed, shaft speed | 0 | 0 |
+| Active power (no range) | — | 0 |
+| Blade A's pitch (no range) | — | 161,785 (4.06 %) |
+
+- No reading lies below −50 °C. Readings far from a channel's usual values but inside the range
+  stay, as on the other farms: the ambient temperature down to −30 °C, the reactors down to
+  −38 °C, the grid filter to −44 °C, two channels at −50 °C exactly.
+- Every temperature varies on every turbine read: the least an hourly score spreads on one is
+  0.59 of a deviation (`fleet.csv`). The medians of the sixteen undescribed ones fit what
+  their names suggest: 48 °C and 34 °C for `TraOilTF` and `TraRooTF`, 30 °C for
+  `ConvWTmp`, 39 to 40 °C for the three `Reac`, 30 to 36 °C for the three `GFil`, 16 to 29 °C
+  for the five `A…`, 27 °C for `BrkTmpGn`, 30 °C for `DeltaTmp`.
+- The converter's water is held near 30 °C, so its robust deviation lies under the floor and
+  its score reaches the bound 19 °C from the median. The blade's pitch rests near −1°, and its
+  score reaches the bound at 67°; the readings there run to 98°, where a blade stands when it
+  is turned out of the wind.
+
+**The fleet**, on hourly means.
+
+| | |
+|---|---|
+| Signals a turbine's 31 temperatures behave as | 4.96 to 5.33 (the other farms' 19: 6.0 to 6.6) |
+| Hourly change against the same temperature of another turbine, median over pairs | 0.53 over the thirty (0.02 to 0.75); the ambient one 0.80 |
+| Temperatures whose hourly change follows the turbine's power at 0.5 or more | 11: the three windings and the three reactors (0.75), the two high-speed bearings (0.68, 0.74), `BrkTmpGn` and the gear oil (0.52), one intermediate bearing (0.50) |
+| Temperatures that do not follow it (under 0.1 either way) | 9: hub, pitch hydraulic oil, nacelle, `TraOilTF`, `TraRooTF`, `ConvWTmp`, `A3LefTmp`, `A3RigTmp`, `A21IntTm` |
+
+**The early retrofit.** T13's blades were retrofitted in September 2021, the other turbines'
+from July 2022. Per turbine and temperature, a line of the hour's five conditions was fitted on
+October 2020 to August 2021 and its residual averaged over October 2021 to June 2022, in scores.
+
+| | |
+|---|---|
+| Temperatures on which T13's shift lies inside the other ten turbines' range | 30 of 30 |
+| The same without T06, the turbine that moved most | 24 of 30. T13 is the lowest of the ten on the three windings (−0.07 of a deviation, about −1.4 °C, where the nine lie between −0.01 and 0.03), on the generator's `GenBeGTm` bearing (−1.0 °C), on `TraRooTF` (−0.6 °C) and on `TraOilTF`, level where the nine rose |
+| T13's shift less the others' median | negative on 23 of 30 temperatures; −0.03 in the median and 0.06 in the median of its sizes; largest 1.56, on `A21IntTm`, where the others range from −0.40 to 1.97 |
+| Shifts within 0.2 of a deviation, over all 330 turbine-temperatures (`shifts.csv`) | 270 (82 %); within 0.5: 306 (93 %) |
+| The turbine that moved most | T06, none of whose rows of February 2022 exist: −6.2 on the converter's water, −3.6 on the pitch hydraulic oil, −2.1 on the main bearing; 0.43 in the median of its sizes, where the other ten lie between 0.02 and 0.10 |
+
+**Conclusions.**
+
+1. All thirty temperatures hold varying readings on every turbine read, and the sixteen the
+   publisher does not describe read as temperatures of the components their names suggest.
+2. The physical range removes 0.04 % of the gearbox bearings' readings, 0.06 % of `DeltaTmp`'s
+   and next to nothing elsewhere. The floor on the robust deviation (ADR-0086) is at work on
+   two channels, the converter's water and the blade's pitch.
+3. A turbine's 31 temperatures behave as five signals where the other farms' 19 behave as six,
+   so they are more alike. Eleven of the thirty follow the power from hour to hour; the
+   transformer's oil and room and the hub do not.
+4. After its early retrofit one turbine's generator reads about 1.4 °C under what its
+   conditions gave before, lower than on any of nine turbines not retrofitted then, and 23 of
+   its 30 temperatures lie under the others' median. The shift is small, 0.07 of a deviation,
+   and a turbine back from a month without rows moved several times as far.
+
+**Limitations.** Eleven turbines of 21, before 2023. The retrofit is one turbine's, read by a
+line of five conditions fitted on eleven months and read on the nine after, so its shift may be
+the turbine's own and not the retrofit's. What the sixteen undescribed averages measure is
+still read from their names and medians. A channel's statistics are pooled over the turbines,
+so a turbine's own level enters its score.
+
