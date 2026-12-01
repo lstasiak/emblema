@@ -1448,3 +1448,101 @@ nothing (0.975 and 1.006).
 **Limitations.** s on one farm; c47 on Kelmarsh on one turbine, whose noise can only push the steps
 up, the larger over the farms being taken; the fits read 0.68 and 0.64 of the held-out corpus, so its plateau
 may still come later. The rows rest on ten dates and are read beside only.
+
+## 2026-12-01 — measured: on a corpus near the held-out one the forecaster still gains up to 256,000 steps, which the held-out reading takes
+
+**Question.** As declared above: on a corpus near the held-out reading's, does the forecaster gain
+from steps past 128,000?
+
+**Conditions.** Declared and run at `6098101a7`, tier M, validation numbers.
+- One Colab session on an RTX PRO 6000, about 5.9 hours by its files' times, under the declared 6
+  to 8. Penmanshiel's c47 fits took 12,274 and 12,980 s, its s fits 16,847 and 16,848 s, and
+  Kelmarsh's c47 fits 8,272 and 7,865 s in the slots the first two freed. For the last hour only
+  those two ran.
+- Every fit reached 256,000 steps with every adapter kept and falling losses (s 0.067 to 0.057;
+  c47 0.107 to 0.089 on Penmanshiel, 0.114 to 0.093 on Kelmarsh). Each record names the
+  turbines, cut, seed and draws its label says. The session ran the screen's packages and
+  answered the screen's s adapter on every cell of each farm's fold 0 as the screen did (largest
+  difference 0). Every answer gives the cells the zero-shot model gives: 8,007 of Penmanshiel's
+  8,144 in 471 windows, 4,063 of Kelmarsh's 4,075 in 239, ten dates each.
+- The curves, the bands and the rows were recounted from the answers and the cells without the
+  reading's code, and agree to the third decimal.
+
+**The curves** (read beside), the mean of two seeds' answers against the zero-shot model at
+single kept adapters:
+
+| | 16,000 | 64,000 | 128,000 | 192,000 | 256,000 |
+|---|---|---|---|---|---|
+| s, from the start, Penmanshiel | 0.422 | 0.347 | 0.327 | 0.307 | 0.292 |
+| c47, 47 hours, Penmanshiel | 0.513 | 0.421 | 0.367 | 0.361 | 0.348 |
+| c47, 47 hours, Kelmarsh | 0.489 | 0.405 | 0.368 | 0.341 | 0.315 |
+
+Single adapters still move: s rises 2.5 % at 80,000, c47 3 % at 144,000 on Penmanshiel and 3 to
+3.5 % at 160,000 and 192,000 on Kelmarsh. Each falls again after.
+
+**The rule**, each band the geometric mean of three kept adapters (the last centred on 240,000):
+
+| | Band at 64,000 | At 128,000 | At 256,000 | 256,000 against 128,000 | Steps |
+|---|---|---|---|---|---|
+| s, from the start, Penmanshiel | 0.358 | 0.330 | 0.298 | 0.90 | **256,000** |
+| c47, 47 hours, Penmanshiel | 0.424 | 0.374 | 0.351 | 0.94 | **256,000** |
+| c47, 47 hours, Kelmarsh | 0.404 | 0.359 | 0.324 | 0.90 | **256,000** |
+
+The held-out reading takes **256,000 steps for both arms**. That is the last band measured, so
+the curves are unsaturated. The gain is no single seed's: each seed alone falls 5–10 % from the
+band at 128,000 to the band at 256,000 and would choose 256,000 too. At single adapters, 256,000
+reads 0.87–0.92 of 128,000 for s, and 0.92–0.97 and 0.81–0.93 for c47 on Penmanshiel and
+Kelmarsh. Each range spans each seed over all cells, and the two seeds' mean on each of days 2, 7 and 14
+and on each turbine.
+
+**The rows against the bars** (read beside), the bar's member that reads lowest:
+
+| | 64,000 | 128,000 | 256,000 | Cut at 2020, 64,000 (the run of 2026-11-28, as declared above) |
+|---|---|---|---|---|
+| s from the start against the trees with history, Penmanshiel | 0.781 | 0.736 | 0.658 [0.603; 0.720] | 0.804 [0.738; 0.878] |
+| c47 from 47 hours against the tuned trees, Penmanshiel | 0.708 | 0.618 | 0.586 [0.515; 0.659] | 0.705 [0.632; 0.782] |
+| c47 from 47 hours against the tuned trees, Kelmarsh | 0.903 | 0.822 | 0.703 [0.636; 0.771] | 0.854 [0.740; 0.962] |
+
+The lowest member is the trees with gaps, for s corrected by a ridge on the turbine's own hours.
+At 256,000 every upper edge is under the least gain of 0.80. At 64,000 the later cut reads 0.023
+better and 0.003 worse (s, c47) than the cut at 2020 on Penmanshiel and 0.049 worse on Kelmarsh; both the
+forecaster and the trees were refitted at the later cut.
+
+*Each seed alone* at 256,000, against the zero-shot model: the two seeds' mean reads 5–12 % below
+either (s 0.306 and 0.326 for 0.292, c47 0.366 and 0.379 for 0.348 on Penmanshiel, 0.335 and
+0.358 for 0.315 on Kelmarsh).
+
+**Prediction against outcome.**
+
+| | Prediction | Outcome |
+|---|---|---|
+| s | 0.92 to 1.00; steps 128,000 or 256,000 | 0.90, just below; 256,000, as predicted |
+| c47 | 0.95 to 1.03 on each farm; steps 64,000 or 128,000 | 0.94 and 0.90, below; 256,000, missed |
+| s against the bar with history, Penmanshiel | 0.66 to 0.90 | 0.658, just below |
+| c47 against the tuned trees | Penmanshiel 0.58 to 0.82, Kelmarsh 0.70 to 0.99 | 0.586 and 0.703, in range, near the lower edges |
+
+s's prediction leaned on one seed's flat stretch from 96,000 to 128,000 on Penmanshiel's fold 0,
+on 0.64 of this corpus. c47's leaned on a two-seed curve stopped at 64,000, whose last kept
+adapter rose 3 %: a move of the size the bands were declared to absorb, and here such rises come
+and go.
+
+**Conclusions.**
+
+1. By the declared rule the held-out reading fits s and c47 for 256,000 steps, on both farms.
+2. From the band at 128,000 to the band at 256,000 the curves fall 6–10 %, after 8–12 % from
+   64,000 to 128,000; per doubling the gain slows for c47 on Penmanshiel (0.88, then 0.94), not for s and barely
+   on Kelmarsh. The fits read 0.68 and 0.64 of the held-out corpus. The steps are a floor: the
+   held-out reading may stand short of the recipe's best.
+3. On these cells, at 256,000, every row's upper edge is under 0.80. The gain from steps is
+   measured at the later cut only; whether the smaller corpus of 2026-11-28 would gain as much
+   from them is not shown (on fold 0 s on Penmanshiel levelled by 96,000, one seed).
+4. Two seeds' mean reads 5–12 % below either seed: the held-out reading keeps two.
+5. To consider if the held-out reading's margin or the product calls for it, not measured: fits
+   past 256,000, a rate that decays at the end, or adapters kept along a longer fit and one chosen
+   on data apart from the reading; or more seeds, since at equal compute two seeds at 128,000 read
+   about as one seed at 256,000 (bands 0.330 against 0.324 and 0.323 for s).
+
+**Limitations.** s is read on one farm, c47 on Kelmarsh on one turbine; ten dates of starts, the
+intervals resting on ten units. Not every subgroup falls: c47 on Penmanshiel, seed 2, day 14
+reads 1.025 at 256,000 against 128,000. The steps and the rows come from the same cells, which
+flatters the rows a little; the rows at 64,000 and 128,000 are read beside for that.
