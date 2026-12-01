@@ -101,11 +101,12 @@ def test_a_reading_names_bars_and_means_of_its_own_and_reads_a_day_alone(tmp_pat
         reading="day 7",
     )
 
-    # The mean of 0.2 and 0.4 against the bar's best member, 0.4: (0.3 / 0.4) squared.
+    # The mean of 0.2 and 0.4 against the bar's best member, 0.4: (0.3 / 0.4) squared, up to the
+    # cells' noise; one seed alone or the other member would read 0.25 or 1.0.
     assert [(r["set"], r["days"], r["against"]) for r in rows] == [
         ("day 7", "7", "with the history, best of 2: trees_ridge")
     ]
-    assert rows[0]["ratio"] == pytest.approx(0.5625, rel=0.15)
+    assert rows[0]["ratio"] == pytest.approx(0.5625, rel=0.01)
     assert rows[0]["windows"] == len(STARTS) * 2
     with pytest.raises(ValueError, match=r"no file answers \['trees_boosted'\]"):
         compared(
