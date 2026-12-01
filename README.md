@@ -31,13 +31,13 @@
 | src/emblema/catalog/adapters/readers/wqp.py                                               |      197 |        0 |       52 |        0 |    100% |           |
 | src/emblema/catalog/adapters/synthetic/synthetic\_corpus\_reader.py                       |       91 |        0 |       12 |        0 |    100% |           |
 | src/emblema/catalog/adapters/tokenisation/published\_window\_tokeniser.py                 |       34 |        0 |        2 |        0 |    100% |           |
-| src/emblema/catalog/adapters/tokenisation/sliding\_window.py                              |      134 |        0 |       38 |        0 |    100% |           |
+| src/emblema/catalog/adapters/tokenisation/sliding\_window.py                              |      135 |        0 |       38 |        0 |    100% |           |
 | src/emblema/catalog/application/assemblers/corpus\_version\_ref\_assembler.py             |        6 |        0 |        0 |        0 |    100% |           |
 | src/emblema/catalog/application/assemblers/published\_corpus\_manifest\_assembler.py      |       47 |        0 |        6 |        0 |    100% |           |
-| src/emblema/catalog/application/use\_cases/publish\_corpus.py                             |       46 |        0 |        4 |        0 |    100% |           |
+| src/emblema/catalog/application/use\_cases/publish\_corpus.py                             |       47 |        0 |        4 |        0 |    100% |           |
 | src/emblema/catalog/application/use\_cases/register\_corpus.py                            |       16 |        0 |        0 |        0 |    100% |           |
 | src/emblema/catalog/application/use\_cases/register\_corpus\_version.py                   |       33 |        0 |        0 |        0 |    100% |           |
-| src/emblema/catalog/application/use\_cases/tokenise\_corpus\_version.py                   |      107 |        0 |       32 |        0 |    100% |           |
+| src/emblema/catalog/application/use\_cases/tokenise\_corpus\_version.py                   |      112 |        0 |       36 |        0 |    100% |           |
 | src/emblema/catalog/contracts/corpus\_version\_ref.py                                     |       24 |        0 |        8 |        0 |    100% |           |
 | src/emblema/catalog/contracts/events.py                                                   |        5 |        0 |        0 |        0 |    100% |           |
 | src/emblema/catalog/contracts/exceptions.py                                               |       10 |        0 |        0 |        0 |    100% |           |
@@ -45,14 +45,14 @@
 | src/emblema/catalog/contracts/observed\_value.py                                          |       12 |        0 |        6 |        0 |    100% |           |
 | src/emblema/catalog/contracts/observed\_window.py                                         |       29 |        0 |       12 |        0 |    100% |           |
 | src/emblema/catalog/contracts/published\_channel.py                                       |        7 |        0 |        0 |        0 |    100% |           |
-| src/emblema/catalog/contracts/published\_channel\_statistics.py                           |       14 |        0 |        0 |        0 |    100% |           |
+| src/emblema/catalog/contracts/published\_channel\_statistics.py                           |       15 |        0 |        0 |        0 |    100% |           |
 | src/emblema/catalog/contracts/published\_corpus\_manifest.py                              |       42 |        0 |       18 |        0 |    100% |           |
-| src/emblema/catalog/contracts/published\_corpus\_manifest\_json.py                        |      187 |        0 |       58 |        0 |    100% |           |
+| src/emblema/catalog/contracts/published\_corpus\_manifest\_json.py                        |      197 |        0 |       64 |        0 |    100% |           |
 | src/emblema/catalog/contracts/published\_value\_bounds.py                                 |        3 |        0 |        0 |        0 |    100% |           |
 | src/emblema/catalog/contracts/static\_value.py                                            |       10 |        0 |        4 |        0 |    100% |           |
 | src/emblema/catalog/contracts/window\_tokeniser.py                                        |        7 |        0 |        0 |        0 |    100% |           |
 | src/emblema/catalog/domain/channels/channel\_schema.py                                    |       27 |        0 |        6 |        0 |    100% |           |
-| src/emblema/catalog/domain/channels/channel\_statistics.py                                |       91 |        1 |       44 |        3 |     97% |89, 120-\>exit, 138-\>exit |
+| src/emblema/catalog/domain/channels/channel\_statistics.py                                |      100 |        1 |       52 |        3 |     97% |102, 133-\>exit, 151-\>exit |
 | src/emblema/catalog/domain/channels/channel\_vocabulary.py                                |       48 |        0 |       24 |        0 |    100% |           |
 | src/emblema/catalog/domain/channels/normalisation.py                                      |        7 |        0 |        0 |        0 |    100% |           |
 | src/emblema/catalog/domain/cleaning/cleaning\_policy.py                                   |       23 |        0 |        6 |        0 |    100% |           |
@@ -133,7 +133,7 @@
 | src/emblema/entrypoints/cli/publish\_corpus/adapters.py                                   |        9 |        0 |        0 |        0 |    100% |           |
 | src/emblema/entrypoints/cli/publish\_corpus/composition\_root.py                          |      108 |        0 |       46 |        0 |    100% |           |
 | src/emblema/entrypoints/cli/publish\_corpus/known\_corpora.py                             |       26 |        0 |        2 |        0 |    100% |           |
-| src/emblema/entrypoints/cli/publish\_corpus/publish\_corpus\_cli.py                       |      104 |        0 |       26 |        0 |    100% |           |
+| src/emblema/entrypoints/cli/publish\_corpus/publish\_corpus\_cli.py                       |      107 |        0 |       28 |        0 |    100% |           |
 | src/emblema/entrypoints/cli/publish\_corpus/publish\_corpus\_invocation.py                |        9 |        0 |        0 |        0 |    100% |           |
 | src/emblema/entrypoints/cli/publish\_corpus/services.py                                   |        7 |        0 |        0 |        0 |    100% |           |
 | src/emblema/entrypoints/cli/serving/adapters.py                                           |        8 |        0 |        0 |        0 |    100% |           |
@@ -734,7 +734,7 @@
 | src/emblema/shared/ports/id\_generator.py                                                 |        3 |        0 |        0 |        0 |    100% |           |
 | src/emblema/shared/ports/identity\_provider.py                                            |        4 |        0 |        0 |        0 |    100% |           |
 | src/emblema/shared/ports/job\_queue.py                                                    |        4 |        0 |        0 |        0 |    100% |           |
-| **TOTAL**                                                                                 | **23187** |  **185** | **4748** |  **123** | **99%** |           |
+| **TOTAL**                                                                                 | **23217** |  **185** | **4768** |  **123** | **99%** |           |
 
 133 empty files skipped.
 
