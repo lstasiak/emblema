@@ -229,3 +229,94 @@ Penmanshiel that of Kelmarsh. The counts below are read from the manifests.
 
 **Limitations.** A check of counts, not of values: no reading has yet read these publications.
 The stray readings between a range's edge and the ordinary values stay (ADR-0085).
+
+## 2026-12-01 — measured: a third farm's archives hold every turbine in one file a month on a clean ten-minute grid, and sixteen temperatures its publisher does not describe
+
+**Question.** What do the archives of the Hill of Towie wind farm hold, as files: which tables
+and columns, on what grid, with what repeats, and do the columns match what the publisher
+describes? What must be fixed before any value is read?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Commit | the one that adds this section |
+| Machine | Mac (M1 Pro), CPU; 25 seconds on four processes |
+| Source | Zenodo 10.5281/zenodo.22662930, version 2.1.0, CC BY 4.0, published by RES on behalf of TRIG: eleven yearly archives of the ten-minute tables, 15.30 GB, and seven files that describe them. The record's high-rate logs, lidar files and computed shutdown durations were not fetched |
+| Checks | every file against the publisher's MD5 (`scripts/fetch_corpora.py hill_of_towie`) |
+| Command | `scripts/hill_of_towie_hours.py structure --root data/raw/hill_of_towie --out DIR` |
+| What was read | every file's name and size and its header; in the three tables a reading takes a signal from, every row's stamp and station, and every other cell only as a text that is there or not. No value was parsed, of any turbine or year |
+
+The turbines and years held unread are declared next, before any value is read
+([preregistration](../preregistration.md), "The fleet of wind turbines").
+
+**The archives.**
+
+| | |
+|---|---|
+| Turbines | 21 Siemens SWT-2.3-VS-82, stations 2304510 to 2304530 |
+| Stamps | 1 January 2016 00:00 to 1 May 2026 00:00 UTC, each the end of its ten minutes |
+| Files | 1,612: thirteen tables a month over 124 months, 66.1 GB unpacked |
+| Tables read | the temperatures (14.0 GB, 154 columns over the years), the turbine's (16.3 GB, 100) and the grid's (8.2 GB, 52) |
+| Rows of each table read | 11,246,258, 11,246,815 and 11,246,812 |
+| Turbine-months held | 2,602 of 2,604: none of T20 in April 2021 or of T06 in February 2022 |
+| Rows that repeat an instant within a file | 0 |
+| Stamps off the ten-minute grid | 0 |
+| Share of the farm's ten-minute grid held, a row counted where its ten minutes start | 98.55 % |
+
+- A file holds the rows of every turbine, told apart by their station, so no turbine has a file
+  of its own.
+- A file's first row is stamped at the month's first midnight (2,592 of the 2,602
+  turbine-months; the other ten start later in the month). Its ten minutes lie in the month
+  before, and the same instant ends the file before. A January file thus holds one row a
+  turbine of the year before, which that year's December file holds too: taken by the start of
+  its ten minutes, every row of a year lies in that year's files. The first file's first row
+  starts in 2015.
+- Three months hold less than 90 % of the grid on the whole farm: August 2022 (78 %), September
+  2022 (86 %) and September 2025 (56 %). Of the 2,602 turbine-months held, 72 are under 90 %,
+  26 of them in 2022.
+- The record's description lists three interventions: a blade retrofit on T13 in September
+  2021 and on the other twenty turbines between July 2022 and May 2023, a tuning campaign on
+  nine turbines from March to August 2024, and a yaw-control campaign switched on and off every
+  50 minutes from January to April 2026.
+
+**The temperature table's averages**, against the publisher's description of the fields.
+
+| | Averages | |
+|---|---:|---|
+| Described, held in every month | 15 | ambient; three generator windings; two generator bearings; gear oil; four gearbox bearings; hub; pitch hydraulic oil; main bearing; nacelle |
+| Not described, held in every month | 16 | `TraOilTF`, `TraRooTF`, `ConvWTmp`, `ReacUTmp`, `ReacVTmp`, `ReacWTmp`, `GFilB1Tm`, `GFilB2Tm`, `GFilB3Tm`, `BrkTmpGn`, `A1ExtTmp`, `A3LefTmp`, `A3RigTmp`, `A9IntTmp`, `A21IntTm`, `DeltaTmp` |
+| Not described, held from April 2022 | 3 | `GenAvgTm`, `InvUpTmp`, `TrafoTMa` |
+| Not described, held from January to July 2016 only | 4 | `IO1IntTm`, `IO2IntTm`, `IO3IntTm`, `NMMBrdTm` |
+| Described, held in no file | 12 | `Gen2U1Tm`, `Gen2V1Tm`, `Gen2W1Tm`, `GenBeITm`, `GenBeOTm`, `GenCoTmA`, `GenCoTmB`, `TrafL1Tm`, `TrafL2Tm`, `TrafL3Tm`, `TrafOilT`, `TraRoomT` |
+
+- Each of the 31 averages held in every month holds a text in 99.98 % or more of its rows on
+  every turbine over the years and in every year over the farm; the lowest turbine-year holds
+  99.86 %.
+- The wind speed of the active sensor, the active power, the main shaft's speed and blade A's
+  pitch are held in every month, in 99.99 % of all rows; the lowest turbine-year holds 99.37 %.
+- Neither the publisher's companion code nor its question board names any of the sixteen. Their
+  meaning was asked there
+  ([discussion 134](https://github.com/resgroup/hill-of-towie-open-source-analysis/discussions/134)).
+
+**Conclusions.**
+
+1. The archives are a fleet on one clean grid: 21 turbines over ten years, no instant repeated
+   within a file and no stamp off the grid. A reading takes a row's hour from the start of its
+   ten minutes.
+2. Every turbine shares its files with the others, so a turbine held unread is dropped by its
+   station as a table is read; a year is held unread by its files.
+3. The publisher's description and the files differ: twelve described temperatures are in no
+   file, and sixteen undescribed ones are in every file. Read by the description alone, the
+   farm would lose its transformer, its converter and its reactors.
+4. The temperatures read are therefore every average of the table held in every month of the
+   years read but the ambient one: thirty, fourteen described and sixteen named by the table
+   alone, told apart wherever a result is given.
+5. Five operating signals are held throughout. The farm has one outside temperature where the
+   other two farms have two, and no pitch motor.
+
+**Limitations.** Structure only: whether a column holds a reading, a constant or a failed
+sensor's sentinel is not seen until values are read. What the sixteen undescribed averages
+measure is read from their names. A cell counts as held when it is neither empty nor a word for
+a missing value. A gap in the grid is not told apart from a stop.
+
