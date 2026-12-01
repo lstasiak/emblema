@@ -83,15 +83,17 @@ from scripts.fleet_cold_start_cells import (  # noqa: E402
     FLEET_ROWS,
     Rows,
     latest,
+    rows_of_farm,
     scorable,
 )
 from scripts.fleet_history_answers import SUFFIXES, corrected, history_of  # noqa: E402
 from scripts.fleet_history_answers import Fit as Fit  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
     CHANNELS,
-    TARGETS,
+    Layout,
     Turbine,
     another_farm,
+    farm_layout,
     hour_of,
     loaded_farm,
     parsed_axis,
@@ -110,6 +112,21 @@ TREES = {
 ROWS: Mapping[str, Rows] = {
     tree: next(r for r in FLEET_ROWS if r.name == ridge) for tree, ridge in TREES.items()
 }
+
+
+def rows_of_tree(tree: str, layout: Layout) -> Rows:
+    """The rows a tree answer reads, by the layout of the turbines it is fitted on.
+
+    Raises:
+        ValueError: If the layout has no rows for the tree, as one without a pitch motor's
+            current has none for the trees that read the currents.
+    """
+    kinds = {kind.name: kind for kind in rows_of_farm(layout)}
+    if TREES[tree] not in kinds:
+        raise ValueError(f"{layout.maker}'s layout holds no rows for {tree}")
+    return kinds[TREES[tree]]
+
+
 MOST_ROWS = 100_000
 
 
@@ -204,7 +221,8 @@ def answered(
 
     Raises:
         ValueError: If a cell names a turbine not loaded, or starts before the cut, or two
-            turbines the trees read share a name, or answers handed the last hour's conditions
+            turbines the trees read share a name, or the turbines answered and read are of
+            several layouts, or answers handed the last hour's conditions
             would be corrected by own hours read with the hour's, or come from trees that read
             no condition, which would answer as ever under a held name.
     """
@@ -224,14 +242,17 @@ def answered(
     source = [*(turbines if fleet is None else fleet), *beside]
     if len({t.name for t in source}) != len(source):
         raise ValueError("two turbines the trees read share a name")
+    layout = farm_layout([*turbines, *source])
+    # Every tree's rows before the first fit, so a tree the layout cannot feed costs none.
+    kinds = {tree: rows_of_tree(tree, layout) for tree in trees}
     suffixes = ("", *SUFFIXES) if small else ("",)
     out: dict[str, dict[Key, float]] = {tree + s: {} for tree in trees for s in suffixes}
     read = {t.name: (scorable(t.values), latest(t.values)) for t in source}
     started = time.monotonic()
     for until in sorted({u for _, u in groups}):
         for tree in trees:
-            kind = ROWS[tree]
-            for channel in range(len(TARGETS)):
+            kind = kinds[tree]
+            for channel in range(len(layout.targets)):
                 rows_of = fleet_rows(source, read, kind, channel, until, gaps=gaps)
                 for (name, year), keys in groups.items():
                     if year != until:

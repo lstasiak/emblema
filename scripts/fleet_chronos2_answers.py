@@ -49,11 +49,12 @@ sys.path.insert(0, str(REPO_ROOT))
 from scripts.chronos2_answers import median_index  # noqa: E402
 from scripts.chronos2_ladder import CONTEXT, Input, Predict, before, read_cells, write  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
-    CONDITIONS,
-    CURRENTS,
+    SENVION,
     TARGETS,
     WINDOW,
+    Layout,
     Turbine,
+    farm_layout,
     hour_of,
     loaded_farm,
     parsed_axis,
@@ -68,8 +69,8 @@ CONCURRENT = "chronos2_neighbours_concurrent"
 NBM = "chronos2_nbm"
 NBM_CURRENTS = "chronos2_nbm_currents"
 NBM_OWN = "chronos2_nbm_own"
-# Each normal-behaviour rung's covariates, read before and in the forecast hour.
-KNOWN = {NBM: CONDITIONS, NBM_CURRENTS: (*CONDITIONS, *CURRENTS), NBM_OWN: CONDITIONS}
+# The normal-behaviour rungs: the temperatures answered from the conditions known in the hour.
+NBM_RUNGS = (NBM, NBM_CURRENTS, NBM_OWN)
 RUNGS = ("chronos2_47", EACH, OWN, NEIGHBOURS, CONCURRENT, NBM, NBM_CURRENTS, NBM_OWN)
 STARTUP_SECONDS = 300
 
@@ -89,23 +90,43 @@ def covariates(neighbours: Floats, hours: slice) -> dict[str, Floats]:
     return {f"n{c}": neighbours[hours, c] for c in range(len(TARGETS))}
 
 
+def known_of(rung: str, layout: Layout) -> tuple[int, ...]:
+    """Where a normal-behaviour rung's covariates stand among the layout's channels.
+
+    Raises:
+        ValueError: If the rung reads the pitch motors' currents and the layout has none.
+    """
+    if rung != NBM_CURRENTS:
+        return layout.conditions
+    if not layout.currents:
+        raise ValueError(f"{layout.maker}'s layout holds no pitch motor's current for {rung}")
+    return (*layout.conditions, *layout.currents_at)
+
+
 def nbm_input(
-    rung: str, window: int, start: int, values: Floats, cap: int, *, held: bool = False
+    rung: str,
+    window: int,
+    start: int,
+    values: Floats,
+    cap: int,
+    *,
+    held: bool = False,
+    layout: Layout = SENVION,
 ) -> Input | None:
     """What a normal-behaviour rung is handed for one window, or None without its hour.
 
     The temperatures are the target; the rung's signals are covariates over the same hours —
     the 47 before, or every one since ``start`` up to ``cap`` — and, known, in the forecast
     hour; with ``held``, the last hour's in its place, as if the hour's change were unknown.
-    ``values`` are the new turbine's, every channel read, unknown before ``start``.
+    ``values`` are the new turbine's, every channel of ``layout`` read, unknown before ``start``.
     """
-    known = KNOWN[rung]
+    known = known_of(rung, layout)
     hour = window - 1 if held else window
     if not np.isfinite(values[hour, list(known)]).all():
         return None
     length = min(window - start, cap) if rung == NBM_OWN else CONTEXT
     return {
-        "target": before(values[:, : len(TARGETS)], window, length),
+        "target": before(values[:, : len(layout.targets)], window, length),
         "past_covariates": {f"s{i}": before(values[:, [i]], window, length)[0] for i in known},
         "future_covariates": {f"s{i}": values[hour : hour + 1, i] for i in known},
     }
@@ -152,8 +173,18 @@ def answered(
 
     Raises:
         ValueError: If a cell's axis names a turbine not loaded, the forecaster answers another
-            number of variates, or a cell no finite value.
+            number of variates, or a cell no finite value; or if a rung of the window's
+            channels is asked of turbines of another layout than Senvion's, whose channels
+            those rungs name.
     """
+    layout = farm_layout(turbines)
+    senvion_only = [rung for rung in rungs if rung not in NBM_RUNGS]
+    if layout != SENVION and senvion_only:
+        raise ValueError(f"{senvion_only} read Senvion's window, not {layout.maker}'s channels")
+    # Before the first window is handed, so a rung the layout cannot feed costs no answer.
+    for rung in rungs:
+        if rung in NBM_RUNGS:
+            known_of(rung, layout)
     by_name = {t.name: t for t in turbines}
     windows = sorted({(w, a) for w, a, _ in cells}, key=lambda k: (k[1], k[0]))
     scored = set(cells)
@@ -167,7 +198,7 @@ def answered(
             raise ValueError(f"{axis} names a turbine not loaded")
         start = hour_of(day)
         news[axis] = (start, by_name[name].before(start).values)
-        if name not in means:
+        if name not in means and senvion_only:
             means[name] = neighbours_mean(turbines, name)
     out: dict[str, dict[Key, float]] = {rung: {} for rung in rungs}
     started = time.monotonic()
@@ -178,8 +209,10 @@ def answered(
             handed_all = (
                 (
                     (window, axis),
-                    nbm_input(rung, window, news[axis][0], news[axis][1], cap, held=held)
-                    if rung in KNOWN
+                    nbm_input(
+                        rung, window, news[axis][0], news[axis][1], cap, held=held, layout=layout
+                    )
+                    if rung in NBM_RUNGS
                     else rung_input(
                         rung,
                         window,
@@ -192,7 +225,7 @@ def answered(
                 for window, axis in windows
             )
             items = [(key, handed) for key, handed in handed_all if handed is not None]
-            variates = len(TARGETS) if rung in KNOWN else len(WINDOW)
+            variates = len(layout.targets) if rung in NBM_RUNGS else len(WINDOW)
             for first in range(0, len(items), batch):
                 part = items[first : first + batch]
                 outputs = predict([handed for _, handed in part])
@@ -201,7 +234,7 @@ def answered(
                         raise ValueError(
                             f"the model answered {output.shape[0]} variates for {variates}"
                         )
-                    for channel in range(len(TARGETS)):
+                    for channel in range(len(layout.targets)):
                         key = (window, axis, channel)
                         if key not in scored:
                             continue

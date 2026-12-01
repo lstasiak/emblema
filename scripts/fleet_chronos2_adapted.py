@@ -3,9 +3,12 @@ r"""The published forecaster fine-tuned for a turbine or a farm read as new, and
 ``fit`` adapts Chronos-2 by low-rank adapters (``--mode full``: every weight) on the series
 ``fleet_adaptation.py`` builds: the target farm's other turbines (``--fold N --folds K``: the
 fold's turbines are neither read nor answered by any other fit), with another farm's turbines
-beside them (``--beside``), or the other farm's turbines alone (``--other``), with the
-missions' hourly means beside them in a share of the series (``--missions``). Every series ends
-before ``--until``; a draw reads at most ``--context`` hours, by default the thirty days of a span.
+beside them (``--beside``), or other farms' turbines alone (``--other``, once a farm), with the
+missions' hourly means beside them in a share of the series (``--missions``). Farms read together
+are drawn by their series alike, or each at a declared share of the draws (``--draws``). Every
+series ends before ``--until``; a draw reads at most ``--context`` hours, by default the thirty
+days of a span. ``series`` takes what ``fit`` takes and loads no model: it prints the record the
+fit would write and a digest of the series it would read.
 ``answer`` hands each cell to the one fit of an arm that may answer it, in the normal-behaviour
 form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model:
 
@@ -20,8 +23,8 @@ environment and reads nothing of it:
 
     uv run --isolated --no-project --python 3.12 --with chronos-forecasting==2.3.2 \\
         --with peft==0.18.1 python -I scripts/fleet_chronos2_adapted.py fit --farm F \\
-        --hourly DIR (--fold N --folds K [--beside NAME DIR] | --other NAME DIR) \\
-        [--missions DIR --share 0.5] \\
+        --hourly DIR (--fold N --folds K [--beside NAME DIR] | --other NAME DIR...) \\
+        [--draws NAME=1/2 NAME=1/2] [--missions DIR --share 0.5] \\
         --until 2020-01-01 --arm ARM --out FITS/NAME [--rank 8 --steps 2000 ...]
     uv run ... scripts/fleet_chronos2_adapted.py answer --hourly DIR \\
         --cells DIR/answers-<label>.csv --fits FITS/NAME... --out DIR/<arm>-<label>.csv
@@ -34,9 +37,11 @@ writes one row per cell: window, axis, channel and each rung's median.
 
 import argparse
 import faulthandler
+import json
 import sys
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -62,8 +67,11 @@ from scripts.fleet_adaptation import (  # noqa: E402
     SPAN,
     FitRecord,
     Series,
+    TrainingSet,
+    digest,
     refused,
     scope_of,
+    shares_of,
     training_series,
 )
 from scripts.fleet_chronos2_answers import (  # noqa: E402
@@ -203,58 +211,7 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
             # Without it the library falls back to tuning every weight, with a warning only.
             raise SystemExit("peft is not installed: the fit would tune every weight") from error
 
-    if bool(arguments.mission_names) != bool(arguments.missions):
-        raise SystemExit("missions are named with their directory")
-    target = loaded_farm(arguments.hourly)
-    until = date.fromisoformat(arguments.until)
-    try:
-        answers, left_out = scope_of(
-            arguments.farm,
-            [t.name for t in target],
-            fold=arguments.fold,
-            of=arguments.folds,
-            other=arguments.other[0] if arguments.other else None,
-            beside=arguments.beside[0] if arguments.beside else None,
-            missions=bool(arguments.missions),
-        )
-    except ValueError as error:
-        raise SystemExit(str(error)) from error
-    farms = {} if arguments.other else {arguments.farm: target}
-    for name, directory in filter(None, (arguments.other, arguments.beside)):
-        farms[name] = another_farm(Path(directory), arguments.hourly)
-    missions = {m: load(arguments.missions, m) for m in arguments.mission_names}
-    trained = training_series(
-        farms,
-        left_out=left_out,
-        until=until,
-        missions=missions or None,
-        share=arguments.share,
-        seed=arguments.seed,
-    )
-    record = FitRecord(
-        name=arguments.out.name,
-        arm=arguments.arm,
-        farm=arguments.farm,
-        answers=answers,
-        turbines=trained.turbines,
-        missions=tuple(missions),
-        share=arguments.share if missions else 0.0,
-        turbine_series=trained.turbine_series,
-        mission_series=trained.mission_series,
-        until=until.isoformat(),
-        model=arguments.model,
-        mode=arguments.mode,
-        rank=arguments.rank if arguments.mode == "lora" else 0,
-        steps=arguments.steps,
-        learning_rate=arguments.learning_rate,
-        schedule=arguments.schedule,
-        context=arguments.context,
-        batch=arguments.batch,
-        save_every=arguments.save_every or 0,
-        seed=arguments.seed,
-        compiled=arguments.compile,
-        loader_workers=arguments.loader_workers,
-    )
+    record, trained = read_for(arguments)
     arguments.out.mkdir(parents=True, exist_ok=True)
     if (arguments.out / "fit.json").exists():
         if FitRecord.read(arguments.out) != record:
@@ -266,7 +223,7 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
     record.write(arguments.out)
     print(
         f"{record.name}: {trained.turbine_series} series of {trained.turbines}, "
-        f"{trained.mission_series} of {list(missions)}"
+        f"{trained.mission_series} of {list(record.missions)}"
     )
     started = time.monotonic()
     faulthandler.dump_traceback_later(STARTUP_SECONDS, exit=True)
@@ -301,6 +258,80 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         **speeding(arguments.compile, arguments.loader_workers),
     )
     print(f"{record.name} fitted in {time.monotonic() - started:.0f} s")
+
+
+def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
+    """The record a fit asked for would write and the series it would read, with no model.
+
+    Raises:
+        SystemExit: If the fit asked for is none the series can be built for.
+    """
+    if bool(arguments.mission_names) != bool(arguments.missions):
+        raise SystemExit("missions are named with their directory")
+    target = loaded_farm(arguments.hourly)
+    until = date.fromisoformat(arguments.until)
+    others = arguments.other or []
+    try:
+        answers, left_out = scope_of(
+            arguments.farm,
+            [t.name for t in target],
+            fold=arguments.fold,
+            of=arguments.folds,
+            others=[name for name, _ in others],
+            beside=arguments.beside[0] if arguments.beside else None,
+            missions=bool(arguments.missions),
+        )
+        farms = {} if others else {arguments.farm: target}
+        for name, directory in (*others, *filter(None, [arguments.beside])):
+            farms[name] = another_farm(Path(directory), arguments.hourly)
+        missions = {m: load(arguments.missions, m) for m in arguments.mission_names}
+        draws = shares_of(arguments.draws or ())
+        trained = training_series(
+            farms,
+            left_out=left_out,
+            until=until,
+            missions=missions or None,
+            share=arguments.share,
+            seed=arguments.seed,
+            draws=draws or None,
+        )
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    record = FitRecord(
+        name=arguments.out.name,
+        arm=arguments.arm,
+        farm=arguments.farm,
+        answers=answers,
+        turbines=trained.turbines,
+        missions=tuple(missions),
+        share=arguments.share if missions else 0.0,
+        turbine_series=trained.turbine_series,
+        mission_series=trained.mission_series,
+        until=until.isoformat(),
+        model=arguments.model,
+        mode=arguments.mode,
+        rank=arguments.rank if arguments.mode == "lora" else 0,
+        steps=arguments.steps,
+        learning_rate=arguments.learning_rate,
+        schedule=arguments.schedule,
+        context=arguments.context,
+        batch=arguments.batch,
+        save_every=arguments.save_every or 0,
+        seed=arguments.seed,
+        compiled=arguments.compile,
+        loader_workers=arguments.loader_workers,
+        draws=tuple((farm, str(share)) for farm, share in sorted(draws.items())),
+        repeats=trained.repeats,
+        farm_series=trained.farm_series if draws else (),
+    )
+    return record, trained
+
+
+def series(arguments: argparse.Namespace) -> None:
+    """Print the record a fit would write and the digest of the series it would read."""
+    record, trained = read_for(arguments)
+    print(json.dumps(asdict(record), indent=2))
+    print(f"series {len(trained.series)} digest {digest(trained.series)}")
 
 
 def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
@@ -357,36 +388,47 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs the model
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    fitting = commands.add_parser("fit")
-    fitting.add_argument("--farm", required=True, help="the farm whose cells the fit answers")
-    fitting.add_argument("--hourly", type=Path, required=True, help="that farm's hourly means")
-    fitting.add_argument("--fold", type=int)
-    fitting.add_argument("--folds", type=int)
-    fitting.add_argument("--other", nargs=2, metavar=("FARM", "DIR"), help="read it instead")
-    fitting.add_argument("--beside", nargs=2, metavar=("FARM", "DIR"), help="read it as well")
-    fitting.add_argument("--missions", type=Path, help="the missions' hourly means")
-    fitting.add_argument(
-        "--mission-names", nargs="*", default=[], help="e.g. ESA-Mission1 ESA-Mission2"
-    )
-    fitting.add_argument("--share", type=float, default=0.5, help="the missions' series")
-    fitting.add_argument("--until", required=True, help="the first day not read")
-    fitting.add_argument("--arm", required=True)
-    fitting.add_argument("--mode", choices=("lora", "full"), default="lora")
-    fitting.add_argument("--rank", type=int, default=8, help="the adapters', under lora")
-    fitting.add_argument("--steps", type=int, default=2000)
-    fitting.add_argument("--learning-rate", type=float, default=1e-5)
-    fitting.add_argument("--context", type=int, default=SPAN, help="hours a draw reads at most")
-    fitting.add_argument(
-        "--batch", type=int, default=128, help="rows per step: a series' targets and covariates"
-    )
-    fitting.add_argument("--seed", type=int, default=1)
-    fitting.add_argument("--schedule", choices=("linear", "constant"), default="linear")
-    fitting.add_argument("--save-every", type=int, help="keep the adapters every N steps")
-    fitting.add_argument("--compile", action="store_true", help="compile the model for the card")
-    fitting.add_argument(
-        "--loader-workers", type=int, default=0, help="processes drawing the batches"
-    )
-    fitting.add_argument("--out", type=Path, required=True)
+    fitting, reading = commands.add_parser("fit"), commands.add_parser("series")
+    for asked in (fitting, reading):
+        asked.add_argument("--farm", required=True, help="the farm whose cells the fit answers")
+        asked.add_argument("--hourly", type=Path, required=True, help="that farm's hourly means")
+        asked.add_argument("--fold", type=int)
+        asked.add_argument("--folds", type=int)
+        asked.add_argument(
+            "--other",
+            nargs=2,
+            action="append",
+            metavar=("FARM", "DIR"),
+            help="read it instead; once for each farm read",
+        )
+        asked.add_argument("--beside", nargs=2, metavar=("FARM", "DIR"), help="read it as well")
+        asked.add_argument(
+            "--draws", nargs="+", metavar="FARM=SHARE", help="each farm's share of the draws"
+        )
+        asked.add_argument("--missions", type=Path, help="the missions' hourly means")
+        asked.add_argument(
+            "--mission-names", nargs="*", default=[], help="e.g. ESA-Mission1 ESA-Mission2"
+        )
+        asked.add_argument("--share", type=float, default=0.5, help="the missions' series")
+        asked.add_argument("--until", required=True, help="the first day not read")
+        asked.add_argument("--arm", required=True)
+        asked.add_argument("--mode", choices=("lora", "full"), default="lora")
+        asked.add_argument("--rank", type=int, default=8, help="the adapters', under lora")
+        asked.add_argument("--steps", type=int, default=2000)
+        asked.add_argument("--learning-rate", type=float, default=1e-5)
+        asked.add_argument("--context", type=int, default=SPAN, help="hours a draw reads at most")
+        asked.add_argument(
+            "--batch", type=int, default=128, help="rows per step: a series' targets and covariates"
+        )
+        asked.add_argument("--seed", type=int, default=1)
+        asked.add_argument("--schedule", choices=("linear", "constant"), default="linear")
+        asked.add_argument("--save-every", type=int, help="keep the adapters every N steps")
+        asked.add_argument("--compile", action="store_true", help="compile the model for the card")
+        asked.add_argument(
+            "--loader-workers", type=int, default=0, help="processes drawing the batches"
+        )
+        asked.add_argument("--out", type=Path, required=True)
+        asked.add_argument("--model", default="amazon/chronos-2")
     answering = commands.add_parser("answer")
     answering.add_argument("--hourly", type=Path, required=True)
     answering.add_argument("--cells", type=Path, required=True, help="fleet_cold_start_cells's")
@@ -398,14 +440,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         "--held", action="store_true", help="the last hour's conditions in the forecast hour's"
     )
     answering.add_argument("--out", type=Path, required=True)
-    fitting.add_argument("--model", default="amazon/chronos-2")
     for command in (fitting, answering):
         command.add_argument("--device", default="mps")
     arguments = parser.parse_args(argv)
-    if arguments.command == "fit":
-        fit(arguments)
-    else:
-        answer(arguments)
+    {"fit": fit, "series": series, "answer": answer}[arguments.command](arguments)
 
 
 if __name__ == "__main__":  # pragma: no cover

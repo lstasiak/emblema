@@ -20,6 +20,7 @@ from scripts.fleet_history_answers import SUFFIXES
 from scripts.fleet_hours import CHANNELS, CONDITIONS, READ_UNTIL, Turbine, axis_of, hour_of
 from scripts.fleet_tree_answers import (
     MOST_ROWS,
+    ROWS,
     TREES,
     answered,
     drawn,
@@ -27,8 +28,11 @@ from scripts.fleet_tree_answers import (
     named_as,
     publication_scores,
     rescored,
+    rows_of_tree,
 )
 from tests.catalog.contracts.support import manifest
+from tests.support.layouts import ANOTHER
+from tests.support.pinned import digest_of, patterned
 
 START = date(2021, 3, 1)
 YEAR = hour_of(date(2021, 1, 1))
@@ -375,3 +379,78 @@ def test_a_farms_scores_come_from_the_manifest_its_hours_were_read_from(tmp_path
     published(tmp_path / "short.json", tmp_path / "s", channels=CHANNELS[:-1])
     with pytest.raises(ValueError, match="scores no"):
         publication_scores(tmp_path / "short.json", tmp_path / "s")
+
+
+def test_a_senvion_farms_tree_rows_and_rescored_hours_are_what_they_were_to_the_bit() -> None:
+    turbines = [
+        Turbine(name, patterned(700, len(CHANNELS)) + shift)
+        for name, shift in (("1", 0.0), ("2", 0.5))
+    ]
+    read = {t.name: (scorable(t.values), latest(t.values)) for t in turbines}
+
+    parts: list[np.ndarray | str] = []
+    for tree in TREES:
+        for gaps in (False, True):
+            for name, (rows, targets) in fleet_rows(
+                turbines, read, ROWS[tree], 4, 650, gaps=gaps
+            ).items():
+                parts += [tree, name, rows, targets]
+    robust = {
+        c: ChannelStatistics(
+            100,
+            3.0 + i,
+            2.0,
+            Normalisation.ROBUST,
+            median=2.5 + i,
+            mad=1.5,
+            bound=100.0,
+            floor=0.05,
+        )
+        for i, c in enumerate(CHANNELS)
+    }
+    standard = {c: ChannelStatistics(100, 1.0 + i, 4.0 + i) for i, c in enumerate(CHANNELS)}
+    parts += [t.values for t in rescored(turbines, robust, standard)]
+    parts += [t.values for t in rescored(turbines, standard, robust)]
+    assert digest_of(*parts) == "6097dd1053e7a8d1cc42a5673562b87f50a49446b084eaa108a7d0c8c417777f"
+
+
+def test_a_farm_of_another_layout_is_answered_by_trees_on_its_own_rows() -> None:
+    rng = np.random.default_rng(6)
+    begin, end = YEAR - 100 * 24, hour_of(START) + 60 * 24
+    width = len(ANOTHER.channels)
+    turbines = []
+    for name in ("T01", "T04", "T05"):
+        values = np.full((hour_of(READ_UNTIL), width), np.nan)
+        values[begin:end] = np.cumsum(rng.normal(size=(end - begin, width)), axis=0) * 0.1
+        turbines.append(Turbine(name, values, ANOTHER))
+    hours = range(hour_of(START) + 200, hour_of(START) + 210)
+    keys = [(hour, axis_of("T01", START), channel) for hour in hours for channel in (0, 1)]
+
+    out = answered(turbines, keys, mean_of_targets, seed=1, trees=("fleet_nbm_trees",))
+
+    assert set(out["fleet_nbm_trees"]) == set(keys)
+    # 47 hours of the temperature, the layout's three conditions and a day of its power.
+    rows = fleet_rows(
+        turbines,
+        {t.name: (scorable(t.values), latest(t.values)) for t in turbines},
+        rows_of_tree("fleet_nbm_trees", ANOTHER),
+        1,
+        YEAR,
+    )
+    assert rows["T04"][0].shape[1] == CONTEXT + 3 + 24
+    fits = []
+
+    def counted(
+        rows: np.ndarray, targets: np.ndarray, seed: int
+    ) -> Callable[[np.ndarray], np.ndarray]:
+        fits.append(len(rows))
+        return mean_of_targets(rows, targets, seed)
+
+    # Refused before the first fit, though the tree before the one refused could be fitted.
+    with pytest.raises(ValueError, match="holds no rows for fleet_nbm_trees_currents"):
+        answered(
+            turbines, keys, counted, seed=1, trees=("fleet_nbm_trees", "fleet_nbm_trees_currents")
+        )
+    assert fits == []
+    with pytest.raises(ValueError, match="are not one farm's"):
+        answered(turbines, keys, mean_of_targets, seed=1, beside=farm())

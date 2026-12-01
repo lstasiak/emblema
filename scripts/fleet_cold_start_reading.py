@@ -82,7 +82,7 @@ from scripts.fleet_cold_start_cells import (  # noqa: E402
     OWN_NBM,
     VERDICT_DAYS,
 )
-from scripts.fleet_hours import TARGETS, parsed_axis  # noqa: E402
+from scripts.fleet_hours import SENVION, TARGETS, parsed_axis  # noqa: E402
 from scripts.fleet_tree_answers import TREES  # noqa: E402
 from scripts.history_forecast_reading import interval, level_of, markdown, write  # noqa: E402
 from scripts.local_forecaster_answers import FLAT, FORECASTERS  # noqa: E402
@@ -155,31 +155,7 @@ COMPARISONS = (
 )
 GROUPED = (VERDICTS[0], VERDICTS[2], VERDICTS[3])
 # The temperatures by what they measure, for the verdict's comparison within each.
-GROUPS = {
-    "stator": ("Stator temperature 1",),
-    "main bearings": (
-        "Front bearing temperature",
-        "Rear bearing temperature",
-        "Rotor bearing temp",
-    ),
-    "generator bearings": (
-        "Generator bearing front temperature",
-        "Generator bearing rear temperature",
-    ),
-    "pitch motors": (
-        "Temperature motor axis 1",
-        "Temperature motor axis 2",
-        "Temperature motor axis 3",
-    ),
-    "gear oil": ("Gear oil inlet temperature", "Gear oil temperature"),
-    "transformer": ("Transformer temperature", "Transformer cell temperature"),
-    "cabinets and nacelle": (
-        "CPU temperature",
-        "Temp. top box",
-        "Nacelle temperature",
-        "Hub temperature",
-    ),
-}
+GROUPS = dict(SENVION.groups)
 COMPARISON_COLUMNS = (
     "farm",
     "set",
@@ -369,6 +345,15 @@ def loss_rows(
 
 
 def channel_cells(day: Day, names: Sequence[str]) -> Cells:
+    """The cells of the temperatures named, by Senvion's layout.
+
+    Raises:
+        ValueError: If a cell's channel is past Senvion's temperatures: a farm of another
+            layout, whose channels the names here would misread.
+    """
+    past = sorted({k[2] for k in day.keys if k[2] >= len(TARGETS)})
+    if past:
+        raise ValueError(f"channels {past} are no Senvion temperature: another layout's cells")
     wanted = {TARGETS.index(n) for n in names}
     return np.asarray([k[2] in wanted for k in day.keys], dtype=np.bool_)
 
