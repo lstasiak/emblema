@@ -93,9 +93,7 @@ Last updated 2026-12-01.
   whose recipe was chosen on the cells it is read on, it leads the best classical answer without
   that farm by 44–46 %. On six temperatures that follow load and pitch it still trails the trees:
   on Kelmarsh in what it makes of the forecast hour's conditions, on Penmanshiel for a reason not
-  found. Handed the trees' answers it gains 8–12 % more, but its answer then contains the bar's
-  trees, and a blend of it with the trees gains as much or more, so the claim stays the
-  forecaster's alone. On a corpus near the held-out one it still gains at 256,000 steps, the longest fit read
+  found. On a corpus near the held-out one it still gains at 256,000 steps, the longest fit read
   ([note](verification/forecaster-adaptation.md)).
   On labelled faults of wind turbines the departures, unchanged, do not rank the excerpts with a
   fault above those without (0.68 for the best of twelve), and a model of normal behaviour ranks
