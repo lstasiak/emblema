@@ -3,7 +3,6 @@
 import csv
 from collections.abc import Sequence
 from pathlib import Path
-from statistics import NormalDist
 
 import numpy as np
 import pytest
@@ -14,7 +13,6 @@ from scripts.chronos2_answers import (
     ContextRow,
     forecast,
     grouped,
-    mean_weights,
     median_index,
     read_context,
     write_forecasts,
@@ -71,27 +69,6 @@ def test_the_median_is_the_quantile_kept() -> None:
     assert median_index(QUANTILES) == 1
     with pytest.raises(ValueError, match="no median"):
         median_index((0.1, 0.9))
-
-
-# Chronos-2's quantile levels.
-LEVELS = (0.01, 0.05, *(round(0.1 + 0.05 * k, 2) for k in range(17)), 0.95, 0.99)
-
-
-def test_the_mean_weights_give_a_skewed_forecasts_mean_and_a_symmetric_ones_median() -> None:
-    weights = mean_weights(LEVELS)
-    z = np.array([NormalDist().inv_cdf(p) for p in LEVELS])
-
-    assert weights.sum() == pytest.approx(1.0)
-    assert (3.0 + 2.0 * z) @ weights == pytest.approx(3.0)
-    for spread in (0.25, 0.5):
-        skewed = np.exp(spread * z)
-        mean = float(np.exp(spread**2 / 2))
-        assert skewed @ weights == pytest.approx(mean, rel=1e-3)
-        assert skewed[LEVELS.index(0.5)] == pytest.approx(1.0)
-    with pytest.raises(ValueError, match="do not rise within"):
-        mean_weights((0.5, 0.1))
-    with pytest.raises(ValueError, match="do not rise within"):
-        mean_weights((0.0, 0.5, 1.0))
 
 
 def test_each_cell_gets_the_models_median_for_its_hour() -> None:

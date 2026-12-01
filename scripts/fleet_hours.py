@@ -11,7 +11,6 @@ environment reads the turbines as the cells' script does.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -149,20 +148,6 @@ def another_farm(directory: Path, own: Path) -> list[Turbine]:
     if directory.resolve() == own.resolve():
         raise ValueError(f"{directory} is the farm answered, not another one")
     return loaded_farm(directory)
-
-
-def hourly_manifest(directory: Path) -> str:
-    """The digest of the one manifest a farm's hourly means were read from.
-
-    Raises:
-        ValueError: If they name none, or more than one.
-    """
-    named = sorted(
-        {json.loads(p.read_text())["manifest"][1] for p in directory.glob("hourly-*.json")}
-    )
-    if len(named) != 1:
-        raise ValueError(f"{directory} was read from {named}, not one manifest")
-    return str(named[0])
 
 
 def loaded_farm(directory: Path) -> list[Turbine]:

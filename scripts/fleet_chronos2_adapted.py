@@ -5,8 +5,7 @@ r"""The published forecaster fine-tuned for a turbine or a farm read as new, and
 fold's turbines are neither read nor answered by any other fit), with another farm's turbines
 beside them (``--beside``), or the other farm's turbines alone (``--other``), with the
 missions' hourly means beside them in a share of the series (``--missions``). Every series ends
-before ``--until``; a draw reads at most ``--context`` hours, by default the thirty days of a
-span; with ``--complete`` the spans are cut from the hours whose conditions all read.
+before ``--until``; a draw reads at most ``--context`` hours, by default the thirty days of a span.
 ``answer`` hands each cell to the one fit of an arm that may answer it, in the normal-behaviour
 form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model:
 
@@ -14,14 +13,7 @@ form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model:
 - ``<arm>_nbm_own``: every hour since the start, up to the most the model reads.
 
 With ``--held`` the forecast hour's conditions are the last hour's, a probe of how far the
-answers follow the hour's change; with ``--estimate mean`` each answer is the mean of the
-forecast's quantiles instead of their median (``chronos2_answers.mean_weights``). Answers read
-either way bear a name of their own (``--named``).
-
-``fit --hybrid covariate|residual --tree-hours FILE`` reads beside each hour the farm's trees'
-answers for the fold (``fleet_tree_hours.py``), as ``fleet_adaptation.turbine_series`` says;
-``answer --tree-hours FILE...`` hands a hybrid fit's cells the same, one file per fold, each rung
-the trees' answers read from no hour it is not handed (``fleet_chronos2_answers.StartTrees``).
+answers follow the hour's change; such answers bear a name of their own (``--named``).
 
 The forecaster and its adapters are not dependencies of this package, so this runs in its own
 environment and reads nothing of it:
@@ -29,7 +21,7 @@ environment and reads nothing of it:
     uv run --isolated --no-project --python 3.12 --with chronos-forecasting==2.3.2 \\
         --with peft==0.18.1 python -I scripts/fleet_chronos2_adapted.py fit --farm F \\
         --hourly DIR (--fold N --folds K [--beside NAME DIR] | --other NAME DIR) \\
-        [--missions DIR --share 0.5] [--complete] \\
+        [--missions DIR --share 0.5] \\
         --until 2020-01-01 --arm ARM --out FITS/NAME [--rank 8 --steps 2000 ...]
     uv run ... scripts/fleet_chronos2_adapted.py answer --hourly DIR \\
         --cells DIR/answers-<label>.csv --fits FITS/NAME... --out DIR/<arm>-<label>.csv
@@ -42,10 +34,9 @@ writes one row per cell: window, axis, channel and each rung's median.
 
 import argparse
 import faulthandler
-import json
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -57,7 +48,7 @@ from numpy.typing import NDArray
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.chronos2_answers import mean_weights, median_index  # noqa: E402
+from scripts.chronos2_answers import median_index  # noqa: E402
 from scripts.chronos2_ladder import (  # noqa: E402
     CONTEXT,
     Input,
@@ -68,7 +59,6 @@ from scripts.chronos2_ladder import (  # noqa: E402
     write,
 )
 from scripts.fleet_adaptation import (  # noqa: E402
-    HYBRIDS,
     SPAN,
     FitRecord,
     Series,
@@ -80,19 +70,15 @@ from scripts.fleet_chronos2_answers import (  # noqa: E402
     NBM,
     NBM_OWN,
     STARTUP_SECONDS,
-    StartTrees,
     answered,
 )
 from scripts.fleet_hours import (  # noqa: E402
     another_farm,
-    hour_of,
-    hourly_manifest,
     loaded_farm,
     parsed_axis,
 )
 
 RUNGS = {NBM: "_nbm", NBM_OWN: "_nbm_own"}
-Floats = NDArray[np.float64]
 # The library's own choice of adapted modules: every attention projection and the output layer.
 ADAPTED = (
     "self_attention.q",
@@ -127,130 +113,23 @@ def assigned(records: Sequence[FitRecord], cells: Sequence[Key]) -> dict[str, li
 
 
 def named_as(
-    records: Sequence[FitRecord], checkpoint: str, named: str | None, *, otherwise: bool = False
+    records: Sequence[FitRecord], checkpoint: str, named: str | None, *, held: bool = False
 ) -> str:
     """The answers' name: the fits' arm, or ``named``.
 
-    Adapters kept on the way, and answers read ``otherwise`` (the last hour's conditions handed,
-    or another estimate than the median), bear ``named``.
+    Adapters kept on the way, and answers read with the last hour's conditions handed
+    (``held``), bear ``named``.
 
     Raises:
         ValueError: If adapters kept on the way are read without a name of their own, or from
             a fit whose rate was not constant, where they are no fit of fewer steps; or if
-            answers read otherwise bear no name of their own.
+            held answers bear no name of their own.
     """
     if checkpoint != "checkpoint" and (not named or any(r.schedule != "constant" for r in records)):
         raise ValueError("adapters kept on the way are read under a constant rate and a name")
-    if otherwise and not named:
-        raise ValueError("answers read otherwise than the plain median are read under a name")
+    if held and not named:
+        raise ValueError("answers read with the last hour's conditions are read under a name")
     return named or records[0].arm
-
-
-def read_tree_hours(path: Path) -> tuple[dict[str, Any], dict[str, Floats]]:
-    """A ``fleet_tree_hours.py`` file: what its trees read, and its arrays by name."""
-    with np.load(path) as arrays:
-        about = json.loads(str(arrays["about"]))
-        return about, {k: arrays[k].astype(np.float64) for k in arrays.files if k != "about"}
-
-
-def fit_trees(
-    about: Mapping[str, Any],
-    arrays: Mapping[str, Floats],
-    *,
-    farm: str,
-    answers: Sequence[str],
-    until: date,
-    manifest: str,
-) -> dict[str, Floats]:
-    """The trees' hours of each turbine a hybrid fit reads, by ``<farm>/<name>``.
-
-    Raises:
-        ValueError: If the file's trees were fitted for another farm, fold or cut than the fit's,
-            or on hourly means read from another publication than the fit's.
-    """
-    if about.get("manifest") != manifest:
-        raise ValueError(f"the trees read {about.get('manifest')}, the fit reads {manifest}")
-    if (about["farm"], sorted(about["turbines"]), about["until"]) != (
-        farm,
-        sorted(answers),
-        until.isoformat(),
-    ):
-        raise ValueError(
-            f"the trees' hours are of {about['farm']} without {about['turbines']} before "
-            f"{about['until']}, not of {farm} without {list(answers)} before {until}"
-        )
-    return {
-        f"{farm}/{k.removeprefix('read/')}": v for k, v in arrays.items() if k.startswith("read/")
-    }
-
-
-def answer_trees(
-    files: Sequence[tuple[Mapping[str, Any], Mapping[str, Floats]]],
-    records: Sequence[FitRecord],
-) -> dict[str, StartTrees]:
-    """Each start's trees' answers for a hybrid arm's cells, by axis.
-
-    Each fit is handed the file whose ``about`` its record keeps: the same trees it read.
-
-    Raises:
-        ValueError: If a fit has no such file, a file no fit, or two files one fit; or if a start
-            lacks its windows' bounded answers.
-    """
-    out: dict[str, StartTrees] = {}
-    wanted = {r.tree_hours for r in records}
-    given: list[str] = []
-    for about, arrays in files:
-        stated = json.dumps(about, sort_keys=True)
-        if stated not in wanted:
-            raise ValueError(f"no fit read the trees of {about}")
-        if stated in given:
-            raise ValueError(f"two files hold the trees of {about}")
-        given.append(stated)
-        for name, values in arrays.items():
-            if name.startswith("answered/"):
-                axis = name.removeprefix("answered/")
-                if f"bounded/{axis}" not in arrays or f"windows/{axis}" not in arrays:
-                    raise ValueError(f"no trees' answers bounded to the windows of {axis}")
-                windows = arrays[f"windows/{axis}"].astype(np.int64)
-                bounded = arrays[f"bounded/{axis}"]
-                if len(windows) != len(bounded):
-                    raise ValueError(
-                        f"{axis} holds {len(bounded)} windows' answers for {len(windows)} windows"
-                    )
-                out[axis] = StartTrees(
-                    (hour_of(parsed_axis(axis)[1]), values),
-                    {int(w): b for w, b in zip(windows, bounded, strict=True)},
-                )
-    missing = sorted(wanted - set(given))
-    if missing:
-        raise ValueError(f"no file holds the trees the fits read: {missing}")
-    return out
-
-
-def asked_trees(hybrid: str | None, tree_hours: object) -> None:
-    """Whether a fit's arguments ask for the trees as they must.
-
-    Raises:
-        ValueError: If a hybrid fit is handed no trees' hours, or a plain one is handed some.
-    """
-    if bool(hybrid) != bool(tree_hours):
-        raise ValueError("a hybrid fit, and only one, reads the trees' hours (--tree-hours)")
-
-
-def arm_hybrid(records: Sequence[FitRecord], handed: bool) -> str:
-    """The hybrid form of an arm's fits, which must be one, handed trees' hours if not plain.
-
-    Raises:
-        ValueError: If the fits read the trees in more than one form, or the trees' hours are
-            handed to a plain arm or withheld from a hybrid one.
-    """
-    forms = {r.hybrid for r in records}
-    if len(forms) != 1:
-        raise ValueError(f"the fits read the trees as {sorted(forms)}, not in one form")
-    (form,) = forms
-    if bool(form) != handed:
-        raise ValueError("a hybrid arm's fits, and only theirs, are handed the trees' hours")
-    return form
 
 
 def prepared(series: Sequence[Series]) -> list[Any]:  # pragma: no cover - needs the model
@@ -344,22 +223,6 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
     for name, directory in filter(None, (arguments.other, arguments.beside)):
         farms[name] = another_farm(Path(directory), arguments.hourly)
     missions = {m: load(arguments.missions, m) for m in arguments.mission_names}
-    trees, stated = None, ""
-    try:
-        asked_trees(arguments.hybrid, arguments.tree_hours)
-        if arguments.hybrid:
-            about, arrays = read_tree_hours(arguments.tree_hours)
-            trees = fit_trees(
-                about,
-                arrays,
-                farm=arguments.farm,
-                answers=answers,
-                until=until,
-                manifest=hourly_manifest(arguments.hourly),
-            )
-            stated = json.dumps(about, sort_keys=True)
-    except ValueError as error:
-        raise SystemExit(str(error)) from error
     trained = training_series(
         farms,
         left_out=left_out,
@@ -367,9 +230,6 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         missions=missions or None,
         share=arguments.share,
         seed=arguments.seed,
-        complete=arguments.complete,
-        trees=trees,
-        hybrid=arguments.hybrid or "",
     )
     record = FitRecord(
         name=arguments.out.name,
@@ -392,11 +252,8 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         batch=arguments.batch,
         save_every=arguments.save_every or 0,
         seed=arguments.seed,
-        complete=arguments.complete,
         compiled=arguments.compile,
         loader_workers=arguments.loader_workers,
-        hybrid=arguments.hybrid or "",
-        tree_hours=stated,
     )
     arguments.out.mkdir(parents=True, exist_ok=True)
     if (arguments.out / "fit.json").exists():
@@ -450,7 +307,10 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
     import chronos  # type: ignore[import-not-found,unused-ignore]  # ty: ignore[unresolved-import]
     import torch  # type: ignore[import-not-found,unused-ignore]
 
-    records = [FitRecord.read(d) for d in arguments.fits]
+    try:
+        records = [FitRecord.read(d) for d in arguments.fits]
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     turbines = loaded_farm(arguments.hourly)
     cells = read_cells(arguments.cells)
     farms = {r.farm for r in records}
@@ -458,17 +318,7 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
         raise SystemExit(f"the fits answer {sorted(farms)}, not one farm")
     by_fit = assigned(records, cells)
     try:
-        hybrid = arm_hybrid(records, bool(arguments.tree_hours))
-        trees = (
-            answer_trees([read_tree_hours(f) for f in arguments.tree_hours], records)
-            if hybrid
-            else None
-        )
-    except ValueError as error:
-        raise SystemExit(str(error)) from error
-    try:
-        otherwise = arguments.held or arguments.estimate != "median"
-        arm = named_as(records, arguments.checkpoint, arguments.named, otherwise=otherwise)
+        arm = named_as(records, arguments.checkpoint, arguments.named, held=arguments.held)
     except ValueError as error:
         raise SystemExit(str(error)) from error
     out: dict[str, dict[Key, float]] = {arm + suffix: {} for suffix in RUNGS.values()}
@@ -483,7 +333,6 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
         )
         faulthandler.cancel_dump_traceback_later()
         cap = int(pipeline.model_context_length)
-        weights = mean_weights(pipeline.quantiles) if arguments.estimate == "mean" else None
 
         given = answered(
             mine,
@@ -494,9 +343,6 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
             batch=arguments.batch,
             rungs=tuple(RUNGS),
             held=arguments.held,
-            weights=weights,
-            trees=trees,
-            hybrid=hybrid,
             say=said(record.name),
         )
         for rung, suffix in RUNGS.items():
@@ -518,9 +364,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     fitting.add_argument("--folds", type=int)
     fitting.add_argument("--other", nargs=2, metavar=("FARM", "DIR"), help="read it instead")
     fitting.add_argument("--beside", nargs=2, metavar=("FARM", "DIR"), help="read it as well")
-    fitting.add_argument(
-        "--complete", action="store_true", help="spans of the hours whose conditions all read"
-    )
     fitting.add_argument("--missions", type=Path, help="the missions' hourly means")
     fitting.add_argument(
         "--mission-names", nargs="*", default=[], help="e.g. ESA-Mission1 ESA-Mission2"
@@ -543,8 +386,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     fitting.add_argument(
         "--loader-workers", type=int, default=0, help="processes drawing the batches"
     )
-    fitting.add_argument("--hybrid", choices=HYBRIDS, help="read the farm's trees beside each hour")
-    fitting.add_argument("--tree-hours", type=Path, help="fleet_tree_hours.py's, for the fold")
     fitting.add_argument("--out", type=Path, required=True)
     answering = commands.add_parser("answer")
     answering.add_argument("--hourly", type=Path, required=True)
@@ -554,13 +395,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     answering.add_argument("--checkpoint", default="checkpoint", help="e.g. checkpoint-500")
     answering.add_argument("--named", help="the answers' name instead of the fits' arm")
     answering.add_argument(
-        "--tree-hours", type=Path, nargs="*", default=[], help="a hybrid arm's, one per fold"
-    )
-    answering.add_argument(
         "--held", action="store_true", help="the last hour's conditions in the forecast hour's"
-    )
-    answering.add_argument(
-        "--estimate", choices=("median", "mean"), default="median", help="of the quantiles"
     )
     answering.add_argument("--out", type=Path, required=True)
     fitting.add_argument("--model", default="amazon/chronos-2")

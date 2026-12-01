@@ -9,7 +9,6 @@ import pytest
 from numpy.typing import NDArray
 
 from scripts.chronos2_ladder import CONTEXT
-from scripts.fleet_adaptation import turbine_series
 from scripts.fleet_chronos2_answers import (
     CONCURRENT,
     NBM,
@@ -18,12 +17,10 @@ from scripts.fleet_chronos2_answers import (
     NEIGHBOURS,
     OWN,
     RUNGS,
-    StartTrees,
     answered,
     nbm_input,
     neighbours_mean,
     rung_input,
-    tree_hours,
 )
 from scripts.fleet_hours import CHANNELS, CONDITIONS, TARGETS, WINDOW, Turbine, axis_of, hour_of
 
@@ -168,6 +165,19 @@ def test_a_normal_behaviour_rung_hands_the_conditions_before_and_in_the_hour_or_
     assert missing is None
 
 
+def test_the_normal_behaviour_rungs_answer_the_temperatures_where_the_hour_is_known() -> None:
+    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
+    axis = axis_of("1", START)
+    gap = BEGIN + 70
+    turbines[0].values[gap, CONDITIONS[1]] = np.nan
+    cells = [(BEGIN + 50, axis, 0), (gap, axis, 3)]
+
+    out = answered(cells, turbines, echo, median=1, cap=8192)
+
+    for rung in (NBM, NBM_CURRENTS, NBM_OWN):
+        assert out[rung] == {(BEGIN + 50, axis, 0): 1.0}
+
+
 def test_held_the_forecast_hour_is_handed_the_last_hours_conditions_and_nothing_else() -> None:
     ramped = turbine("1", 2.0)
     ramped.values[:, : len(TARGETS)] += np.arange(float(len(ramped.values)))[:, None]
@@ -191,19 +201,6 @@ def test_held_the_forecast_hour_is_handed_the_last_hours_conditions_and_nothing_
     assert nbm_input(NBM, window, BEGIN, new.values, cap=8192, held=True) is None
 
 
-def test_the_normal_behaviour_rungs_answer_the_temperatures_where_the_hour_is_known() -> None:
-    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
-    axis = axis_of("1", START)
-    gap = BEGIN + 70
-    turbines[0].values[gap, CONDITIONS[1]] = np.nan
-    cells = [(BEGIN + 50, axis, 0), (gap, axis, 3)]
-
-    out = answered(cells, turbines, echo, median=1, cap=8192)
-
-    for rung in (NBM, NBM_CURRENTS, NBM_OWN):
-        assert out[rung] == {(BEGIN + 50, axis, 0): 1.0}
-
-
 def test_held_answers_follow_the_last_hours_conditions_on_every_known_rung() -> None:
     turbines = [turbine("1", 1.0), turbine("2", 2.0)]
     turbines[0].values[:, CONDITIONS[2]] = np.arange(float(len(turbines[0].values)))
@@ -225,31 +222,6 @@ def test_held_answers_follow_the_last_hours_conditions_on_every_known_rung() -> 
         assert held[rung] == {cells[0]: float(window - 1)}
 
 
-def test_with_weights_each_rung_answers_the_weighed_sum_of_its_quantiles() -> None:
-    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
-    cells = [(BEGIN + 50, axis_of("1", START), 0)]
-
-    def spread(handed: Sequence[Any]) -> list[NDArray[np.float32]]:
-        """A forecaster standing in: quantiles 1, 2 and 6 for every variate."""
-        out = []
-        for item in handed:
-            variates = (item["target"] if isinstance(item, dict) else item).shape[0]
-            out.append(
-                np.tile(
-                    np.array([1.0, 2.0, 6.0], dtype=np.float32)[None, :, None], (variates, 1, 1)
-                )
-            )
-        return out
-
-    weights = np.array([0.2, 0.5, 0.3])
-    plain = answered(cells, turbines, spread, median=1, cap=8192)
-    weighed = answered(cells, turbines, spread, median=1, cap=8192, weights=weights)
-
-    for rung in RUNGS:
-        assert plain[rung] == {cells[0]: 2.0}
-        assert weighed[rung] == {cells[0]: pytest.approx(3.0)}
-
-
 def test_only_the_rungs_asked_for_are_answered() -> None:
     turbines = [turbine("1", 1.0), turbine("2", 2.0)]
     cells = [(BEGIN + 50, axis_of("1", START), 0)]
@@ -257,179 +229,3 @@ def test_only_the_rungs_asked_for_are_answered() -> None:
     out = answered(cells, turbines, echo, median=1, cap=8192, rungs=(NBM, NBM_OWN))
 
     assert set(out) == {NBM, NBM_OWN}
-
-
-def test_a_starts_trees_answers_are_sliced_on_the_farms_hours_none_outside() -> None:
-    answers = np.arange(4 * len(TARGETS), dtype=np.float64).reshape(4, len(TARGETS))
-
-    out = tree_hours((100, answers), 98, 106)
-
-    assert out.shape == (len(TARGETS), 8)
-    assert np.isnan(out[:, :2]).all()
-    assert np.isnan(out[:, 6:]).all()
-    assert out[:, 2:6] == pytest.approx(answers.T)
-
-
-def test_a_hybrid_is_handed_the_trees_as_it_read_them_in_training() -> None:
-    new = turbine("1", 2.0).before(BEGIN)
-    window = BEGIN + 60
-    answers = np.full((400, len(TARGETS)), 0.5) + np.arange(400.0)[:, None]
-    trees = (BEGIN, answers)
-    plain = nbm_input(NBM_OWN, window, BEGIN, new.values, cap=8192)
-    covariate = nbm_input(
-        NBM_OWN, window, BEGIN, new.values, cap=8192, trees=trees, hybrid="covariate"
-    )
-    residual = nbm_input(
-        NBM_OWN, window, BEGIN, new.values, cap=8192, trees=trees, hybrid="residual"
-    )
-    trained = turbine_series(
-        turbine("1", 2.0),
-        BEGIN + 400,
-        trees=np.zeros((BEGIN + 400, len(TARGETS))),
-        hybrid="covariate",
-    )[0]
-
-    assert plain is not None
-    assert covariate is not None
-    assert residual is not None
-    assert list(covariate["past_covariates"]) == list(trained["past_covariates"])
-    assert list(covariate["future_covariates"]) == list(trained["future_covariates"])
-    assert covariate["past_covariates"]["t5"] == pytest.approx(answers[:60, 5])
-    assert covariate["future_covariates"]["t5"].tolist() == [60.5]
-    assert residual["target"] == pytest.approx(plain["target"] - answers[:60].T)
-    with pytest.raises(ValueError, match="none are handed"):
-        nbm_input(NBM, window, BEGIN, new.values, cap=8192, hybrid="residual")
-    with pytest.raises(ValueError, match="no hybrid 'sum'"):
-        nbm_input(NBM, window, BEGIN, new.values, cap=8192, trees=trees, hybrid="sum")
-
-
-def test_a_residual_answer_adds_the_trees_back_and_a_hybrid_needs_their_hour() -> None:
-    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
-    axis = axis_of("1", START)
-    answers = np.full((400, len(TARGETS)), 3.0)
-    answers[70, 0] = np.nan
-    cells = [(BEGIN + 50, axis, 0), (BEGIN + 70, axis, 0)]
-    rungs = (NBM, NBM_OWN)
-    bounded = {w: np.full((CONTEXT + 1, len(TARGETS)), 3.0) for w, _, _ in cells}
-    bounded[BEGIN + 70][-1, 0] = np.nan
-    trees = {axis: StartTrees((BEGIN, answers), bounded)}
-
-    residual = answered(
-        cells,
-        turbines,
-        echo,
-        median=1,
-        cap=8192,
-        rungs=rungs,
-        trees=trees,
-        hybrid="residual",
-    )
-    covariate = answered(
-        cells,
-        turbines,
-        echo,
-        median=1,
-        cap=8192,
-        rungs=rungs,
-        trees=trees,
-        hybrid="covariate",
-    )
-
-    for rung in rungs:
-        # echo hands back the target's last hour: 1.0 less the trees' 3.0, and the 3.0 back.
-        assert residual[rung] == {cells[0]: pytest.approx(1.0)}
-        assert covariate[rung] == {cells[0]: 1.0}
-    with pytest.raises(ValueError, match="normal-behaviour rungs alone"):
-        answered(
-            cells,
-            turbines,
-            echo,
-            median=1,
-            cap=8192,
-            trees=trees,
-            hybrid="residual",
-        )
-    with pytest.raises(ValueError, match="cannot hold the hour's conditions"):
-        answered(
-            cells,
-            turbines,
-            echo,
-            median=1,
-            cap=8192,
-            rungs=rungs,
-            held=True,
-            trees=trees,
-            hybrid="residual",
-        )
-
-
-def test_each_rung_is_handed_the_trees_answers_read_from_its_own_hours_alone() -> None:
-    turbines = [turbine("1", 1.0), turbine("2", 2.0)]
-    axis = axis_of("1", START)
-    window = BEGIN + 120
-    cells = [(window, axis, 0)]
-    # The start's answers read every hour since it; the window's, its 47 hours alone.
-    trees = {
-        axis: StartTrees(
-            (BEGIN, np.full((400, len(TARGETS)), 5.0)),
-            {window: np.full((CONTEXT + 1, len(TARGETS)), 7.0)},
-        )
-    }
-    handed: list[Any] = []
-
-    def recording(items: Sequence[Any]) -> list[NDArray[np.float32]]:
-        handed.extend(items)
-        return echo(items)
-
-    covariate = answered(
-        cells,
-        turbines,
-        recording,
-        median=1,
-        cap=8192,
-        rungs=(NBM, NBM_OWN),
-        trees=trees,
-        hybrid="covariate",
-    )
-    residual = answered(
-        cells,
-        turbines,
-        echo,
-        median=1,
-        cap=8192,
-        rungs=(NBM, NBM_OWN),
-        trees=trees,
-        hybrid="residual",
-    )
-
-    short, own = handed
-    assert short["past_covariates"]["t3"].tolist() == [7.0] * CONTEXT
-    assert short["future_covariates"]["t3"].tolist() == [7.0]
-    assert own["past_covariates"]["t3"].tolist() == [5.0] * 120
-    assert own["future_covariates"]["t3"].tolist() == [5.0]
-    assert covariate[NBM] == {cells[0]: 1.0}
-    # echo hands back the target's last hour, the trees' answer taken off and then added back.
-    assert residual[NBM] == {cells[0]: pytest.approx(1.0)}
-    assert residual[NBM_OWN] == {cells[0]: pytest.approx(1.0)}
-    elsewhere = {axis: StartTrees(trees[axis].span, {window + 1: trees[axis].windows[window]})}
-    with pytest.raises(ValueError, match="bounded to the 47 hours of window"):
-        answered(
-            cells,
-            turbines,
-            echo,
-            median=1,
-            cap=8192,
-            rungs=(NBM,),
-            trees=elsewhere,
-            hybrid="covariate",
-        )
-    assert answered(
-        cells,
-        turbines,
-        echo,
-        median=1,
-        cap=8192,
-        rungs=(NBM_OWN,),
-        trees=elsewhere,
-        hybrid="covariate",
-    ) == {NBM_OWN: {cells[0]: 1.0}}

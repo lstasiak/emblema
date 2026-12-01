@@ -1,5 +1,6 @@
 """What the forecaster is fine-tuned on: series before a cut, nothing of the turbines it answers."""
 
+import json
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -130,22 +131,6 @@ def test_a_turbine_is_left_out_by_its_farm_and_a_farm_beside_is_read_whole() -> 
         training_series(farms, left_out={"1"}, until=CUT)
 
 
-def test_complete_spans_are_cut_from_the_hours_whose_conditions_all_read() -> None:
-    first = hour_of(CUT) - 3 * (SPAN + 1)
-    late = turbine("01", first=first)
-    late.values[: first + SPAN + 301, CONDITIONS[3]] = np.nan
-
-    every = turbine_series(late, hour_of(CUT))
-    whole = turbine_series(late, hour_of(CUT), complete=True)
-    trained = training_series({"penmanshiel": [late]}, left_out=(), until=CUT, complete=True)
-
-    assert len(every) == 3
-    assert [s["target"].shape[1] for s in whole] == [SPAN + 1, SPAN + 1 - 300]
-    assert whole[0]["target"][0, 0] == 1.0 + first + SPAN + 301
-    assert all(np.isfinite(s["past_covariates"][f"s{CONDITIONS[3]}"]).all() for s in whole)
-    assert trained.turbine_series == 2
-
-
 def test_a_fit_answers_a_fold_it_leaves_out_or_a_farm_it_reads_nothing_of() -> None:
     names = ["07", "01", "15", "02"]
 
@@ -231,75 +216,28 @@ def test_a_fits_record_reads_back_as_written(tmp_path: Path) -> None:
     fit.write(tmp_path)
 
     assert FitRecord.read(tmp_path) == fit
-    # A record written before the fits could be cut from complete hours, compiled or fed by
-    # loader workers reads as one that was none of these.
+    # A record written before the fits could be compiled or fed by loader workers reads as one
+    # that was neither.
     kept = (tmp_path / "fit.json").read_text()
-    older = ',\n  "complete": false,\n  "compiled": false,\n  "loader_workers": 0'
+    older = ',\n  "compiled": false,\n  "loader_workers": 0'
     assert older in kept
     (tmp_path / "fit.json").write_text(kept.replace(older, ""))
     assert FitRecord.read(tmp_path) == fit
 
 
-def test_a_hybrid_reads_the_trees_beside_each_hour_as_a_covariate_or_off_the_target() -> None:
-    one = turbine("01")
-    cut = hour_of(CUT)
-    trees = np.full((cut, len(TARGETS)), 0.25) + np.arange(cut, dtype=np.float64)[:, None] / 10
-    plain = turbine_series(one, cut)
-    covariate = turbine_series(one, cut, trees=trees, hybrid="covariate")
-    residual = turbine_series(one, cut, trees=trees, hybrid="residual")
+@pytest.mark.parametrize(
+    ("field", "value"), [("complete", True), ("hybrid", "covariate"), ("tree_hours", "{}")]
+)
+def test_a_record_of_a_retired_arm_reads_only_at_its_plain_value(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    fit = record()
+    fit.write(tmp_path)
+    data = json.loads((tmp_path / "fit.json").read_text())
+    plain = {**data, "complete": False, "hybrid": "", "tree_hours": ""}
+    (tmp_path / "fit.json").write_text(json.dumps(plain))
+    assert FitRecord.read(tmp_path) == fit
 
-    assert len(plain) == len(covariate) == len(residual)
-    first = spans(np.isfinite(one.values[:cut, 0]))[0]
-    names = {f"t{c}" for c in range(len(TARGETS))}
-    assert set(covariate[0]["past_covariates"]) - set(plain[0]["past_covariates"]) == names
-    assert set(covariate[0]["future_covariates"]) - set(plain[0]["future_covariates"]) == names
-    assert covariate[0]["past_covariates"]["t3"] == pytest.approx(trees[first, 3])
-    assert np.array_equal(covariate[0]["target"], plain[0]["target"])
-    assert residual[0]["target"] == pytest.approx(plain[0]["target"] - trees[first].T)
-    assert residual[0]["past_covariates"].keys() == plain[0]["past_covariates"].keys()
-
-
-def test_a_hybrid_without_its_trees_or_trees_without_a_hybrid_are_refused() -> None:
-    one, cut = turbine("01"), hour_of(CUT)
-    trees = np.zeros((cut, len(TARGETS)))
-    with pytest.raises(ValueError, match="no hybrid"):
-        turbine_series(one, cut, trees=trees, hybrid="sum")
-    with pytest.raises(ValueError, match="only one, reads the trees"):
-        turbine_series(one, cut, trees=trees)
-    with pytest.raises(ValueError, match="only one, reads the trees"):
-        turbine_series(one, cut, hybrid="residual")
-    with pytest.raises(ValueError, match="trees' hours are"):
-        turbine_series(one, cut, trees=trees[:-1], hybrid="residual")
-    farms = {"penmanshiel": [turbine("01"), turbine("02")]}
-    with pytest.raises(ValueError, match="penmanshiel/02 are not handed"):
-        training_series(
-            farms, left_out=(), until=CUT, trees={"penmanshiel/01": trees}, hybrid="residual"
-        )
-    with pytest.raises(ValueError, match="not the missions"):
-        training_series(
-            farms,
-            left_out=(),
-            until=CUT,
-            missions={"m": np.zeros((10, 3))},
-            share=0.5,
-            trees={},
-            hybrid="residual",
-        )
-
-
-def test_each_turbine_read_is_read_beside_its_own_trees() -> None:
-    farms = {"penmanshiel": [turbine("01"), turbine("02"), turbine("07")]}
-    cut = hour_of(CUT)
-    trees = {
-        f"penmanshiel/{n}": np.full((cut, len(TARGETS)), float(k))
-        for k, n in enumerate(("01", "02"))
-    }
-
-    out = training_series(
-        farms, left_out=("penmanshiel/07",), until=CUT, trees=trees, hybrid="covariate"
-    )
-
-    per_turbine = len(turbine_series(turbine("01"), cut))
-    assert out.turbines == ("penmanshiel/01", "penmanshiel/02")
-    assert {float(s["past_covariates"]["t0"][0]) for s in out.series[:per_turbine]} == {0.0}
-    assert {float(s["past_covariates"]["t0"][0]) for s in out.series[per_turbine:]} == {1.0}
+    (tmp_path / "fit.json").write_text(json.dumps({**plain, field: value}))
+    with pytest.raises(ValueError, match=f"fitted with {field}"):
+        FitRecord.read(tmp_path)

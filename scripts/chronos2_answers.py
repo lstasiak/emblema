@@ -87,28 +87,6 @@ def median_index(quantiles: Sequence[float]) -> int:
     raise ValueError(f"the model's quantiles hold no median: {list(quantiles)}")
 
 
-def mean_weights(quantiles: Sequence[float]) -> NDArray[np.float64]:
-    """Weights over the model's quantile levels whose sum with the levels' values is the mean.
-
-    The mean is the integral of the quantile function over (0, 1): taken by trapezoids between
-    the levels, the function held flat beyond the first and the last. A squared error is least
-    at the mean, not at the median, which a skewed forecast leaves apart.
-
-    Raises:
-        ValueError: If the levels are not increasing within (0, 1).
-    """
-    levels = np.asarray(quantiles, dtype=np.float64)
-    if len(levels) < 2 or not (np.diff(levels) > 0).all() or levels[0] <= 0 or levels[-1] >= 1:
-        raise ValueError(f"the quantile levels do not rise within (0, 1): {list(quantiles)}")
-    gaps = np.diff(levels) / 2
-    weights = np.zeros(len(levels))
-    weights[:-1] += gaps
-    weights[1:] += gaps
-    weights[0] += levels[0]
-    weights[-1] += 1 - levels[-1]
-    return weights
-
-
 def forecast(
     groups: Sequence[Sequence[ContextRow]],
     predict: Predict,
