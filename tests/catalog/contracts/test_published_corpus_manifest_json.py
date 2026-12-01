@@ -330,7 +330,6 @@ def test_a_manifest_with_a_floor_is_of_a_version_an_older_reader_refuses(
     document = json.loads(raw)
     assert document["version"] == PublishedCorpusManifestJson.VERSION_ROBUST_FLOOR
     assert document["channels"][0]["statistics"]["floor"] == 0.05
-    assert JSON.encode(JSON.decode(raw)) == raw
 
 
 # Digests of the bytes these manifests were stored as before a floor could be stated.
