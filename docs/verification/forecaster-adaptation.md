@@ -3,9 +3,11 @@
 On a turbine read as new, Chronos-2 zero-shot with the hour's operating conditions misses about
 twice what the farm's boosted trees miss (`wind-fleet-cold-start.md`). This note fine-tunes it on
 turbines it may read and asks how much of that gap closes: for a new turbine of a known farm, and
-for a farm none of whose turbines it read. It is a pilot on validation years. Its rules were
-written before each run in a file beside the run's files (`data/report/l60a/RULE.md`), not
-committed, so it sets the shape of the next reading and claims nothing.
+for a farm none of whose turbines it read. It is a pilot on validation years. The rules of its
+first two sections were written before each run in a file beside the run's files
+(`data/report/l60a/RULE.md`), not committed, so those sections set the shape of the next reading
+and claim nothing. After them, each run's rule is declared in this note, in a section committed
+before the run.
 
 ## 2026-11-24 — measured: how wide and how long to fine-tune, on a year before the reading's
 
