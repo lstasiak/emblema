@@ -16,6 +16,7 @@ MARKERS = {
     "smd": "train/machine-1-1.txt",
     "esa_ad": "ESA-Mission1",
     "eicu_demo": "patient.csv.gz",
+    "hill_of_towie": "2016.zip",
     "kelmarsh": "Kelmarsh_SCADA_2016_3082.zip",
     "opssat_ad": "segments.csv",
     "penmanshiel": "Penmanshiel_SCADA_2016_WT01-10_3107.zip",
