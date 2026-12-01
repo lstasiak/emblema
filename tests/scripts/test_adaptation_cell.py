@@ -105,6 +105,9 @@ def work(tmp_path: Path, plan: AdaptationPlan, *, failing: str = "") -> list[str
     (scripts / "fleet_chronos2_adapted.py").write_text(
         "import os, sys\n"
         f"open({str(tmp_path / 'calls.txt')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+        f"bars = open({str(tmp_path / 'bars.txt')!r}, 'a')\n"
+        "bars.write(os.environ.get('TQDM_MININTERVAL', 'unset') + ' '\n"
+        "           + os.environ.get('TQDM_MAXINTERVAL', 'unset') + '\\n')\n"
         "failing = os.environ['FAILING']\n"
         "fails = failing and sys.argv[1] == 'fit' and sys.argv[-3].endswith(failing)\n"
         "sys.exit(1 if fails else 0)\n"
@@ -176,6 +179,8 @@ def test_the_workers_run_every_fit_once_then_the_answers_with_the_paths_filled(
         f"answer --fits {f}/fits/f2 --device cuda",
     ]
     assert work(tmp_path, PLAN) == []
+    # Every piece redraws its bars once a minute, not ten times a second.
+    assert set((tmp_path / "bars.txt").read_text().splitlines()) == {"60 60"}
 
 
 def test_a_failed_fit_holds_its_answers_and_a_run_again_redoes_only_what_is_not_done(
@@ -227,6 +232,31 @@ def test_each_checkpoints_adapters_and_records_go_back_and_no_full_weights(tmp_p
         f"fits/f1/checkpoint-8000/{ADAPTERS}",
         "fits/f1/fit.json",
     ]
+
+
+@pytest.mark.parametrize(
+    ("schedule", "final", "sent"),
+    [("constant", "x", False), ("constant", "y", True), ("linear", "x", True)],
+)
+def test_a_fits_final_adapters_go_back_unless_kept_on_the_way_at_a_constant_rate(
+    tmp_path: Path, schedule: str, final: str, sent: bool
+) -> None:
+    fit = tmp_path / "f" / "fits" / "f1"
+    # The twin sorts after another kept checkpoint: every kept one is compared, not the first.
+    kept = (("checkpoint-16000", "w"), ("checkpoint-8000", "x"))
+    for name, adapters in (*kept, ("checkpoint", final)):
+        (fit / name).mkdir(parents=True)
+        (fit / name / "adapter_config.json").write_text("{}")
+        (fit / name / ADAPTERS).write_text(adapters)
+    (fit / "fit.json").write_text(f'{{\n  "schedule": "{schedule}"\n}}')
+
+    work(tmp_path, PLAN)
+    back = tmp_path / "w" / "fits" / "f1"
+
+    assert [(back / name / ADAPTERS).read_text() for name, _ in kept] == ["w", "x"]
+    assert (back / "checkpoint").exists() is sent
+    if sent:
+        assert (back / "checkpoint" / ADAPTERS).read_text() == final
 
 
 TWO = AdaptationPlan(

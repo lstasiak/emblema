@@ -10,7 +10,9 @@ answers run, as many at once, once the fits have ended; an answer reads its fits
 any of them is redone. A cell run again skips what is done and redoes what failed or was cut
 short, a fit from its first step. What came of it, with each checkpoint's adapters but no full
 weights or optimiser states, goes back to the store as one transient archive, whose key is
-printed to paste back. Every network step runs under a limit and the cell never exits non-zero.
+printed to paste back; a fit at a constant rate whose last kept adapters are its final ones sends
+them once, under their step. Progress bars redraw once a minute. Every network step runs under a
+limit and the cell never exits non-zero.
 
 The plan:
 
@@ -193,7 +195,7 @@ for attempt in 1 2 3; do
   echo "forecaster install attempt $attempt did not finish"
 done
 if [ "$GOT" != yes ]; then echo "forecaster not installed"; exit 0; fi
-pip list 2>/dev/null | grep -iE '^(torch|transformers|accelerate|peft|chronos)' \
+pip list 2>/dev/null | grep -iE '^(torch|transformers|accelerate|peft|chronos|tqdm)' \
   | tee -a $W/machine.txt
 python -c 'import torch; print("capability", torch.cuda.get_device_capability())' \
   | tee -a $W/machine.txt
@@ -216,6 +218,8 @@ export HF_HUB_OFFLINE=1
 
 _WORK = r"""
 PER_CARD=@PER_CARD@
+# Bars redrawn ten times a second fill a log with megabytes; a minute shows the pace.
+export TQDM_MININTERVAL=60 TQDM_MAXINTERVAL=60
 @MONITOR@
 mkdir -p $W/logs $W/answers $F/fits $T/claimed
 touch $W/results.txt
@@ -285,9 +289,22 @@ while read line; do
   if ! current "$label" "$rest"; then echo "$label"; LEFT=$(( LEFT + 1 )); fi
 done < <(cat $W/fits.txt $W/answers.txt)
 [ "$LEFT" -eq 0 ] && echo none
+# Whether a fit kept its final adapters on the way too: at a constant rate
+# those are read in their place, so the final ones need not go back twice.
+twin() {  # the final checkpoint's directory
+  local other final=$1/@ADAPTERS@
+  grep -q '"schedule": "constant"' "${1%/*}/fit.json" 2>/dev/null || return 1
+  for other in "$1"-*/@ADAPTERS@; do
+    cmp -s "$other" "$final" && return 0
+  done
+  return 1
+}
 # The fits' records and adapters beside the answers; the copy keeps paths on BSD and GNU.
 ( cd $F && find fits \( -name '*.json' -o -name @ADAPTERS@ \) \
-  | while read -r kept; do mkdir -p "$W/${kept%/*}" && cp "$kept" "$W/$kept"; done )
+  | while read -r kept; do
+      case ${kept%/*} in */checkpoint) twin "${kept%/*}" && continue ;; esac
+      mkdir -p "$W/${kept%/*}" && cp "$kept" "$W/$kept"
+    done )
 GOT=no
 for attempt in 1 2 3; do
   if timeout $NET python scripts/put_archive.py --root $W answers fits logs results.txt \
