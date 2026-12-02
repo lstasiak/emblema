@@ -17,7 +17,16 @@ from emblema.catalog.domain.channels.normalisation import Normalisation
 from scripts.cold_start_cells import CONTEXT
 from scripts.fleet_cold_start_cells import FLEET_NBM, FLEET_ROWS, latest, scorable
 from scripts.fleet_history_answers import SUFFIXES
-from scripts.fleet_hours import CHANNELS, CONDITIONS, READ_UNTIL, Turbine, axis_of, hour_of
+from scripts.fleet_hours import (
+    CHANNELS,
+    CONDITIONS,
+    READ_UNTIL,
+    SENVION,
+    SIEMENS,
+    Turbine,
+    axis_of,
+    hour_of,
+)
 from scripts.fleet_tree_answers import (
     MOST_ROWS,
     ROWS,
@@ -29,6 +38,9 @@ from scripts.fleet_tree_answers import (
     publication_scores,
     rescored,
     rows_of_tree,
+    scores_of,
+    stated_scores,
+    unfit_for,
 )
 from tests.catalog.contracts.support import manifest
 from tests.support.layouts import ANOTHER
@@ -454,3 +466,130 @@ def test_a_farm_of_another_layout_is_answered_by_trees_on_its_own_rows() -> None
     assert fits == []
     with pytest.raises(ValueError, match="are not one farm's"):
         answered(turbines, keys, mean_of_targets, seed=1, beside=farm())
+
+
+def standard(
+    layout_channels: tuple[str, ...], mean: float, std: float
+) -> dict[str, ChannelStatistics]:
+    """Standard statistics for a layout's channels: each channel's mean its place past ``mean``."""
+    return {c: ChannelStatistics(100, mean + i, std) for i, c in enumerate(layout_channels)}
+
+
+def test_a_farm_of_another_maker_is_read_through_its_counterparts_in_the_farms_scores() -> None:
+    siemens = Turbine("T01", patterned(50, len(SIEMENS.channels)), SIEMENS)
+    theirs, ours = standard(SIEMENS.channels, 1.0, 2.0), standard(SENVION.channels, 10.0, 4.0)
+
+    (read,) = rescored([siemens], theirs, ours, SENVION)
+
+    assert read.layout is SENVION
+    assert read.values.shape == (50, len(SENVION.channels))
+    stator, winding = SENVION.channels.index("Stator temperature 1"), 0
+    assert SIEMENS.channels[winding] == "wtc_Gen1U1Tm_mean"
+    # A score of two degrees a unit about one becomes the degrees, then the farm's own score.
+    degrees = siemens.values[:, winding] * 2.0 + (1.0 + winding)
+    expected = (degrees - (10.0 + stator)) / 4.0
+    assert np.allclose(read.values[:, stator], expected, equal_nan=True)
+    assert (
+        np.isfinite(read.values[:, stator]).sum() == np.isfinite(siemens.values[:, winding]).sum()
+    )
+    # No counterpart: the converter's inlet air and the pitch motors' currents are missing.
+    for channel in ("Ambient temperature (converter)", "Motor current axis 2"):
+        assert np.isnan(read.values[:, SENVION.channels.index(channel)]).all()
+    wind = read.values[:, SENVION.channels.index("Wind speed")]
+    assert np.isfinite(wind).sum() == np.isfinite(siemens.values[:, 30]).sum()
+
+    senvion = Turbine("1", patterned(50, len(SENVION.channels)))
+    (back,) = rescored([senvion], ours, theirs, SIEMENS)
+    assert back.layout is SIEMENS
+    # The three windings all read the one stator: the same degrees, each in its own score.
+    for column in range(3):
+        raw = senvion.values[:, stator] * 4.0 + (10.0 + stator)
+        assert np.allclose(back.values[:, column], (raw - (1.0 + column)) / 2.0, equal_nan=True)
+    assert np.isfinite(back.values).any(axis=0).all()
+    with pytest.raises(ValueError, match="no table pairs another's channels with Senvion's"):
+        rescored([senvion], ours, ours, ANOTHER)
+
+
+def stated_farm(directory: Path, bound: float = 100.0) -> Path:
+    """A farm's file of statistics and one turbine's file that names it by its digest."""
+    directory.mkdir()
+    statistics = directory / "statistics.json"
+    channels = {
+        c: {"count": 50, "mean": 1.0 + i, "std": 2.0, "median": 1.5 + i, "mad": 1.0}
+        for i, c in enumerate(SIEMENS.channels)
+    }
+    statistics.write_text(json.dumps({"bound": bound, "floor": 0.05, "channels": channels}))
+    digest = f"sha256:{hashlib.sha256(statistics.read_bytes()).hexdigest()}"
+    (directory / "hourly-T01.json").write_text(
+        json.dumps({"statistics": ["statistics.json", digest]})
+    )
+    return statistics
+
+
+def test_a_farm_read_from_its_files_is_scored_by_the_statistics_its_hours_name(
+    tmp_path: Path,
+) -> None:
+    statistics = stated_farm(tmp_path / "h")
+
+    scores = scores_of(statistics, tmp_path / "h", SIEMENS)
+
+    assert set(scores) == set(SIEMENS.channels)
+    hub = scores["wtc_HubTemp_mean"]
+    place = SIEMENS.channels.index("wtc_HubTemp_mean")
+    assert (hub.normalisation, hub.bound, hub.floor) == (Normalisation.ROBUST, 100.0, 0.05)
+    assert (hub.count, hub.median, hub.mad, hub.std) == (50, 1.5 + place, 1.0, 2.0)
+    assert hub.normalise(1.5 + place + 1.4826) == pytest.approx(1.0)
+    other = tmp_path / "other.json"
+    other.write_text(statistics.read_text() + " ")
+    with pytest.raises(ValueError, match="was scored by"):
+        stated_scores(other, tmp_path / "h", SIEMENS)
+    with pytest.raises(ValueError, match=r"scores no \['CPU temperature'"):
+        stated_scores(statistics, tmp_path / "h", SENVION)
+    (tmp_path / "bare").mkdir()
+    (tmp_path / "bare" / "hourly-T01.json").write_text("{}")
+    with pytest.raises(ValueError, match="names nothing its hourly means were scored by"):
+        scores_of(statistics, tmp_path / "bare", SIEMENS)
+
+
+def test_trees_are_fitted_on_another_makers_farm_only_where_no_row_of_theirs_is_misread() -> None:
+    only = ("fleet_nbm_trees",)
+
+    assert unfit_for(SENVION, SENVION, tuple(TREES), gaps=False) is None
+    # Every condition a Siemens turbine knows has a Senvion counterpart.
+    assert unfit_for(SIEMENS, SENVION, only, gaps=False) is None
+    # A Senvion turbine's sixth condition has none on Siemens: no row is whole.
+    lacking = unfit_for(SENVION, SIEMENS, only, gaps=False)
+    assert lacking is not None
+    assert "Ambient temperature (converter)" in lacking
+    assert "--gaps" in lacking
+    assert unfit_for(SENVION, SIEMENS, only, gaps=True) is None
+    window = unfit_for(SIEMENS, SENVION, ("fleet_trees", "fleet_nbm_trees"), gaps=True)
+    assert window is not None
+    assert "normal-behaviour trees alone" in window
+    with pytest.raises(ValueError, match="no table pairs"):
+        unfit_for(ANOTHER, SENVION, only, gaps=True)
+
+
+def test_trees_fitted_on_another_farm_are_fitted_once_for_every_turbine_answered() -> None:
+    turbines = farm()
+    others = [Turbine(f"other/{t.name}", t.values + 0.25) for t in farm(seed=9)]
+    hours = range(hour_of(START) + 200, hour_of(START) + 204)
+    keys = [(hour, axis_of(name, START), 0) for hour in hours for name in ("1", "2", "3")]
+    only = ("fleet_nbm_trees",)
+    fits: list[int] = []
+
+    def counted(
+        rows: np.ndarray, targets: np.ndarray, seed: int
+    ) -> Callable[[np.ndarray], np.ndarray]:
+        fits.append(len(rows))
+        return mean_of_targets(rows, targets, seed)
+
+    from_other = answered(turbines, keys, counted, seed=1, trees=only, fleet=others)
+    once = len(fits)
+    own = answered(turbines, keys, counted, seed=1, trees=only)
+
+    # One fit of the channel serves the three turbines; the farm's own trees leave each out.
+    assert (once, len(fits) - once) == (1, 3)
+    assert set(from_other["fleet_nbm_trees"]) == set(own["fleet_nbm_trees"]) == set(keys)
+    again = answered(turbines, keys, mean_of_targets, seed=1, trees=only, fleet=others)
+    assert again == from_other
