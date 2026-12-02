@@ -463,3 +463,14 @@ def test_a_farm_of_another_layout_is_read_by_its_own_channels_and_writes_every_c
     scored = np.zeros((40, width), dtype=bool)
     scored[12, 1] = scored[30, 2] = True
     assert drawn_hours([scored], 10, 40, count=8, seed=1, targets=2).tolist() == [12]
+
+
+def test_without_the_curve_a_start_reads_its_first_months_days_over_the_same_hours() -> None:
+    early = date(2020, 3, 1)
+
+    curved, ends = days_of(early)
+    plain, first = days_of(early, curve=False)
+
+    assert len(curved) > len(plain) == 3
+    assert curved[:3] == plain
+    assert [ends[day] for day in plain] == [first[day] for day in plain]

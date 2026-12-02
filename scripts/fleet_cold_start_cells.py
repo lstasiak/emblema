@@ -428,13 +428,16 @@ def farm_seed(seed: int, farm: str) -> tuple[int, int]:
     return seed, zlib.crc32(farm.encode())
 
 
-def days_of(start: date, years: Years = READ) -> tuple[tuple[int, ...], dict[int, int]]:
+def days_of(
+    start: date, years: Years = READ, *, curve: bool = True
+) -> tuple[tuple[int, ...], dict[int, int]]:
     """A start's days read and each day's last day, exclusive.
 
     A day runs to the next day read; the curve's last day for 30 days, the first month's to
-    day 30. The curve is read only where its last day lies within the years read.
+    day 30. The curve is read only where its last day lies within the years read, and not at
+    all without ``curve``: the first month's days are then the same hours at a third of the work.
     """
-    curve = start + timedelta(days=CURVE_DAYS[-1] + FIRST_MONTH) <= years.until
+    curve = curve and start + timedelta(days=CURVE_DAYS[-1] + FIRST_MONTH) <= years.until
     days = CURVE_DAYS if curve else VERDICT_DAYS
     ends = [*days[1:], days[-1] + FIRST_MONTH if curve else FIRST_MONTH]
     return days, dict(zip(days, ends, strict=True))
@@ -654,6 +657,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--read-from", type=date.fromisoformat, default=READ_FROM)
     parser.add_argument("--read-until", type=date.fromisoformat, default=READ_UNTIL)
+    parser.add_argument(
+        "--first-month", action="store_true", help="the first month's days alone, no curve"
+    )
     parser.add_argument("--out", type=Path, required=True)
     arguments = parser.parse_args(argv)
     years = Years(arguments.read_from, arguments.read_until)
@@ -672,7 +678,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         writer.writerow(("start", "hour", "curve"))
         for start in starts:
             begin = hour_of(start)
-            days, ends = days_of(start, years)
+            days, ends = days_of(start, years, curve=not arguments.first_month)
             writer.writerow((start.isoformat(), begin, int(len(days) > len(VERDICT_DAYS))))
             fleet = FleetFits.before(turbines, begin)
             news = [t.before(begin) for t in turbines]
