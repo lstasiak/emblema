@@ -10,13 +10,14 @@ import pytest
 from scripts.cold_start_reading import Day, pooled
 from scripts.fleet_adaptation_reading import (
     WITHOUT_THE_FARM,
+    by_channels,
     compared,
     verdict_days,
     widened,
     with_means,
 )
 from scripts.fleet_cold_start_cells import VERDICT_DAYS
-from scripts.fleet_hours import axis_of
+from scripts.fleet_hours import SENVION, SIEMENS, axis_of
 
 STARTS = (date(2020, 3, 1), date(2021, 1, 1), date(2022, 5, 1))
 
@@ -137,3 +138,66 @@ def test_a_mean_gives_no_answer_where_one_of_its_answers_gives_none() -> None:
 
     assert both[0] == 1.5
     assert np.isnan(both[1])
+
+
+def test_a_reading_by_the_makers_temperatures_keeps_a_groups_cells_or_leaves_some_out() -> None:
+    water = SIEMENS.targets.index("wtc_ConvWTmp_mean")
+    keys = tuple((1, "T01@2020-03-01", channel) for channel in range(len(SIEMENS.targets)))
+    # The answer is off by one everywhere and by ten on the converter's water.
+    answer = np.where(np.arange(len(keys)) == water, 10.0, 1.0)
+    day = Day("farm", "2", keys, np.zeros(len(keys)), {"a": answer, "b": np.ones(len(keys))})
+
+    readings = dict(by_channels(day, SIEMENS, groups=True, without=["wtc_ConvWTmp_mean"]))
+
+    assert list(readings) == [
+        *(f"group: {group}" for group, _ in SIEMENS.groups),
+        "without wtc_ConvWTmp_mean",
+    ]
+    assert sum(len(readings[f"group: {g}"].keys) for g, _ in SIEMENS.groups) == len(keys)
+    windings = readings["group: generator windings"]
+    assert [k[2] for k in windings.keys] == [0, 1, 2]
+    rest = readings["without wtc_ConvWTmp_mean"]
+    assert len(rest.keys) == len(keys) - 1
+    assert water not in {k[2] for k in rest.keys}
+    whole = compared(day, [("a", "b")], resamples=20, seed=1)[0]["ratio"]
+    without = compared(rest, [("a", "b")], resamples=20, seed=1, reading="rest")[0]
+    assert whole == pytest.approx((29 + 100) / 30)
+    assert (without["ratio"], without["set"], without["cells"]) == (pytest.approx(1.0), "rest", 29)
+    assert by_channels(day, SIEMENS, groups=False) == []
+
+
+def test_a_window_an_answer_hits_exactly_is_left_out_of_a_groups_reading_and_counted() -> None:
+    bearing = SIEMENS.targets.index("wtc_MainBTmp_mean")
+    keys = tuple(
+        (hour, "T01@2020-03-01", channel)
+        for hour in (1, 2)
+        for channel in range(len(SIEMENS.targets))
+    )
+    # In the second hour the answer hits the main bearing's temperature exactly.
+    exact = np.asarray([k[0] == 2 and k[2] == bearing for k in keys])
+    answers = {"a": np.where(exact, 0.0, 2.0), "b": np.ones(len(keys))}
+    day = Day("farm", "2", keys, np.zeros(len(keys)), answers)
+    group = dict(by_channels(day, SIEMENS, groups=True))["group: main bearing"]
+
+    with pytest.raises(ValueError, match="missed by nothing on a window"):
+        compared(group, [("a", "b")], resamples=20, seed=1, reading="group: main bearing")
+    (row,) = compared(
+        group, [("a", "b")], resamples=20, seed=1, reading="group: main bearing", drop_exact=True
+    )
+
+    assert (row["windows"], row["cells"], row["ratio"]) == (1, 1, pytest.approx(4.0))
+    assert row["left_out"] == "1 windows hit exactly"
+    # Every temperature read together, the window is whole and nothing is left out.
+    (whole,) = compared(day, [("a", "b")], resamples=20, seed=1)
+    assert (whole["windows"], whole["left_out"]) == (2, "")
+
+
+def test_a_reading_by_another_makers_temperatures_or_an_unknown_one_is_refused() -> None:
+    keys = tuple((1, "1@2020-03-01", channel) for channel in range(len(SENVION.targets)))
+    day = Day("farm", "2", keys, np.zeros(len(keys)), {"a": np.ones(len(keys))})
+
+    with pytest.raises(ValueError, match="the cells' channels are not Siemens's 30"):
+        by_channels(day, SIEMENS, groups=True)
+    with pytest.raises(ValueError, match="are none of Senvion's temperatures"):
+        by_channels(day, SENVION, groups=False, without=["wtc_ConvWTmp_mean"])
+    assert len(by_channels(day, SENVION, groups=True)) == len(SENVION.groups)
