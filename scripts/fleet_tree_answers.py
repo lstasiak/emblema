@@ -471,8 +471,8 @@ def rescored(
         own_zero, own_one = b.denormalise(0.0), b.denormalise(1.0)
         slopes[place] = (raw_one - raw_zero) / (own_one - own_zero)
         shifts[place] = (raw_zero - own_zero) / (own_one - own_zero)
-        lows[place] = b.normalise(-np.finfo(float).max)
-        highs[place] = b.normalise(np.finfo(float).max)
+        lows[place] = b.normalise(-float("inf"))
+        highs[place] = b.normalise(float("inf"))
     out = []
     for turbine in turbines:
         values = np.full((len(turbine.values), len(onto.channels)), np.nan)
