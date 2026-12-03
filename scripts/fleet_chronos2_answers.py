@@ -21,6 +21,9 @@ handed:
 - ``chronos2_nbm_own``, beside: of normal behaviour on every hour since the start, up to the
   most the model reads, as ``chronos2_own`` is on the window's channels.
 
+The counts are a Senvion turbine's. A turbine of another maker is read by its own layout
+(``fleet_hours.py``), and only on the two rungs of normal behaviour without the currents.
+
 The forecaster is not a dependency of this package, so this runs in its own environment, and
 reads nothing of it:
 

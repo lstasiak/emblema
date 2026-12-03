@@ -23,7 +23,9 @@ A reading names further bars and answers of its own:
 - ``--by-day``: each comparison on each verdict day too, beside the month pooled;
 - ``--maker NAME`` with ``--groups`` or ``--without CHANNEL...``: each comparison within each
   group of the maker's temperatures too, and on every temperature but those named, as where one
-  temperature's scale carries much of a window's loss.
+  temperature's scale carries much of a window's loss;
+- ``--drop-exact``: a window an answer hits exactly, which leaves no ratio, left out of that
+  comparison and counted in its row, as a group's windows always are.
 
     uv run scripts/fleet_adaptation_reading.py --cells DIR --farm kelmarsh \\
         --kinds answers local chronos2 trees-pilot adapted_fleet \\

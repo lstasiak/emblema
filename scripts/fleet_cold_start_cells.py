@@ -7,7 +7,9 @@ after the start, drawn hours of the days until the next day read are forecast fo
 turbine's seventeen component temperatures that read in the hour and in half the 47 before it,
 from the 47 hours before, by answers that could have been given then. Every turbine of the
 farm is read as new from each start in turn, on the same drawn hours, so a start's turbines
-share their weather and form one block of the reading.
+share their weather and form one block of the reading. The counts here are a Senvion turbine's,
+the first farms read; a turbine of another maker is read by its own layout's temperatures and
+signals (``fleet_hours.py``).
 
 - With no learning: the channel's last hour, the median of its 47 hours and the hour one period
   back, as for the satellites (``cold_start_cells.py``). Local forecasters fitted on the same
@@ -42,7 +44,8 @@ no two starts' first months share a day.
         [--seed 1] [--starts 8] [--start-dates 2021-03-04 ...] --out DIR
 
 ``--read-from`` and ``--read-until`` name other years for a trial, on which the same rules
-then hold; no cell outside them is written. ``--hourly`` holds ``telemetry_hourly_means.py``'s
+then hold; no cell outside them is written. ``--first-month`` writes days 2, 7 and 14 alone,
+no curve. ``--hourly`` holds ``telemetry_hourly_means.py``'s or ``hill_of_towie_hours.py``'s
 ``hourly-<turbine>.npz`` of every turbine of the farm. Writes ``starts-<farm>.csv`` (each start,
 its hour and whether its year is read), and per day N ``context-<farm>-N<days>.csv`` (47 hours
 per cell) and ``answers-<farm>-N<days>.csv`` (the target and the answers here); a cell's axis
