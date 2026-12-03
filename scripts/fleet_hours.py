@@ -138,7 +138,8 @@ SENVION = Layout(
 )
 # Hill of Towie's turbines, by the columns of the publisher's ten-minute tables: every average of
 # the temperature table held in every month of the years read but the ambient one, which is a
-# condition. The publisher describes the first fourteen; the table alone names the other sixteen.
+# condition. The publisher's description names the first fourteen; the other sixteen, all measured
+# temperatures, it described only when asked.
 SIEMENS = Layout(
     maker="Siemens",
     targets=(
@@ -262,8 +263,9 @@ SIEMENS_AS_SENVION = {
     "wtc_GFilB1Tm_mean": "Transformer temperature",
     "wtc_GFilB2Tm_mean": "Transformer temperature",
     "wtc_GFilB3Tm_mean": "Transformer temperature",
-    # Cabinets, by the one cabinet Senvion reads; a brake that seldom heats and an average of
-    # unknown meaning, by the air around them.
+    # Cabinets, by the one cabinet Senvion reads; a brake that seldom heats and an average whose
+    # meaning was unknown when this was written (the delta modules in the tower), by the air
+    # around them.
     "wtc_A1ExtTmp_mean": "Temp. top box",
     "wtc_A3LefTmp_mean": "Temp. top box",
     "wtc_A3RigTmp_mean": "Temp. top box",
@@ -304,13 +306,9 @@ SENVION_AS_SIEMENS = {
 }
 # The first farms read are Senvion's, and what reads only them names their channels so.
 TARGETS = SENVION.targets
-CONTEXT_SIGNALS = SENVION.context
 WINDOW = SENVION.window
-OPERATING_POINT = SENVION.operating_point
-PITCH_CURRENTS = SENVION.currents
 CHANNELS = SENVION.channels
 CONDITIONS = SENVION.conditions
-CURRENTS = SENVION.currents_at
 POWER = SENVION.power
 # The publication's time axis starts here and holds no hour from the year it ends.
 ORIGIN = date(2016, 1, 1)
