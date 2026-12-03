@@ -406,3 +406,71 @@ the turbine's own and not the retrofit's. What the sixteen undescribed averages 
 still read from their names and medians. A channel's statistics are pooled over the turbines,
 so a turbine's own level enters its score.
 
+
+## 2026-12-03 — measured: the publisher describes the sixteen temperatures as measured ones, and a turbine's record can stand still for a day and a half
+
+**Question.** The sixteen temperatures the description leaves out were read from their names.
+What does the publisher say they measure? And a reading met an hour that an answer repeating
+the turbine's last hour hits exactly: how often does a record stand still?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Descriptions | the publisher's reply of 2026-12-03 in [discussion 134](https://github.com/resgroup/hill-of-towie-open-source-analysis/discussions/134), from the manufacturer's latest documentation |
+| Standing hours | the hourly means of the section above (eleven turbines, before 2023): a stretch is a run of hours in a row that hold the same mean on each of the 35 channels, and every hour of it counts. The two other farms' hourly means are read the same way |
+| Machine | Mac (M1 Pro), CPU; seconds. The count is a few lines kept with the run's files |
+
+**The publisher's descriptions**, all in °C.
+
+| Averages | Described as |
+|---|---|
+| `TraOilTF`, `TraRooTF` | transformer oil and transformer room, filtered |
+| `ConvWTmp` | inverter coolant, in the tower |
+| `ReacUTmp`, `ReacVTmp`, `ReacWTmp` | main reactor, phases U, V and W |
+| `GFilB1Tm`, `GFilB2Tm`, `GFilB3Tm` | grid filter B1 to B3 |
+| `BrkTmpGn` | brake, generator side |
+| `A1ExtTmp` | A1, external |
+| `A3LefTmp`, `A3RigTmp`, `A9IntTmp`, `A21IntTm` | A3 internal, left and right; A9 and A21 internal |
+| `DeltaTmp` | delta modules, in the tower |
+| `GenAvgTm`, `InvUpTmp`, `TrafoTMa` (from April 2022) | the generator's average segment; the converter's outlet; transformer, input a |
+| `IO1IntTm`, `IO2IntTm`, `IO3IntTm`, `NMMBrdTm` (2016 only) | inside input-output modules 1 to 3; the grid module's board |
+
+- The twelve described temperatures held in no file belong to other configurations of the
+  turbine: the manufacturer's documentation is not specific to the type on the site.
+- The manufacturer adds fields with software updates, and the description missed the newer
+  ones. The publisher will correct it in the record's next version.
+
+**Records standing still.**
+
+| Turbine | From (UTC) | Hours alike on every channel |
+|---|---|---:|
+| T05 | 2020-05-24 20:00 | 36 |
+| T05 | 2021-08-04 23:00 | 8 |
+| T13 | 2016-08-29 09:00 | 3 |
+| T19 | 2016-09-01 10:00 | 2 |
+
+- 49 of 665,328 turbine-hours. Each of them holds its six ten-minute readings on every
+  channel, wind and power among them: the files hold the same values hour after hour, they
+  are not empty.
+- No hour of Kelmarsh's or Penmanshiel's 807,989 turbine-hours repeats the one before.
+- One hour of the first stretch is among the windows of the
+  [reading of the farm as a new one](forecaster-adaptation.md), which leaves it out of the
+  comparisons with the bar and counts it.
+
+**Conclusions.**
+
+1. All sixteen are measured temperatures, so nothing leaves the thirty read. Fifteen are of
+   the components their names suggested. `DeltaTmp`, whose name gave nothing, is a temperature
+   in the tower, as the inverter's coolant is, not a difference between sensors.
+2. The description and the files differ because the description lists another configuration's
+   fields and misses those a software update added, not because the files lack columns.
+3. A record can stand still on every channel for up to a day and a half. The audit of values
+   did not see it: it reads each channel's range and spread over years. An answer that repeats
+   a turbine's last hour meets no error there, so a reading of this farm needs a rule for such
+   hours, stated before the years held unread are read.
+
+**Limitations.** The descriptions are the manufacturer's one line each: where the cabinets
+stand and what a delta module is are not said. An hour counts as standing only when every
+channel repeats, so one sensor that holds its value is not counted. Eleven turbines of 21,
+before 2023.
