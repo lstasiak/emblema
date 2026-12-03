@@ -212,6 +212,22 @@ def column_rows(root: Path, members: Sequence[Member]) -> list[dict[str, object]
     return rows
 
 
+def as_text(columns: Sequence[str]) -> Any:
+    """Options that read a table's stamp and station and leave the columns named as text."""
+    import pyarrow as pa
+    import pyarrow.csv as pcsv
+
+    return pcsv.ConvertOptions(
+        include_columns=[TIME, STATION, *columns],
+        column_types={
+            TIME: pa.timestamp("s"),
+            STATION: pa.int64(),
+            **dict.fromkeys(columns, pa.string()),
+        },
+        strings_can_be_null=True,
+    )
+
+
 def counted(
     root: Path, member: Member
 ) -> tuple[list[dict[str, object]], dict[tuple[int, str], int]]:
@@ -220,7 +236,6 @@ def counted(
     Every column but the stamp and the station is read as text and only asked whether it is
     there, so no value is parsed.
     """
-    import pyarrow as pa
     import pyarrow.csv as pc
 
     averages = [c for c in header_of(root, member) if c.endswith(AVERAGE)]
@@ -228,18 +243,7 @@ def counted(
     stations: list[Any] = []
     held: dict[tuple[int, str], int] = defaultdict(int)
     with zipfile.ZipFile(root / member.archive) as archive, archive.open(member.member) as stream:
-        for batch in pc.open_csv(
-            stream,
-            convert_options=pc.ConvertOptions(
-                include_columns=[TIME, STATION, *averages],
-                column_types={
-                    TIME: pa.timestamp("s"),
-                    STATION: pa.int64(),
-                    **dict.fromkeys(averages, pa.string()),
-                },
-                strings_can_be_null=True,
-            ),
-        ):
+        for batch in pc.open_csv(stream, convert_options=as_text(averages)):
             station = batch.column(STATION).to_numpy(zero_copy_only=False)
             stamps.append(batch.column(TIME).to_numpy(zero_copy_only=False).astype("int64"))
             stations.append(station)
@@ -353,18 +357,7 @@ def read_month(root: Path, table: str, year: int, month: int) -> tuple[Ints, Int
         if member not in archive.namelist():
             return None
         with archive.open(member) as stream:
-            for batch in pcsv.open_csv(
-                stream,
-                convert_options=pcsv.ConvertOptions(
-                    include_columns=[TIME, STATION, *columns],
-                    column_types={
-                        TIME: pa.timestamp("s"),
-                        STATION: pa.int64(),
-                        **dict.fromkeys(columns, pa.string()),
-                    },
-                    strings_can_be_null=True,
-                ),
-            ):
+            for batch in pcsv.open_csv(stream, convert_options=as_text(columns)):
                 station = batch.column(STATION).to_numpy(zero_copy_only=False)
                 stamp = batch.column(TIME).to_numpy(zero_copy_only=False).astype("int64")
                 start = stamp - PERIOD_SECONDS
@@ -494,7 +487,7 @@ def scored(values: Floats, statistics: Sequence[ChannelStatistics]) -> Floats:
     """
     centres = np.asarray([s.denormalise(0.0) for s in statistics])
     scales = np.asarray([s.denormalise(1.0) for s in statistics]) - centres
-    bounds = np.asarray([s.normalise(float(np.finfo(np.float64).max)) for s in statistics])
+    bounds = np.asarray([s.normalise(float("inf")) for s in statistics])
     out: Floats = np.clip((values - centres) / scales, -bounds, bounds)
     return out
 
