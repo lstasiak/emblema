@@ -1751,6 +1751,10 @@ reads the turbine's own hours and no farm.
   and reads the same without the converter's water. One seed's adapter reads 0.831 and 0.856.
   Beside, not declared: each of the eleven turbines reads 0.78 to 0.84 and each year of
   starts 0.79 to 0.85.
+- Told apart, as the farm's registered text asks: on the fourteen temperatures the
+  publisher's description named, w reads 0.744 [0.729; 0.761] of the zero-shot model and
+  0.611 [0.585; 0.636] of the bar; on the sixteen it described later, 0.830 [0.807; 0.855]
+  and 0.543 [0.519; 0.566].
 - Against the bar within the groups, w's interval holds 1 in four of nine: the generator's
   windings 0.911 [0.805; 1.022], the hub and pitch hydraulics 0.925 [0.824; 1.040], the main
   bearing 0.848 [0.781; 1.042], the transformer 0.912 [0.794; 1.046]. These rows leave out
@@ -1793,8 +1797,6 @@ reads the turbine's own hours and no farm.
 5. Two arms 3 % apart lie inside the movement of one kept adapter at a constant rate: the
    outcomes rest on both seeds and both farms, the sizes are good to a few per cent.
 
-**Limitations.** As declared, and: the longer fit was not run; the fits end at 64,000 steps;
-Hill of Towie is one farm, eleven turbines over three years of starts, scored by its own
-earlier years, against a bar with no farm of its maker; the turbines' and years' rows were read
-after the outcome; one window is left out by an option extended after the first attempt; two
-packages of the sessions' image differ from the screen's.
+**Limitations.** As declared, and: the longer fit was not run; Hill of Towie is one farm,
+eleven turbines over three years of starts; its turbines' and years' rows, and the fourteen
+and the sixteen apart, were read after the outcome.

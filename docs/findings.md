@@ -338,10 +338,9 @@ Frozen encoder against its initialisation; M1, M2 = the two satellite missions.
 2. On validation years the fine-tuned forecaster leads the farm's trees on a new turbine, and its
    recipe is fixed for the held-out reading: low-rank adapters at a constant rate for 256,000
    steps (the curves had not levelled there), draws of 47 to 720 hours from the start and of
-   exactly 47 hours for the 47-hour rung, the mean of two seeds. A third farm, from another
-   maker, stays out of the fine-tuning corpus of the first two and is read as a new farm. Next
-   synthetic systems with known operating conditions are tried as fine-tuning data. One declared
-   reading follows on the turbines and years held unread, and there the forecaster's residuals
-   are read as a detector of faults, against the farm's model of normal behaviour and the share
-   of an event spent out of normal operation.
+   exactly 47 hours for the 47-hour rung, the mean of two seeds. Next synthetic systems with
+   known operating conditions are tried as fine-tuning data. One declared reading follows on the
+   turbines and years held unread, and there the forecaster's residuals are read as a detector of
+   faults, against the farm's model of normal behaviour and the share of an event spent out of
+   normal operation.
 3. Open the frozen test side once.
