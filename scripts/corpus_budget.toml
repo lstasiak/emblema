@@ -742,9 +742,10 @@ unit = "samples"
 length = 200
 stride = 40
 
-# A fleet of wind turbines: systems of one design side by side under one weather. The two British
-# farms are one export format and carry real instants; the third source is a benchmark of yearly
-# excerpts with anonymised instants and is read from its files, by no reader yet.
+# A fleet of wind turbines: systems of one design side by side under one weather. Two British
+# farms are one export format and carry real instants; a third source is a benchmark of yearly
+# excerpts with anonymised instants, and a fourth a Scottish farm of another maker in another
+# export format. The last two are read from their files, by no reader yet.
 [corpora.kelmarsh]
 name = "Kelmarsh wind farm"
 role = "a fleet of one design: six turbines over nine years, ten-minute averages; cold-start forecasts read per turbine"
@@ -838,6 +839,39 @@ series_length = 139000
 basis = "Measured from the downloaded files on 2026-11-20: 95 excerpts of about 52,600 ten-minute rows of training and 600 to 14,100 of prediction, 2.6 a turbine; 54, 63 and 238 sensors on the three farms"
 
 [[corpora.care.windows]]
+name = "w6s6"
+unit = "samples"
+length = 6
+stride = 6
+default = true
+
+[corpora.hill_of_towie]
+name = "Hill of Towie wind farm"
+role = "a fleet of another maker: twenty-one turbines over ten years, ten-minute averages; read beside the two farms when the forecaster is fine-tuned, and as a farm it never read"
+regime = "regular"
+publisher = "RES on behalf of TRIG (Clerc, Lingkan)"
+source = "https://zenodo.org/records/22662930"
+download_size = "15.3 GB (eleven yearly zips of the ten-minute tables, seven description files)"
+epochs = 1
+pretraining_split = "undecided: ten turbines drawn by seed and every instant from 2023 on stay unread until a model is read on a system it never saw"
+verdict = "candidate"
+decision = "Read from its files for the fine-tuned forecaster's readings; no reader, since its tables hold every turbine in one file a month and nothing publishes it yet."
+
+[corpora.hill_of_towie.licence]
+terms = "CC BY 4.0 (Zenodo record 22662930, version 2.1.0): attribution required, derivatives and redistribution allowed."
+url = "https://zenodo.org/records/22662930"
+checked_on = 2026-12-01
+publish_results = "yes"
+sample_in_repo = "yes"
+derivatives = "yes"
+
+[corpora.hill_of_towie.estimate]
+units = 21
+channels = 35
+series_length = 535000
+basis = "Counted from the downloaded files on 2026-12-01, no value parsed: twenty-one Siemens SWT-2.3-VS-82 turbines, ten-minute rows from January 2016 to April 2026; the thirty component temperatures and five operating signals read here"
+
+[[corpora.hill_of_towie.windows]]
 name = "w6s6"
 unit = "samples"
 length = 6

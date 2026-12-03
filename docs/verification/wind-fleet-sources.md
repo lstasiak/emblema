@@ -229,3 +229,248 @@ Penmanshiel that of Kelmarsh. The counts below are read from the manifests.
 
 **Limitations.** A check of counts, not of values: no reading has yet read these publications.
 The stray readings between a range's edge and the ordinary values stay (ADR-0085).
+
+## 2026-12-01 — measured: a third farm's archives hold every turbine in one file a month on a clean ten-minute grid, and sixteen temperatures its publisher does not describe
+
+**Question.** What do the archives of the Hill of Towie wind farm hold, as files: which tables
+and columns, on what grid, with what repeats, and do the columns match what the publisher
+describes? What must be fixed before any value is read?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Commit | the one that adds this section |
+| Machine | Mac (M1 Pro), CPU; 25 seconds on four processes |
+| Source | Zenodo 10.5281/zenodo.22662930, version 2.1.0, CC BY 4.0, published by RES on behalf of TRIG: eleven yearly archives of the ten-minute tables, 15.30 GB, and seven files that describe them. The record's high-rate logs, lidar files and computed shutdown durations were not fetched |
+| Checks | every file against the publisher's MD5 (`scripts/fetch_corpora.py hill_of_towie`) |
+| Command | `scripts/hill_of_towie_hours.py structure --root data/raw/hill_of_towie --out DIR` |
+| What was read | every file's name and size and its header; in the three tables a reading takes a signal from, every row's stamp and station, and every other cell only as a text that is there or not. No value was parsed, of any turbine or year |
+
+The turbines and years held unread are declared next, before any value is read
+([preregistration](../preregistration.md), "The fleet of wind turbines").
+
+**The archives.**
+
+| | |
+|---|---|
+| Turbines | 21 Siemens SWT-2.3-VS-82, stations 2304510 to 2304530 |
+| Stamps | 1 January 2016 00:00 to 1 May 2026 00:00 UTC, each the end of its ten minutes |
+| Files | 1,612: thirteen tables a month over 124 months, 66.1 GB unpacked |
+| Tables read | the temperatures (14.0 GB, 154 columns over the years), the turbine's (16.3 GB, 100) and the grid's (8.2 GB, 52) |
+| Rows of each table read | 11,246,258, 11,246,815 and 11,246,812 |
+| Turbine-months held | 2,602 of 2,604: none of T20 in April 2021 or of T06 in February 2022 |
+| Rows that repeat an instant within a file | 0 |
+| Stamps off the ten-minute grid | 0 |
+| Share of the farm's ten-minute grid held, a row counted where its ten minutes start | 98.55 % |
+
+- A file holds the rows of every turbine, told apart by their station, so no turbine has a file
+  of its own.
+- A file's first row is stamped at the month's first midnight (2,592 of the 2,602
+  turbine-months; the other ten start later in the month). Its ten minutes lie in the month
+  before, and the same instant ends the file before. A January file thus holds one row a
+  turbine of the year before, which that year's December file holds too: taken by the start of
+  its ten minutes, every row of a year lies in that year's files. The first file's first row
+  starts in 2015.
+- Three months hold less than 90 % of the grid on the whole farm: August 2022 (78 %), September
+  2022 (86 %) and September 2025 (56 %). Of the 2,602 turbine-months held, 72 are under 90 %,
+  26 of them in 2022.
+- The record's description lists three interventions: a blade retrofit on T13 in September
+  2021 and on the other twenty turbines between July 2022 and May 2023, a tuning campaign on
+  nine turbines from March to August 2024, and a yaw-control campaign switched on and off every
+  50 minutes from January to April 2026.
+
+**The temperature table's averages**, against the publisher's description of the fields.
+
+| | Averages | |
+|---|---:|---|
+| Described, held in every month | 15 | ambient; three generator windings; two generator bearings; gear oil; four gearbox bearings; hub; pitch hydraulic oil; main bearing; nacelle |
+| Not described, held in every month | 16 | `TraOilTF`, `TraRooTF`, `ConvWTmp`, `ReacUTmp`, `ReacVTmp`, `ReacWTmp`, `GFilB1Tm`, `GFilB2Tm`, `GFilB3Tm`, `BrkTmpGn`, `A1ExtTmp`, `A3LefTmp`, `A3RigTmp`, `A9IntTmp`, `A21IntTm`, `DeltaTmp` |
+| Not described, held from April 2022 | 3 | `GenAvgTm`, `InvUpTmp`, `TrafoTMa` |
+| Not described, held from January to July 2016 only | 4 | `IO1IntTm`, `IO2IntTm`, `IO3IntTm`, `NMMBrdTm` |
+| Described, held in no file | 12 | `Gen2U1Tm`, `Gen2V1Tm`, `Gen2W1Tm`, `GenBeITm`, `GenBeOTm`, `GenCoTmA`, `GenCoTmB`, `TrafL1Tm`, `TrafL2Tm`, `TrafL3Tm`, `TrafOilT`, `TraRoomT` |
+
+- Each of the 31 averages held in every month holds a text in 99.98 % or more of its rows on
+  every turbine over the years and in every year over the farm; the lowest turbine-year holds
+  99.86 %.
+- The wind speed of the active sensor, the active power, the main shaft's speed and blade A's
+  pitch are held in every month, in 99.99 % of all rows; the lowest turbine-year holds 99.37 %.
+- Neither the publisher's companion code nor its question board names any of the sixteen. Their
+  meaning was asked there
+  ([discussion 134](https://github.com/resgroup/hill-of-towie-open-source-analysis/discussions/134)).
+
+**Conclusions.**
+
+1. The archives are a fleet on one clean grid: 21 turbines over ten years, no instant repeated
+   within a file and no stamp off the grid. A reading takes a row's hour from the start of its
+   ten minutes.
+2. Every turbine shares its files with the others, so a turbine held unread is dropped by its
+   station as a table is read; a year is held unread by its files.
+3. The publisher's description and the files differ: twelve described temperatures are in no
+   file, and sixteen undescribed ones are in every file. Read by the description alone, the
+   farm would lose its transformer, its converter and its reactors.
+4. The temperatures read are therefore every average of the table held in every month of the
+   years read but the ambient one: thirty, fourteen described and sixteen named by the table
+   alone, told apart wherever a result is given.
+5. Five operating signals are held throughout. The farm has one outside temperature where the
+   other two farms have two, and no pitch motor.
+
+**Limitations.** Structure only: whether a column holds a reading, a constant or a failed
+sensor's sentinel is not seen until values are read. What the sixteen undescribed averages
+measure is read from their names. A cell counts as held when it is neither empty nor a word for
+a missing value. A gap in the grid is not told apart from a stop.
+
+## 2026-12-01 — measured: the third farm's thirty temperatures all vary and behave as five signals, and after an early blade retrofit one turbine's generator reads a degree and a half low
+
+**Question.** Do the thirty temperatures read of Hill of Towie hold real readings, the sixteen
+its publisher does not describe among them? What do the physical ranges and the robust score do
+to them, how do a farm's turbines move together, and does a blade retrofit change a temperature
+its operating conditions explain?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Commit | the one that adds this section |
+| Machine | Mac (M1 Pro), CPU; 22 seconds on four processes, then 4 seconds |
+| Read | the eleven turbines not held unread, every ten minutes that start before 2023 (held unread declared at `fb30a2c1`, [preregistration](../preregistration.md)); 252 files, a row of a turbine held unread dropped by its station while still text |
+| Commands | `scripts/hill_of_towie_hours.py hours --root data/raw/hill_of_towie --out DIR`, then `scripts/hill_of_towie_fleet.py --hourly DIR --out DIR` |
+| Scores | as the other farms' publications: a reading outside its unit's range removed, then the robust score held to 100, its deviation floored at a twentieth of the standard one, fitted on the readings before 2020 |
+| Recount | by another path, kept with the run's files (pandas, no stream): two temperatures' fitted count, median, deviations and mean agree to twelve digits, and one turbine's 1,488 hourly means of December 2019 and January 2020 in three channels to the stored precision |
+
+**What was read.** Each of the 35 channels holds 3,988,066 to 3,988,069 readings, and a turbine
+59,292 to 60,860 hours of the 61,368.
+
+| | Readings removed, above their unit's range | Readings at the score's bound |
+|---|---:|---:|
+| The four gearbox bearings | 1,733 to 1,749 each (0.04 %) | 0 |
+| `DeltaTmp` | 2,400 (0.06 %) | 0 |
+| Ten other temperatures | 1 to 17 each | 0 |
+| Fifteen temperatures and the ambient one | 0 | 0, but the converter's water: 23,091 (0.58 %) |
+| Wind speed, shaft speed | 0 | 0 |
+| Active power (no range) | — | 0 |
+| Blade A's pitch (no range) | — | 161,785 (4.06 %) |
+
+- No reading lies below −50 °C. Readings far from a channel's usual values but inside the range
+  stay, as on the other farms: the ambient temperature down to −30 °C, the reactors down to
+  −38 °C, the grid filter to −44 °C, two channels at −50 °C exactly.
+- Every temperature varies on every turbine read: the least an hourly score spreads on one is
+  0.59 of a deviation (`fleet.csv`). The medians of the sixteen undescribed ones fit what
+  their names suggest: 48 °C and 34 °C for `TraOilTF` and `TraRooTF`, 30 °C for
+  `ConvWTmp`, 39 to 40 °C for the three `Reac`, 30 to 36 °C for the three `GFil`, 16 to 29 °C
+  for the five `A…`, 27 °C for `BrkTmpGn`, 30 °C for `DeltaTmp`.
+- The converter's water is held near 30 °C, so its robust deviation lies under the floor and
+  its score reaches the bound 19 °C from the median. The blade's pitch rests near −1°, and its
+  score reaches the bound at 67°; the readings there run to 98°, where a blade stands when it
+  is turned out of the wind.
+
+**The fleet**, on hourly means.
+
+| | |
+|---|---|
+| Signals a turbine's 31 temperatures behave as | 4.96 to 5.33 (the other farms' 19: 6.0 to 6.6) |
+| Hourly change against the same temperature of another turbine, median over pairs | 0.53 over the thirty (0.02 to 0.75); the ambient one 0.80 |
+| Temperatures whose hourly change follows the turbine's power at 0.5 or more | 11: the three windings and the three reactors (0.75), the two high-speed bearings (0.68, 0.74), `BrkTmpGn` and the gear oil (0.52), one intermediate bearing (0.50) |
+| Temperatures that do not follow it (under 0.1 either way) | 9: hub, pitch hydraulic oil, nacelle, `TraOilTF`, `TraRooTF`, `ConvWTmp`, `A3LefTmp`, `A3RigTmp`, `A21IntTm` |
+
+**The early retrofit.** T13's blades were retrofitted in September 2021, the other turbines'
+from July 2022. Per turbine and temperature, a line of the hour's five conditions was fitted on
+October 2020 to August 2021 and its residual averaged over October 2021 to June 2022, in scores.
+
+| | |
+|---|---|
+| Temperatures on which T13's shift lies inside the other ten turbines' range | 30 of 30 |
+| The same without T06, the turbine that moved most | 24 of 30. T13 is the lowest of the ten on the three windings (−0.07 of a deviation, about −1.4 °C, where the nine lie between −0.01 and 0.03), on the generator's `GenBeGTm` bearing (−1.0 °C), on `TraRooTF` (−0.6 °C) and on `TraOilTF`, level where the nine rose |
+| T13's shift less the others' median | negative on 23 of 30 temperatures; −0.03 in the median and 0.06 in the median of its sizes; largest 1.56, on `A21IntTm`, where the others range from −0.40 to 1.97 |
+| Shifts within 0.2 of a deviation, over all 330 turbine-temperatures (`shifts.csv`) | 270 (82 %); within 0.5: 306 (93 %) |
+| The turbine that moved most | T06, none of whose rows of February 2022 exist: −6.2 on the converter's water, −3.6 on the pitch hydraulic oil, −2.1 on the main bearing; 0.43 in the median of its sizes, where the other ten lie between 0.02 and 0.10 |
+
+**Conclusions.**
+
+1. All thirty temperatures hold varying readings on every turbine read, and the sixteen the
+   publisher does not describe read as temperatures of the components their names suggest.
+2. The physical range removes 0.04 % of the gearbox bearings' readings, 0.06 % of `DeltaTmp`'s
+   and next to nothing elsewhere. The floor on the robust deviation (ADR-0086) is at work on
+   two channels, the converter's water and the blade's pitch.
+3. A turbine's 31 temperatures behave as five signals where the other farms' 19 behave as six,
+   so they are more alike. Eleven of the thirty follow the power from hour to hour; the
+   transformer's oil and room and the hub do not.
+4. After its early retrofit one turbine's generator reads about 1.4 °C under what its
+   conditions gave before, lower than on any of nine turbines not retrofitted then, and 23 of
+   its 30 temperatures lie under the others' median. The shift is small, 0.07 of a deviation,
+   and a turbine back from a month without rows moved several times as far.
+
+**Limitations.** Eleven turbines of 21, before 2023. The retrofit is one turbine's, read by a
+line of five conditions fitted on eleven months and read on the nine after, so its shift may be
+the turbine's own and not the retrofit's. What the sixteen undescribed averages measure is
+still read from their names and medians. A channel's statistics are pooled over the turbines,
+so a turbine's own level enters its score.
+
+
+## 2026-12-03 — measured: the publisher describes the sixteen temperatures as measured ones, and a turbine's record can stand still for a day and a half
+
+**Question.** The sixteen temperatures the description leaves out were read from their names.
+What does the publisher say they measure? And a reading met an hour that an answer repeating
+the turbine's last hour hits exactly: how often does a record stand still?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Descriptions | the publisher's reply of 2026-12-03 in [discussion 134](https://github.com/resgroup/hill-of-towie-open-source-analysis/discussions/134), from the manufacturer's latest documentation |
+| Standing hours | the hourly means of the section above (eleven turbines, before 2023): a stretch is a run of hours in a row that hold the same mean on each of the 35 channels, and every hour of it counts. The two other farms' hourly means are read the same way |
+| Machine | Mac (M1 Pro), CPU; seconds. The count is a few lines kept with the run's files |
+
+**The publisher's descriptions**, all in °C.
+
+| Averages | Described as |
+|---|---|
+| `TraOilTF`, `TraRooTF` | transformer oil and transformer room, filtered |
+| `ConvWTmp` | inverter coolant, in the tower |
+| `ReacUTmp`, `ReacVTmp`, `ReacWTmp` | main reactor, phases U, V and W |
+| `GFilB1Tm`, `GFilB2Tm`, `GFilB3Tm` | grid filter B1 to B3 |
+| `BrkTmpGn` | brake, generator side |
+| `A1ExtTmp` | A1, external |
+| `A3LefTmp`, `A3RigTmp`, `A9IntTmp`, `A21IntTm` | A3 internal, left and right; A9 and A21 internal |
+| `DeltaTmp` | delta modules, in the tower |
+| `GenAvgTm`, `InvUpTmp`, `TrafoTMa` (from April 2022) | the generator's average segment; the converter's outlet; transformer, input a |
+| `IO1IntTm`, `IO2IntTm`, `IO3IntTm`, `NMMBrdTm` (2016 only) | inside input-output modules 1 to 3; the grid module's board |
+
+- The twelve described temperatures held in no file belong to other configurations of the
+  turbine: the manufacturer's documentation is not specific to the type on the site.
+- The manufacturer adds fields with software updates, and the description missed the newer
+  ones. The publisher will correct it in the record's next version.
+
+**Records standing still.**
+
+| Turbine | From (UTC) | Hours alike on every channel |
+|---|---|---:|
+| T05 | 2020-05-24 20:00 | 36 |
+| T05 | 2021-08-04 23:00 | 8 |
+| T13 | 2016-08-29 09:00 | 3 |
+| T19 | 2016-09-01 10:00 | 2 |
+
+- 49 of 665,328 turbine-hours. Each of them holds its six ten-minute readings on every
+  channel, wind and power among them: the files hold the same values hour after hour, they
+  are not empty.
+- No hour of Kelmarsh's or Penmanshiel's 807,989 turbine-hours repeats the one before.
+- One hour of the first stretch is among the windows of the
+  [reading of the farm as a new one](forecaster-adaptation.md), which leaves it out of the
+  comparisons with the bar and counts it.
+
+**Conclusions.**
+
+1. All sixteen are measured temperatures, so nothing leaves the thirty read. Fifteen are of
+   the components their names suggested. `DeltaTmp`, whose name gave nothing, is a temperature
+   in the tower, as the inverter's coolant is, not a difference between sensors.
+2. The description and the files differ because the description lists another configuration's
+   fields and misses those a software update added, not because the files lack columns.
+3. A record can stand still on every channel for up to a day and a half. The audit of values
+   did not see it: it reads each channel's range and spread over years. An answer that repeats
+   a turbine's last hour meets no error there, so a reading of this farm needs a rule for such
+   hours, stated before the years held unread are read.
+
+**Limitations.** The descriptions are the manufacturer's one line each: where the cabinets
+stand and what a delta module is are not said. An hour counts as standing only when every
+channel repeats, so one sensor that holds its value is not counted. Eleven turbines of 21,
+before 2023.

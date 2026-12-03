@@ -299,15 +299,15 @@ def hourly_rows(frames: Mapping[str, Frame]) -> list[dict[str, object]]:
                 "signal": signal.name,
                 "unit": signal.unit or "",
                 "turbines": int(levels.notna().any().sum()),
-                "changes_between_turbines_median": _median(between),
-                "level_an_hour_before": _median([levels[t].autocorr(1) for t in levels]),
-                "change_a_day_before": _median([changes[t].autocorr(24) for t in changes]),
+                "changes_between_turbines_median": finite_median(between),
+                "level_an_hour_before": finite_median([levels[t].autocorr(1) for t in levels]),
+                "change_a_day_before": finite_median([changes[t].autocorr(24) for t in changes]),
             }
         )
     return rows
 
 
-def _median(values: Iterable[float]) -> float | str:
+def finite_median(values: Iterable[float]) -> float | str:
     finite = [value for value in values if np.isfinite(value)]
     return float(np.median(finite)) if finite else ""
 
@@ -321,12 +321,16 @@ def independent_signals(frames: Mapping[str, Frame]) -> list[dict[str, object]]:
     names = [signal.name for signal in SIGNALS if signal.unit == "°C"]
     rows: list[dict[str, object]] = []
     for turbine, frame in frames.items():
-        changes = frame[names].resample("1h").mean().diff()
-        read = [name for name in names if changes[name].notna().sum() >= LEAST_SHARED]
-        values = np.linalg.eigvalsh(changes[read].corr().fillna(0.0).to_numpy())
-        ratio = float(values.sum() ** 2 / (values**2).sum())
-        rows.append({"turbine": turbine, "temperatures": len(read), "behave_as": round(ratio, 2)})
+        read, ratio = behave_as(frame[names].resample("1h").mean().diff(), names)
+        rows.append({"turbine": turbine, "temperatures": read, "behave_as": round(ratio, 2)})
     return rows
+
+
+def behave_as(changes: Frame, names: Sequence[str]) -> tuple[int, float]:
+    """How many of the named columns' changes are read, and how many signals they behave as."""
+    read = [name for name in names if changes[name].notna().sum() >= LEAST_SHARED]
+    values = np.linalg.eigvalsh(changes[read].corr().fillna(0.0).to_numpy())
+    return len(read), float(values.sum() ** 2 / (values**2).sum())
 
 
 def turbine_rows(frames: Mapping[str, Frame]) -> list[dict[str, object]]:

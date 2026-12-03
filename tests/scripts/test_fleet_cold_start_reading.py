@@ -14,6 +14,7 @@ from scripts.fleet_cold_start_reading import (
     VERDICTS,
     Comparison,
     Windows,
+    channel_cells,
     comparison_rows,
     read,
 )
@@ -282,3 +283,14 @@ def test_an_answer_of_a_bar_missing_a_few_cells_keeps_its_place_and_those_cells_
     assert row["against"] == "with the farm, best of 2: fleet_trees"
     assert row["cells"] == len(keys) - len(gaps)
     assert row["left_out"] == f"{len(gaps) / len(keys):.3f} of the cells unanswered by the bar"
+
+
+def test_the_groups_of_temperatures_read_a_senvion_farms_cells_and_refuse_another_layouts() -> None:
+    axis = axis_of("1", EARLY)
+    keys = [(10, axis, 0), (10, axis, 10), (10, axis, len(TARGETS) - 1)]
+
+    stator = channel_cells(day(keys, {}), GROUPS["stator"])
+
+    assert stator.tolist() == [False, True, False]
+    with pytest.raises(ValueError, match=r"channels \[17, 29\] are no Senvion temperature"):
+        channel_cells(day([*keys, (10, axis, 29), (10, axis, len(TARGETS))], {}), GROUPS["stator"])

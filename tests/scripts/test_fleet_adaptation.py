@@ -2,6 +2,7 @@
 
 import json
 from datetime import date
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -12,15 +13,27 @@ from scripts.fleet_adaptation import (
     LEAST_READ,
     SPAN,
     FitRecord,
+    digest,
     folds,
     mission_series,
     refused,
+    repeats_of,
     scope_of,
+    shares_of,
     spans,
     training_series,
     turbine_series,
 )
-from scripts.fleet_hours import CHANNELS, CONDITIONS, TARGETS, Turbine, axis_of, hour_of
+from scripts.fleet_hours import (
+    CHANNELS,
+    CONDITIONS,
+    TARGETS,
+    Turbine,
+    axis_of,
+    hour_of,
+)
+from tests.support.layouts import ANOTHER
+from tests.support.pinned import digest_of, patterned
 
 CUT = date(2020, 1, 1)
 END = hour_of(CUT) + 24 * 400
@@ -139,26 +152,28 @@ def test_a_fit_answers_a_fold_it_leaves_out_or_a_farm_it_reads_nothing_of() -> N
         ("penmanshiel/02", "penmanshiel/15"),
     )
     assert scope_of("penmanshiel", names, fold=0, of=4, beside="kelmarsh")[1] == ("penmanshiel/01",)
-    assert scope_of("penmanshiel", names, other="kelmarsh", missions=True) == (tuple(names), ())
+    assert scope_of("penmanshiel", names, others=("kelmarsh",), missions=True) == (tuple(names), ())
+    assert scope_of("penmanshiel", names, others=("kelmarsh", "towie")) == (tuple(names), ())
     farm = "penmanshiel"
     for refusal, asked in (
         (
-            "either a fold's farm or another farm",
-            lambda: scope_of(farm, names, fold=0, of=2, other="k"),
+            "either a fold's farm or other farms",
+            lambda: scope_of(farm, names, fold=0, of=2, others=("k",)),
         ),
         (
-            "either a fold's farm or another farm",
-            lambda: scope_of(farm, names, other="k", beside="x"),
+            "either a fold's farm or other farms",
+            lambda: scope_of(farm, names, others=("k",), beside="x"),
         ),
         (
-            "missions are read beside another",
+            "missions are read beside other",
             lambda: scope_of(farm, names, fold=0, of=2, missions=True),
         ),
         ("name a fold of the farm, or another farm", lambda: scope_of(farm, names)),
         ("name a fold of the farm, or another farm", lambda: scope_of(farm, names, fold=0)),
         ("folds 0 to 1, not 2", lambda: scope_of(farm, names, fold=2, of=2)),
-        ("is the farm answered", lambda: scope_of(farm, names, other=farm)),
+        ("is the farm answered", lambda: scope_of(farm, names, others=(farm,))),
         ("is the farm answered", lambda: scope_of(farm, names, fold=0, of=2, beside=farm)),
+        ("named twice", lambda: scope_of(farm, names, others=("k", "h", "k"))),
     ):
         with pytest.raises(ValueError, match=refusal):
             asked()
@@ -241,3 +256,135 @@ def test_a_record_of_a_retired_arm_reads_only_at_its_plain_value(
     (tmp_path / "fit.json").write_text(json.dumps({**plain, field: value}))
     with pytest.raises(ValueError, match=f"fitted with {field}"):
         FitRecord.read(tmp_path)
+
+
+def test_a_senvion_turbines_series_are_what_they_were_to_the_bit() -> None:
+    cut = hour_of(CUT)
+    values = np.full((END, len(CHANNELS)), np.nan)
+    values[cut - 3 * (SPAN + 1) :] = patterned(END - cut + 3 * (SPAN + 1), len(CHANNELS))
+
+    series = turbine_series(Turbine("01", values), cut)
+
+    parts: list[np.ndarray | str] = []
+    for one in series:
+        parts.append(one["target"])
+        for name, covariate in one["past_covariates"].items():
+            parts += [name, covariate]
+        parts += list(one["future_covariates"])
+    assert len(series) == 3
+    assert digest_of(*parts) == "e95933d8eaf5e8a044d47bd111cedadbc114c23be18a770d8079f5266c3686cf"
+
+
+def test_a_farms_series_are_repeated_to_the_whole_numbers_nearest_its_share() -> None:
+    half = {"a": Fraction(1, 2), "b": Fraction(1, 2)}
+
+    assert repeats_of({"a": 430, "b": 430}, half) == {"a": 1, "b": 1}
+    assert repeats_of({"a": 180, "b": 528}, half) == {"a": 3, "b": 1}
+    # Two thirds of the draws to the farm of 135 series beside one of 528: 8 times 135 of 1,608.
+    assert repeats_of({"a": 135, "b": 528}, {"a": Fraction(2, 3), "b": Fraction(1, 3)}) == {
+        "a": 8,
+        "b": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("counts", "shares", "refusal"),
+    [
+        ({"a": 5, "b": 5}, {"a": Fraction(1)}, "shares of"),
+        ({"a": 5, "b": 5}, {"a": Fraction(1, 2), "b": Fraction(1, 3)}, "parts of one whole"),
+        ({"a": 5, "b": 5}, {"a": Fraction(3, 2), "b": Fraction(-1, 2)}, "parts of one whole"),
+        ({"a": 5, "b": 0}, {"a": Fraction(1, 2), "b": Fraction(1, 2)}, "hold no series"),
+        ({"a": 1, "b": 1000}, {"a": Fraction(1, 2), "b": Fraction(1, 2)}, "no repeats up to"),
+    ],
+)
+def test_shares_that_cannot_be_met_are_refused(
+    counts: dict[str, int], shares: dict[str, Fraction], refusal: str
+) -> None:
+    with pytest.raises(ValueError, match=refusal):
+        repeats_of(counts, shares)
+
+
+def test_farms_at_declared_shares_hand_the_same_series_again_and_record_the_repeats() -> None:
+    first = hour_of(CUT) - 2 * (SPAN + 1)
+    farms = {
+        "kelmarsh": [turbine("1", first=first)],
+        "towie": [turbine("T01", 5.0, first=first - 4 * (SPAN + 1))],
+    }
+    alike = training_series(farms, left_out=(), until=CUT)
+
+    shared = training_series(
+        farms, left_out=(), until=CUT, draws={"kelmarsh": Fraction(1, 2), "towie": Fraction(1, 2)}
+    )
+
+    assert alike.farm_series == shared.farm_series == (("kelmarsh", 2), ("towie", 6))
+    assert (alike.repeats, len(alike.series)) == ((), 8)
+    assert shared.repeats == (("kelmarsh", 3), ("towie", 1))
+    assert (len(shared.series), shared.turbine_series) == (12, 12)
+    # A repeat is the series itself, so the forecaster's side prepares it once.
+    assert len({id(one) for one in shared.series}) == 8
+    assert digest(shared.series) != digest(alike.series)
+    with pytest.raises(ValueError, match="not beside missions"):
+        training_series(
+            farms,
+            left_out=(),
+            until=CUT,
+            missions={"M1": np.ones((4 * (SPAN + 1), 3))},
+            share=0.5,
+            draws={"kelmarsh": Fraction(1, 2), "towie": Fraction(1, 2)},
+        )
+
+
+def test_a_digest_tells_series_apart_by_a_value_a_name_and_their_order() -> None:
+    one, other = turbine_series(turbine("1", first=hour_of(CUT) - 2 * (SPAN + 1)), hour_of(CUT))
+    moved = {**one, "target": one["target"] + 1.0}
+    renamed = {**one, "past_covariates": {f"x{k}": v for k, v in one["past_covariates"].items()}}
+
+    assert digest([one, other]) == digest([dict(one), dict(other)])
+    assert (
+        len({digest(s) for s in ([one, other], [other, one], [moved, other], [renamed, other])})
+        == 4
+    )
+
+
+def test_a_record_keeps_its_shares_and_one_written_before_them_reads_as_drawn_alike(
+    tmp_path: Path,
+) -> None:
+    shared = record(
+        draws=(("kelmarsh", "2/3"), ("towie", "1/3")),
+        repeats=(("kelmarsh", 8), ("towie", 1)),
+        farm_series=(("kelmarsh", 135), ("towie", 528)),
+    )
+    shared.write(tmp_path)
+    assert FitRecord.read(tmp_path) == shared
+
+    earlier = json.loads((tmp_path / "fit.json").read_text())
+    for field in ("draws", "repeats", "farm_series"):
+        del earlier[field]
+    (tmp_path / "fit.json").write_text(json.dumps(earlier))
+    assert FitRecord.read(tmp_path) == record()
+
+
+def test_a_turbine_of_another_layout_is_cut_into_series_by_its_own_channels() -> None:
+    cut = hour_of(CUT)
+    values = np.full((END, len(ANOTHER.channels)), np.nan)
+    values[cut - (SPAN + 1) :] = patterned(END - cut + SPAN + 1, len(ANOTHER.channels))
+
+    (one,) = turbine_series(Turbine("T01", values, ANOTHER), cut)
+
+    held = values[cut - (SPAN + 1) : cut]
+    assert np.array_equal(one["target"], held[:, :2].T, equal_nan=True)
+    # The conditions in the order the layout knows them: power, speed, outside.
+    assert list(one["past_covariates"]) == list(one["future_covariates"]) == ["s3", "s5", "s4"]
+    assert np.array_equal(one["past_covariates"]["s5"], held[:, 5], equal_nan=True)
+    with pytest.raises(ValueError, match="holds 26 columns, not the 6 channels of another"):
+        Turbine("T01", np.zeros((3, len(CHANNELS))), ANOTHER)
+
+
+def test_shares_are_read_as_fractions_and_a_farm_given_twice_or_no_share_is_refused() -> None:
+    assert shares_of(["kelmarsh=2/3", "towie=1/3"]) == {
+        "kelmarsh": Fraction(2, 3),
+        "towie": Fraction(1, 3),
+    }
+    for stated in (["kelmarsh=1/2", "kelmarsh=1/2"], ["kelmarsh"], ["=1/2"], ["kelmarsh=half"]):
+        with pytest.raises(ValueError, match="not one <farm>=<share>"):
+            shares_of(stated)

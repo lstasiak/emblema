@@ -7,7 +7,9 @@ after the start, drawn hours of the days until the next day read are forecast fo
 turbine's seventeen component temperatures that read in the hour and in half the 47 before it,
 from the 47 hours before, by answers that could have been given then. Every turbine of the
 farm is read as new from each start in turn, on the same drawn hours, so a start's turbines
-share their weather and form one block of the reading.
+share their weather and form one block of the reading. The counts here are a Senvion turbine's,
+the first farms read; a turbine of another maker is read by its own layout's temperatures and
+signals (``fleet_hours.py``).
 
 - With no learning: the channel's last hour, the median of its 47 hours and the hour one period
   back, as for the satellites (``cold_start_cells.py``). Local forecasters fitted on the same
@@ -42,7 +44,8 @@ no two starts' first months share a day.
         [--seed 1] [--starts 8] [--start-dates 2021-03-04 ...] --out DIR
 
 ``--read-from`` and ``--read-until`` name other years for a trial, on which the same rules
-then hold; no cell outside them is written. ``--hourly`` holds ``telemetry_hourly_means.py``'s
+then hold; no cell outside them is written. ``--first-month`` writes days 2, 7 and 14 alone,
+no curve. ``--hourly`` holds ``telemetry_hourly_means.py``'s or ``hill_of_towie_hours.py``'s
 ``hourly-<turbine>.npz`` of every turbine of the farm. Writes ``starts-<farm>.csv`` (each start,
 its hour and whether its year is read), and per day N ``context-<farm>-N<days>.csv`` (47 hours
 per cell) and ``answers-<farm>-N<days>.csv`` (the target and the answers here); a cell's axis
@@ -81,16 +84,15 @@ from scripts.cold_start_cells import (  # noqa: E402
     shown,
 )
 from scripts.fleet_hours import (  # noqa: E402
-    CONDITIONS,
-    CURRENTS,
     HOURS_PER_DAY,
     ORIGIN,
-    POWER,
     READ_UNTIL,
+    SENVION,
     TARGETS,
-    WINDOW,
+    Layout,
     Turbine,
     axis_of,
+    farm_layout,
     hour_of,
     loaded_farm,
 )
@@ -185,6 +187,7 @@ class Rows:
         power: The turbine's power in the forecast hour itself: the oracle's.
         conditions: The channels read in the forecast hour: the normal-behaviour answers'.
         load: The power's last day of hours before, filled from its own hours.
+        layout: The layout whose turbines the rows are read from.
     """
 
     name: str
@@ -192,6 +195,7 @@ class Rows:
     power: bool = False
     conditions: tuple[int, ...] = ()
     load: bool = False
+    layout: Layout = SENVION
 
     def of(
         self, values: Floats, recent: Floats, hours: Ints, channel: int, *, held: bool = False
@@ -203,29 +207,45 @@ class Rows:
         """
         parts = [filled_rows(sliding_window_view(values[:, channel], CONTEXT)[hours - CONTEXT])]
         if self.window:
-            parts.append(np.delete(recent[hours, : len(WINDOW)], channel, axis=1))
+            parts.append(np.delete(recent[hours, : len(self.layout.window)], channel, axis=1))
         if self.power:
-            parts.append(values[hours, POWER][:, None])
+            parts.append(values[hours, self.layout.power][:, None])
         if self.conditions:
             parts.append(values[hours - 1 if held else hours][:, list(self.conditions)])
         if self.load:
-            history = sliding_window_view(values[:, POWER], CONTEXT)[hours - CONTEXT]
+            history = sliding_window_view(values[:, self.layout.power], CONTEXT)[hours - CONTEXT]
             parts.append(filled_or_missing(history)[:, -LOAD_HOURS:])
         return np.concatenate(parts, axis=1)
 
 
-OWN_ROWS = (
-    Rows(OWN[0]),
-    Rows(OWN[1], window=True),
-    Rows(OWN_NBM, conditions=CONDITIONS, load=True),
-)
-FLEET_ROWS = (
-    Rows(FLEET[0]),
-    Rows(FLEET[1], window=True),
-    Rows(ORACLE, window=True, power=True),
-    Rows(FLEET_NBM, conditions=CONDITIONS, load=True),
-    Rows(FLEET_NBM_CURRENTS, conditions=(*CONDITIONS, *CURRENTS), load=True),
-)
+def rows_alone(layout: Layout) -> tuple[Rows, ...]:
+    """What the ridges fitted on a turbine's own hours read, by its layout."""
+    return (
+        Rows(OWN[0], layout=layout),
+        Rows(OWN[1], window=True, layout=layout),
+        Rows(OWN_NBM, conditions=layout.conditions, load=True, layout=layout),
+    )
+
+
+def rows_of_farm(layout: Layout) -> tuple[Rows, ...]:
+    """What the ridges fitted on a farm's other turbines read, by the farm's layout.
+
+    The variant with the pitch motors' currents only where the layout holds them.
+    """
+    rows = [
+        Rows(FLEET[0], layout=layout),
+        Rows(FLEET[1], window=True, layout=layout),
+        Rows(ORACLE, window=True, power=True, layout=layout),
+        Rows(FLEET_NBM, conditions=layout.conditions, load=True, layout=layout),
+    ]
+    if layout.currents:
+        with_currents = (*layout.conditions, *layout.currents_at)
+        rows.append(Rows(FLEET_NBM_CURRENTS, conditions=with_currents, load=True, layout=layout))
+    return tuple(rows)
+
+
+OWN_ROWS = rows_alone(SENVION)
+FLEET_ROWS = rows_of_farm(SENVION)
 ANSWERS = (
     *NO_LEARNING,
     LOCAL_NBM,
@@ -411,27 +431,36 @@ def farm_seed(seed: int, farm: str) -> tuple[int, int]:
     return seed, zlib.crc32(farm.encode())
 
 
-def days_of(start: date, years: Years = READ) -> tuple[tuple[int, ...], dict[int, int]]:
+def days_of(
+    start: date, years: Years = READ, *, curve: bool = True
+) -> tuple[tuple[int, ...], dict[int, int]]:
     """A start's days read and each day's last day, exclusive.
 
     A day runs to the next day read; the curve's last day for 30 days, the first month's to
-    day 30. The curve is read only where its last day lies within the years read.
+    day 30. The curve is read only where its last day lies within the years read, and not at
+    all without ``curve``: the first month's days are then the same hours at a third of the work.
     """
-    curve = start + timedelta(days=CURVE_DAYS[-1] + FIRST_MONTH) <= years.until
+    curve = curve and start + timedelta(days=CURVE_DAYS[-1] + FIRST_MONTH) <= years.until
     days = CURVE_DAYS if curve else VERDICT_DAYS
     ends = [*days[1:], days[-1] + FIRST_MONTH if curve else FIRST_MONTH]
     return days, dict(zip(days, ends, strict=True))
 
 
-def drawn_hours(scored: Sequence[Mask], begin: int, end: int, count: int, seed: int) -> Ints:
+def drawn_hours(
+    scored: Sequence[Mask],
+    begin: int,
+    end: int,
+    count: int,
+    seed: int,
+    targets: int = len(TARGETS),
+) -> Ints:
     """The hours of ``[begin, end)`` in which a turbine scores a target, sorted.
 
-    All of them, or ``count`` drawn by ``seed``; none if no hour does.
+    All of them, or ``count`` drawn by ``seed``; none if no hour does. The first ``targets``
+    columns are the targets.
     """
     candidates = np.arange(begin, end)
-    candidates = candidates[
-        np.any([s[begin:end, : len(TARGETS)].any(axis=1) for s in scored], axis=0)
-    ]
+    candidates = candidates[np.any([s[begin:end, :targets].any(axis=1) for s in scored], axis=0)]
     if candidates.size <= count:
         return candidates
     return np.sort(np.random.default_rng(seed).choice(candidates, size=count, replace=False))
@@ -478,8 +507,9 @@ class FleetFits:
         scored = {t.name: scorable(t.values[:start]) for t in turbines}
         recent = {t.name: latest(t.values) for t in turbines}
         months = month_starts(start)
-        for channel in range(len(TARGETS)):
-            for kind in FLEET_ROWS:
+        layout = farm_layout(turbines)
+        for channel in range(len(layout.targets)):
+            for kind in rows_of_farm(layout):
                 name = kind.name
                 monthly: dict[str, list[Moments]] = {}
                 for turbine in turbines:
@@ -523,12 +553,13 @@ def own_ridges(
 
     ``scored`` and ``recent`` are ``scorable`` and ``latest`` of its values.
     """
-    out: dict[str, dict[int, Ridge]] = {kind.name: {} for kind in OWN_ROWS}
-    for channel in range(len(TARGETS)):
+    kinds = rows_alone(new.layout)
+    out: dict[str, dict[int, Ridge]] = {kind.name: {} for kind in kinds}
+    for channel in range(len(new.layout.targets)):
         hours = np.flatnonzero(scored[start:before, channel]) + start
         if not hours.size:
             continue
-        for kind in OWN_ROWS:
+        for kind in kinds:
             rows = kind.of(new.values, recent, hours, channel)
             kept = np.isfinite(rows).all(axis=1)
             ridge = Ridge.fitted(rows[kept], new.values[hours[kept], channel])
@@ -552,14 +583,16 @@ def cells_of(
     ``recent`` are ``scorable`` and ``latest`` of the turbine's values.
     """
     cells: list[Cell] = []
-    for channel in range(len(TARGETS)):
+    layout = new.layout
+    conditions = list(layout.conditions)
+    for channel in range(len(layout.targets)):
         at = hours[scored[hours, channel]]
         if not at.size:
             continue
         given: dict[str, Floats] = {}
         for kind, ridge in (
-            *((kind, own[kind.name].get(channel)) for kind in OWN_ROWS),
-            *((kind, fleet.fitted(new.name, channel, kind.name)) for kind in FLEET_ROWS),
+            *((kind, own[kind.name].get(channel)) for kind in rows_alone(layout)),
+            *((kind, fleet.fitted(new.name, channel, kind.name)) for kind in rows_of_farm(layout)),
         ):
             if ridge is None:
                 continue
@@ -575,10 +608,11 @@ def cells_of(
             answers: dict[str, float | None] = dict(plain)
             answers[LOCAL_NBM] = local_arx(
                 history,
-                new.values[hour - CONTEXT : hour][:, list(CONDITIONS)],
-                new.values[hour, list(CONDITIONS)],
+                new.values[hour - CONTEXT : hour][:, conditions],
+                new.values[hour, conditions],
                 ARX_PENALTY,
             )
+            # Every ridge's name, so a layout that lacks one writes its column empty.
             for name in (kind.name for kind in (*OWN_ROWS, *FLEET_ROWS)):
                 value = given[name][k] if name in given else np.nan
                 answers[name] = float(value) if np.isfinite(value) else None
@@ -626,6 +660,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--read-from", type=date.fromisoformat, default=READ_FROM)
     parser.add_argument("--read-until", type=date.fromisoformat, default=READ_UNTIL)
+    parser.add_argument(
+        "--first-month", action="store_true", help="the first month's days alone, no curve"
+    )
     parser.add_argument("--out", type=Path, required=True)
     arguments = parser.parse_args(argv)
     years = Years(arguments.read_from, arguments.read_until)
@@ -644,7 +681,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         writer.writerow(("start", "hour", "curve"))
         for start in starts:
             begin = hour_of(start)
-            days, ends = days_of(start, years)
+            days, ends = days_of(start, years, curve=not arguments.first_month)
             writer.writerow((start.isoformat(), begin, int(len(days) > len(VERDICT_DAYS))))
             fleet = FleetFits.before(turbines, begin)
             news = [t.before(begin) for t in turbines]
@@ -657,6 +694,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
                     begin + ends[day] * HOURS_PER_DAY,
                     arguments.windows,
                     arguments.seed * 1_000_003 + begin + day,
+                    len(farm_layout(turbines).targets),
                 )
                 for new, mask, last in zip(news, scored, recent, strict=True):
                     own = own_ridges(new, begin, begin + day * HOURS_PER_DAY, mask, last)

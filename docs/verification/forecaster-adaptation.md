@@ -1548,3 +1548,255 @@ and go.
 intervals resting on ten units. Not every subgroup falls: c47 on Penmanshiel, seed 2, day 14
 reads 1.025 at 256,000 against 128,000. The steps and the rows come from the same cells, which
 flatters the rows a little; the rows at 64,000 and 128,000 are read beside for that.
+
+## 2026-12-02 — declared before the run: a third farm, of another maker, in the forecaster's corpus and read as new
+
+**Question.** The recipe was chosen on two farms of one maker. Does a farm read as new gain when
+the forecaster is fitted on two other farms instead of one, one of them of another maker; does a
+new turbine gain from that third farm beside its own; and does the lead on a farm read as new
+hold on a farm of another maker? This section claims nothing.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; the publications and cells of the screen of 2026-11-27 above; Hill of Towie's hourly means of the eleven turbines read, scored by statistics fitted before 2020 (`wind-fleet-sources.md`, 2026-12-01). Reading scripts kept with the run's files apply the rules |
+| Cells | as in that screen, the first month of the starts of 2020 to 2022: Kelmarsh 2,907 windows over 31 starts, Penmanshiel 7,078 over 30, and Hill of Towie 7,938 over 31, thirty temperatures a window. Every fit and tree ends before 2020 |
+| Machines | tier M: two sessions on a Colab card, four compiled fits at once: an RTX PRO 6000 as in the screen, about 12 card-hours and 135 units by the screen's fits and the trial's paces, or, where Colab gives none, an A100 at 0.62 of that pace, about 20 hours and 215 units; the bars and the reading on the Mac (M1 Pro). Validation numbers |
+| Tried first | 40 steps of each of the fourteen shapes of fit on the Mac, real cells answered within 9 % of the zero-shot model; the screen's kept adapter answered again under this tree within 0.00002 (Kelmarsh, 12,518 cells); the bars on three or four starts of 2018–2019 of each farm; the whole reading on stand-in answers of known ratios, which it returns, each outcome of a switch and each form of the bar read once; on a Colab A100 under the screen's packages, 1,200 compiled steps of o and of each arm with the third farm: every fit ran, those of two makers at 0.90 of one farm's pace with losses within 0.002 of the same fits uncompiled, and one adapter answered all 238,126 cells of Hill of Towie |
+
+**The fits.** The screen's recipe unchanged: seeds 1 and 2; rank 8 at a constant rate of 10⁻⁴;
+batch 128; 64,000 steps, the adapters kept every 8,000 and each answered. The library draws
+series uniformly from one list until a batch holds 128 rows, so a farm is given a share of the
+draws by repeating its series a whole number of times.
+
+| Arm | Read on | Series read (repeats) | Share of the draws |
+|---|---|---|---|
+| o | a new farm | Kelmarsh and Hill of Towie from Penmanshiel's 430, the same series twice; Penmanshiel from Kelmarsh's 180 | one farm |
+| w | a new farm: Kelmarsh | Penmanshiel 430 (×5), Hill of Towie 539 (×4) | 0.4993, 0.5007 |
+| w | a new farm: Penmanshiel | Kelmarsh 180 (×3), Hill of Towie 539 (×1) | 0.5005, 0.4995 |
+| w | a new farm: Hill of Towie | Kelmarsh 180 (×12), Penmanshiel 430 (×5) | 0.501, 0.499 |
+| s, c47 | a new turbine, fold 0 | the farm's other turbines: Kelmarsh 135, Penmanshiel 344 | the farm alone; draws of 47 to 720 hours, and of exactly 47 |
+| sh, c47h | a new turbine, fold 0 | the same (Kelmarsh ×8, Penmanshiel ×16), Hill of Towie 539 (×1, ×5) | the farm 0.667 and 0.671 |
+
+A series of Hill of Towie holds 35 rows, one of the other farms 23. By the library's rule,
+simulated, the arm with the third farm has at 64,000 steps the draws of its base's farm that the
+base has at 38,000 (a new turbine) and 26,000 (a new farm), where the screen's curves still
+fall. The held-out reading fits for 256,000 steps, where fewer draws are expected to cost less.
+So each switch is read twice: at equal steps, and against its base at the kept adapter nearest
+equal draws of the base's farm (o at 24,000; s and c47 at 40,000).
+
+**Rules.** An arm's value on a farm and rung is the mean over its seeds of the log ratio against
+the zero-shot model on the same cells; an answer is the mean of the two seeds' answers.
+
+- *Plausibility, or stop and find the cause; nothing further is read.* Each session runs the
+  screen's packages, and the screen's kept adapter (s, seed 1, 64,000) answers fold 0's cells
+  again within 0.001. Every fit reaches its steps with every adapter kept and finite, falling
+  losses, and its record is the one written from this tree with no model: turbines, series,
+  repeats, shares, cut, seed, draws. Every answer gives at least 0.99 of the cells the zero-shot
+  model gives. For o, s and c47 at 64,000 the mean of the two seeds reads within 0.03 of the
+  screen's fits of the same recipe.
+- *Plateau.* On each farm and rung, the fewest steps within 2 % of the arm's best kept adapter;
+  the longest fit reading more than 2 % above the best is named as harm.
+- *A switch,* each arm at its own plateau, leads on a farm where the mean of its seeds reads
+  0.97 of its base or less with each seed under its base's, and trails where it reads 1/0.97 or
+  more with each seed over. It is adopted where the mean of its log ratio over Kelmarsh and
+  Penmanshiel reads 0.97 or less and it trails on neither.
+- *Tests.* w against o from the start; sh against s from the start, and c47h against c47 from
+  47 hours, on fold 0. Hill of Towie's w against o is read beside and decides nothing.
+- *At equal draws,* the arm at 64,000 against its base at the adapter named above, by the rule
+  of adoption: the mean over the two farms 0.97 or less, trailing on neither.
+- *The other maker's farm read as new.* w, the fit on both farms of the other maker, at its
+  plateau from the start, against the zero-shot model and against the bar. Against each: it
+  carries where the interval lies under 1, does not where the ratio is 1 or more, and is open
+  between. o is read beside.
+
+**The bars.** For a farm read as new: the answers that read no farm, and the normal-behaviour
+trees of every farm its arm reads, apart and together, cut at 2020 and corrected by the
+turbine's own hours as in the screen. The trees read a farm of the other maker through a table
+of counterparts written before any value was read, in the answered farm's scores. Trees
+answering under 0.95 of the cells the zero-shot model answers are left out of the bar and named
+on its line; on Kelmarsh and Penmanshiel, where the screen's trees answered every cell, that
+stops the reading.
+
+**Read beside,** each farm apart, days pooled: the curves and plateaus; a new farm's arms at
+their plateaus against their bars, also within each group of temperatures and, on Hill of Towie,
+without the converter's water, whose scale is held by the floor.
+
+**What it changes.**
+
+| A switch | The held-out reading |
+|---|---|
+| adopted | takes it: a farm read as new is fitted on every other farm (w); a new turbine with the third farm beside at a third of the draws, each rung by its own switch |
+| not adopted, no lead at equal draws | does not: closed |
+| not adopted, leads at equal draws | waits for that switch alone: its arm is fitted again until its draws of the base's farm match the base's at 64,000, declared in its own section |
+
+The held-out reading claims its lead on a farm read as new for a farm of another maker only if
+w carries on Hill of Towie against both the zero-shot model and the bar; otherwise for farms of
+the fits' maker alone. A lead over the bar without one over the zero-shot model would be the
+zero-shot model's own.
+
+**The rule's errors.** Simulated on the noise between the screen's seeds (a standard deviation
+of 0.023 of one seed's log ratio), each arm at its own plateau, the rule adopts a switch of no
+effect 3 times in 100, one of three switches 9 times, and a true 5 % on both farms 90 times; the
+screen's rule, a lead on one farm and no farm trailing, 15, 39 and 95. At equal draws a switch
+of no effect is fitted again 3 times in 100, one 4.4 % better 81 times. That reading favours the
+third farm, whose arm has run more steps: it can ask for a longer fit, not adopt a switch.
+
+**Predictions.** Ranges come from earlier intervals where there are any.
+
+| | Prediction | From |
+|---|---|---|
+| w against o, from the start | Kelmarsh 0.97 to 1.14, Penmanshiel 0.97 to 1.06; their mean above 0.97: not adopted | o at 24,000 read 1.14 and 1.06 of o at 64,000 in the screen; the other farm beside read 1.065 (1.034, 1.096) and 0.979 |
+| sh against s, from the start | 0.97 to 1.08; the mean above 0.97: not adopted | s at 40,000 read 1.08 and 1.02 of s at 64,000; the other farm beside, as above |
+| c47h against c47, 47 hours | 0.96 to 1.07; the mean above 0.97: not adopted | c47 at 40,000 read 1.06 and 1.04 of c47 at 64,000; the other farm beside read 1.027 and 0.967 |
+| the same at equal draws, the mean over the farms | w 0.91 to 1.00; sh and c47h 0.95 to 1.00: a lead for w if the third farm's draws are worth a third of the farm's own, for sh and c47h if worth two thirds | the screen's curves between those adapters: the third farm's draws worth nothing, 1.00; worth the farm's own, 0.91 (w) and 0.95 |
+| o at its plateau against its bar | Kelmarsh 0.50 to 0.57, Penmanshiel 0.53 to 0.60 | the screen's 0.531 [0.506; 0.559] and 0.564 [0.535; 0.592], the same recipe fitted again |
+| Hill of Towie, w against the zero-shot model | 0.75 to 0.99: carries or open | judgement: 0.48 to 0.50 on a farm of the fits' maker; no fit was read on another maker |
+| Hill of Towie, w against its bar | 0.48 to 0.74: carries | the row above times the zero-shot model against the answers without the farm in the trial, 0.692 [0.644; 0.744]; the other maker's corrected trees read 1.25 to 1.6 of those answers there |
+
+**Limitations.** The switches are chosen on two farms of one maker and, for a new turbine, on
+three turbines; the plateaus and switches on the cells they are read on, Kelmarsh's and
+Penmanshiel's read before. The fits end at 64,000 steps, the held-out reading's at 256,000. An
+answer is the mean of two seeds, a bar a single fit at its best member on these cells. Hill of
+Towie's bar holds no farm of its maker. A group's reading leaves out the windows an answer hits
+exactly (202 of 1,056 on the main bearing in the trial). A farm read as new is scored by
+statistics of its own earlier years. Leaving the converter's water out moved the zero-shot model
+by 6 % against the answers without the farm in the trial, and by 21 % against Kelmarsh's
+corrected trees, never the bar's best member. The predictions for Hill of Towie rest on
+judgement and four starts; the second reading's errors assume the same noise at a fixed adapter.
+
+## 2026-12-03 — measured: a third farm of another maker does not improve the corpus at equal steps, and the fit's lead on a farm read as new carries to that maker
+
+**Question.** As declared above: does a farm read as new gain from two source farms for one,
+does a new turbine gain from the third farm beside its own, and does the lead on a farm read as
+new hold on a farm of another maker?
+
+**Conditions.** Declared and fitted at `2c537d283`, tier M, validation numbers.
+
+- Two Colab sessions on an RTX PRO 6000, 18,475 and 24,127 s: 11.8 card-hours for 28 fits and
+  226 answers, against about 12 declared.
+- One clause of plausibility was not met as written: the sessions ran transformers 5.23.0 and
+  accelerate 1.16.0 where the screen ran 5.22.1 and 1.15.0. The cause is the platform's image;
+  the notebook pins the forecaster's package and peft alone, and those and torch were the
+  screen's. The reading went on, on this: the screen's kept adapter answered 36,692 cells
+  again with a largest difference of 0.00000, and the six controls' two-seed means read within
+  0.012 of the screen's, where 0.03 was declared. The other clauses held: every fit reached
+  64,000 steps with every adapter kept and the record written for it, and every answer gives
+  the zero-shot model's cells.
+- o was fitted twice from the same series and seed. The adapters differ and read 0.490 and
+  0.496, 0.495 and 0.489 on Kelmarsh's cells: repeating a fit moves one adapter by about
+  1.2 %, as a change of seed does.
+- The first reading stopped on Hill of Towie. One of its 7,938 windows lies inside 36 hours in
+  which a turbine's record stood still (`wind-fleet-sources.md`, 2026-12-03); answers that
+  repeat the last hour hit it exactly, which leaves no ratio. The option that leaves such a
+  window out of a comparison and counts it, declared for the groups, was extended to the
+  farm's rows in a commit before this section's, and the reading run again from the start.
+  Nothing of the first was read.
+
+**The switches,** each arm at its own plateau; in brackets each seed.
+
+| Switch | Kelmarsh | Penmanshiel | Mean | At equal draws | Outcome |
+|---|---|---|---|---|---|
+| w against o, a new farm | trails, 1.088 (1.039, 1.139) | level, 0.974 (0.945, 1.005) | 1.029 | 0.941 and 0.928: 0.934 | not adopted; leads at equal draws |
+| sh against s, a new turbine from the start | trails, 1.067 (1.087, 1.048) | trails, 1.072 (1.101, 1.044) | 1.070 | 0.954 and 1.056: 1.004 | closed |
+| c47h against c47, from 47 hours | trails, 1.116 (1.113, 1.118) | trails, 1.055 (1.042, 1.069) | 1.085 | 1.032 and 1.021: 1.027 | closed |
+
+**The curves of a farm read as new,** the mean of the seeds against the zero-shot model.
+
+| | 8,000 | 16,000 | 32,000 | 48,000 | 64,000 | Plateau |
+|---|---|---|---|---|---|---|
+| o, Kelmarsh | 0.613 | 0.552 | 0.536 | 0.508 | 0.492 | 56,000, at 0.481 |
+| w, Kelmarsh | 0.659 | 0.614 | 0.559 | 0.538 | 0.517 | 56,000 |
+| o, Penmanshiel | 0.556 | 0.549 | 0.529 | 0.521 | 0.500 | 40,000 |
+| w, Penmanshiel | 0.602 | 0.592 | 0.529 | 0.506 | 0.491 | 56,000 |
+| o, Hill of Towie (from Penmanshiel) | 0.881 | 0.861 | 0.879 | 0.880 | 0.907 | 16,000 |
+| w, Hill of Towie (from both) | 0.858 | 0.844 | 0.837 | 0.846 | 0.857 | 16,000 |
+
+- On Kelmarsh and Penmanshiel w falls to the last adapter. o does not: it reads 0.500 at
+  56,000 and at 64,000 on Penmanshiel.
+- Named as harm past the plateau, the last adapter 2 to 5 % above the best: o on Kelmarsh,
+  o and w on Hill of Towie, sh on Penmanshiel.
+- Kept adapters of one fit move by several per cent from one to the next: o on Kelmarsh,
+  seed 2, reads 0.472 at 56,000 and 0.495 at 64,000. The plateau rule took that low point. At
+  the same adapter, 64,000, w reads 1.054 [1.029; 1.079] of o on Kelmarsh and 0.984
+  [0.959; 1.008] on Penmanshiel: the same outcome, a smaller loss.
+- On Hill of Towie the gain is there by 8,000 to 16,000 steps and does not grow. From one
+  source farm both seeds drift back (0.857 to 0.902, 0.865 to 0.912); from two, one does
+  (0.831 to 0.864) and one does not (0.856 to 0.849).
+
+**A farm of the fits' maker against its bar,** each arm at its plateau, two seeds' mean answer;
+the bar's best member is the other farm's trees corrected by a ridge.
+
+| | o | w | The zero-shot model |
+|---|---|---|---|
+| Kelmarsh | 0.531 [0.507; 0.557] | 0.581 [0.559; 0.606] | 1.179 [1.117; 1.249] |
+| Penmanshiel | 0.570 [0.540; 0.600] | 0.561 [0.533; 0.589] | 1.199 [1.133; 1.266] |
+
+**Hill of Towie read as new,** two seeds' mean answer at 16,000 steps; the bar's best member
+reads the turbine's own hours and no farm.
+
+| | w, from both farms | o, from Penmanshiel |
+|---|---|---|
+| Against the zero-shot model | 0.817 [0.799; 0.837]: carries | 0.830 [0.810; 0.853] |
+| Against the bar | 0.569 [0.548; 0.591]: carries | 0.579 [0.558; 0.600] |
+| Against the bar, without the converter's water | 0.596 [0.579; 0.613] | 0.609 [0.591; 0.626] |
+| At 64,000 against the zero-shot model | 0.825 [0.804; 0.848] | 0.867 [0.847; 0.891] |
+
+- w against o by the switch's rule: level, 0.980 (0.970, 0.990), and level at equal draws of
+  Penmanshiel, 0.975 (0.982, 0.968). At 64,000 steps each, 0.952 [0.937; 0.965]. It decides
+  nothing.
+- Against the zero-shot model w leads within every group of temperatures, from 0.536
+  [0.495; 0.577] on the main bearing to 0.868 [0.835; 0.904] on the hub and pitch hydraulics,
+  and reads the same without the converter's water. One seed's adapter reads 0.831 and 0.856.
+  Beside, not declared: each of the eleven turbines reads 0.78 to 0.84 and each year of
+  starts 0.79 to 0.85.
+- Told apart, as the farm's registered text asks: on the fourteen temperatures the
+  publisher's description named, w reads 0.744 [0.729; 0.761] of the zero-shot model and
+  0.611 [0.585; 0.636] of the bar; on the sixteen it described later, 0.830 [0.807; 0.855]
+  and 0.543 [0.519; 0.566].
+- Against the bar within the groups, w's interval holds 1 in four of nine: the generator's
+  windings 0.911 [0.805; 1.022], the hub and pitch hydraulics 0.925 [0.824; 1.040], the main
+  bearing 0.848 [0.781; 1.042], the transformer 0.912 [0.794; 1.046]. These rows leave out
+  the windows an answer hits exactly, up to 1,815 of 7,938 on the main bearing. On Kelmarsh
+  and Penmanshiel only the stator's interval reaches 1 (w on Kelmarsh, o on Penmanshiel).
+- The bar holds no farm of the maker, and the zero-shot model alone reads 0.697
+  [0.671; 0.723] of it: about two thirds of the lead over the bar, in logs, is the zero-shot
+  model's own. The other maker's corrected trees read 1.55 to 1.63 of the bar's best member
+  (1.25 to 1.6 in the trial).
+
+**Prediction against outcome.**
+
+| | Prediction | Outcome |
+|---|---|---|
+| w against o | Kelmarsh 0.97 to 1.14, Penmanshiel 0.97 to 1.06; not adopted | 1.088 and 0.974; not adopted |
+| sh against s | 0.97 to 1.08; not adopted | 1.067 and 1.072; not adopted |
+| c47h against c47 | 0.96 to 1.07; not adopted | 1.116, above, and 1.055; not adopted |
+| At equal draws, the mean | w 0.91 to 1.00; sh and c47h 0.95 to 1.00 | 0.934; 1.004, just above, and 1.027, above |
+| o against its bar | Kelmarsh 0.50 to 0.57, Penmanshiel 0.53 to 0.60 | 0.531 and 0.570 |
+| Hill of Towie, w against the zero-shot model | 0.75 to 0.99 | 0.817 |
+| Hill of Towie, w against its bar | 0.48 to 0.74 | 0.569 |
+
+**Conclusions.**
+
+1. A new turbine's corpus is its farm alone. Beside it at a third of the draws, the third farm
+   costs 5 to 12 % on both farms and both rungs, and does not lead at equal draws.
+2. Two source farms for one are not adopted for a farm read as new: at equal steps Kelmarsh
+   trails and Penmanshiel is level. At equal draws of the base's farm they lead on both farms
+   and both seeds (0.934), and the declaration then asks for a longer fit of that arm. It is
+   not run: a departure from the declaration, decided on its cost of 60 to 180 units. The
+   held-out reading keeps the base, the maker's other farm, for a farm of this maker read as
+   new. Whether the third farm helps once the base's farm has its full draws stays open.
+3. The lead on a farm read as new carries to the one farm of another maker read: w leads the
+   zero-shot model by 18 % and the bar by 43 % on Hill of Towie, so the held-out reading may
+   claim it there. The fit's own share is the 18 %, 14 to 17 % for one adapter.
+4. On that farm the fit gains early and little, more steps add nothing, and one source farm
+   fitted longer drifts back. A second source farm is not shown to help beyond halving the
+   first's draws. The held-out reading's 256,000 steps were chosen on this maker's farms, so
+   it states its steps for a farm of another maker in its own declaration.
+5. Two arms 3 % apart lie inside the movement of one kept adapter at a constant rate: the
+   outcomes rest on both seeds and both farms, the sizes are good to a few per cent.
+
+**Limitations.** As declared, and: the longer fit was not run; Hill of Towie is one farm,
+eleven turbines over three years of starts; its turbines' and years' rows, and the fourteen
+and the sixteen apart, were read after the outcome.

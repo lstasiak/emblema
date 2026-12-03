@@ -33,8 +33,13 @@ their own names, written as ``<kind>-<farm>-N<days>.csv``:
 
 Each farm is published scored by its own statistics, so the same reading in degrees or kilowatts
 is another score on each farm. The other farm's hours, read instead of the farm's or beside them,
-are first scored as the farm's own would be: ``--units OWN OTHER`` names the two publications'
-manifests, each the one its farm's hourly means were read from.
+are first scored as the farm's own would be: ``--units OWN OTHER...`` names each farm's
+statistics, the farm's own first and then the other farms' in the order they are named, each the
+publication's manifest or the file of statistics its hourly means were scored by. A farm of
+another maker holds other channels: each of the farm's channels is then read from the other
+farm's counterpart (``fleet_hours.counterparts``), and one with no counterpart is missing, so
+such trees are fitted with ``--gaps`` and only as the normal-behaviour trees, whose rows read no
+channel at nought where it is missing.
 
 The trees are handed the tuning the forecaster's recipe is, each setting an answer of its own,
 named by ``--variant`` (``_<variant>``): more rounds at a lower rate (``--rounds``,
@@ -83,15 +88,18 @@ from scripts.fleet_cold_start_cells import (  # noqa: E402
     FLEET_ROWS,
     Rows,
     latest,
+    rows_of_farm,
     scorable,
 )
 from scripts.fleet_history_answers import SUFFIXES, corrected, history_of  # noqa: E402
 from scripts.fleet_history_answers import Fit as Fit  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
-    CHANNELS,
-    TARGETS,
+    SENVION,
+    Layout,
     Turbine,
     another_farm,
+    counterparts,
+    farm_layout,
     hour_of,
     loaded_farm,
     parsed_axis,
@@ -110,6 +118,21 @@ TREES = {
 ROWS: Mapping[str, Rows] = {
     tree: next(r for r in FLEET_ROWS if r.name == ridge) for tree, ridge in TREES.items()
 }
+
+
+def rows_of_tree(tree: str, layout: Layout) -> Rows:
+    """The rows a tree answer reads, by the layout of the turbines it is fitted on.
+
+    Raises:
+        ValueError: If the layout has no rows for the tree, as one without a pitch motor's
+            current has none for the trees that read the currents.
+    """
+    kinds = {kind.name: kind for kind in rows_of_farm(layout)}
+    if TREES[tree] not in kinds:
+        raise ValueError(f"{layout.maker}'s layout holds no rows for {tree}")
+    return kinds[TREES[tree]]
+
+
 MOST_ROWS = 100_000
 
 
@@ -204,7 +227,8 @@ def answered(
 
     Raises:
         ValueError: If a cell names a turbine not loaded, or starts before the cut, or two
-            turbines the trees read share a name, or answers handed the last hour's conditions
+            turbines the trees read share a name, or the turbines answered and read are of
+            several layouts, or answers handed the last hour's conditions
             would be corrected by own hours read with the hour's, or come from trees that read
             no condition, which would answer as ever under a held name.
     """
@@ -224,15 +248,21 @@ def answered(
     source = [*(turbines if fleet is None else fleet), *beside]
     if len({t.name for t in source}) != len(source):
         raise ValueError("two turbines the trees read share a name")
+    layout = farm_layout([*turbines, *source])
+    # Every tree's rows before the first fit, so a tree the layout cannot feed costs none.
+    kinds = {tree: rows_of_tree(tree, layout) for tree in trees}
     suffixes = ("", *SUFFIXES) if small else ("",)
     out: dict[str, dict[Key, float]] = {tree + s: {} for tree in trees for s in suffixes}
     read = {t.name: (scorable(t.values), latest(t.values)) for t in source}
     started = time.monotonic()
     for until in sorted({u for _, u in groups}):
         for tree in trees:
-            kind = ROWS[tree]
-            for channel in range(len(TARGETS)):
+            kind = kinds[tree]
+            for channel in range(len(layout.targets)):
                 rows_of = fleet_rows(source, read, kind, channel, until, gaps=gaps)
+                # The trees depend on the turbines left unread among those read: where another
+                # farm is read, none of them, so one fit serves every turbine answered.
+                fits: dict[frozenset[str], Callable[[Floats], Floats] | None] = {}
                 for (name, year), keys in groups.items():
                     if year != until:
                         continue
@@ -240,9 +270,12 @@ def answered(
                     if not wanted:
                         continue
                     unread = {name, *(left_out or {}).get(name, ())}
-                    model = fitted_without(
-                        rows_of, unread, fit, seed=seed, channel=channel, most=most
-                    )
+                    among = frozenset(unread & rows_of.keys())
+                    if among not in fits:
+                        fits[among] = fitted_without(
+                            rows_of, unread, fit, seed=seed, channel=channel, most=most
+                        )
+                    model = fits[among]
                     if model is None:
                         continue
                     into = {s: out[tree + s] for s in suffixes}
@@ -314,7 +347,9 @@ def named_as(
     return name + (f"_{variant}" if variant else "") + suffix
 
 
-def publication_scores(manifest: Path, hourly: Path) -> dict[str, ChannelStatistics]:
+def publication_scores(
+    manifest: Path, hourly: Path, layout: Layout = SENVION
+) -> dict[str, ChannelStatistics]:
     """Each channel read's statistics in the publication a farm's hourly means were read from.
 
     Raises:
@@ -333,54 +368,155 @@ def publication_scores(manifest: Path, hourly: Path) -> dict[str, ChannelStatist
     scores = {
         c.channel: scheme.statistics_of(c.channel_id)
         for c in published.channels
-        if c.corpus == corpus and c.channel in CHANNELS and c.statistics is not None
+        if c.corpus == corpus and c.channel in layout.channels and c.statistics is not None
     }
-    missing = [c for c in CHANNELS if c not in scores]
+    missing = [c for c in layout.channels if c not in scores]
     if missing:
         raise ValueError(f"{manifest} scores no {missing} of {corpus}")
     return scores
+
+
+def stated_scores(statistics: Path, hourly: Path, layout: Layout) -> dict[str, ChannelStatistics]:
+    """Each channel read's statistics in the file a farm's hourly means were scored by.
+
+    The form a farm read straight from its files keeps them in, where no publication holds them.
+
+    Raises:
+        ValueError: If the hourly means name another file of statistics, or it scores no
+            channel read.
+    """
+    data = statistics.read_bytes()
+    digest = f"sha256:{hashlib.sha256(data).hexdigest()}"
+    named = {
+        json.loads(p.read_text())["statistics"][1] for p in sorted(hourly.glob("hourly-*.json"))
+    }
+    if named != {digest}:
+        raise ValueError(f"{hourly} was scored by {sorted(named)}, not {statistics} ({digest})")
+    stated = json.loads(data)
+    missing = [c for c in layout.channels if c not in stated["channels"]]
+    if missing:
+        raise ValueError(f"{statistics} scores no {missing}")
+    return {
+        channel: ChannelStatistics(
+            count=found["count"],
+            mean=found["mean"],
+            std=found["std"],
+            normalisation=Normalisation.ROBUST,
+            median=found["median"],
+            mad=found["mad"],
+            bound=stated["bound"],
+            floor=stated["floor"],
+        )
+        for channel, found in stated["channels"].items()
+        if channel in layout.channels
+    }
+
+
+def scores_of(units: Path, hourly: Path, layout: Layout) -> dict[str, ChannelStatistics]:
+    """A farm's statistics, from a publication's manifest or from a file of statistics.
+
+    The hourly means say which: each turbine's file beside them names the one it was read from.
+
+    Raises:
+        ValueError: If the hourly means name neither, or the two readers' refusals.
+    """
+    kinds = {
+        key
+        for p in hourly.glob("hourly-*.json")
+        for key in ("manifest", "statistics")
+        if key in json.loads(p.read_text())
+    }
+    if kinds == {"manifest"}:
+        return publication_scores(units, hourly, layout)
+    if kinds == {"statistics"}:
+        return stated_scores(units, hourly, layout)
+    raise ValueError(f"{hourly} names {sorted(kinds) or 'nothing'} its hourly means were scored by")
 
 
 def rescored(
     turbines: Sequence[Turbine],
     source: Mapping[str, ChannelStatistics],
     target: Mapping[str, ChannelStatistics],
+    onto: Layout | None = None,
 ) -> list[Turbine]:
     """The turbines' hours, scored by ``source``'s statistics, in the scores of ``target``'s.
 
     Both scores are affine in the raw value within their bounds, so each channel maps by one
     line; a value held at the source's bound comes back as the raw value at that bound, and every
-    value is held to the target's bound, as the target's own hours are.
+    value is held to the target's bound, as the target's own hours are. With ``onto``, the
+    layout of the farm whose scores ``target`` holds, each of its channels is read from the
+    turbines' counterpart of it, and one without a counterpart is missing.
 
     Raises:
-        ValueError: If a channel's score is not affine in the raw value, as a quantile score is.
+        ValueError: If a channel's score is not affine in the raw value, as a quantile score is,
+            or the turbines' layout has no table of counterparts with ``onto``.
     """
+    held = farm_layout(turbines) if turbines else (onto or SENVION)
+    onto = onto or held
+    pairs = counterparts(onto, held)
     affine = (Normalisation.STANDARD, Normalisation.ROBUST)
-    bent = [c for c in CHANNELS if {source[c].normalisation, target[c].normalisation} - set(affine)]
+    bent = [
+        channel
+        for channel, pair in pairs.items()
+        if {source[pair].normalisation, target[channel].normalisation} - set(affine)
+    ]
     if bent:
         raise ValueError(f"{bent} are not scored affinely: no line maps one score to the other")
-    slopes, shifts, lows, highs = (np.empty(len(CHANNELS)) for _ in range(4))
-    for i, name in enumerate(CHANNELS):
-        a, b = source[name], target[name]
+    mapped = [i for i, channel in enumerate(onto.channels) if channel in pairs]
+    taken = [held.channels.index(pairs[onto.channels[i]]) for i in mapped]
+    slopes, shifts, lows, highs = (np.empty(len(mapped)) for _ in range(4))
+    for place, i in enumerate(mapped):
+        a, b = source[pairs[onto.channels[i]]], target[onto.channels[i]]
         raw_zero, raw_one = a.denormalise(0.0), a.denormalise(1.0)
         own_zero, own_one = b.denormalise(0.0), b.denormalise(1.0)
-        slopes[i] = (raw_one - raw_zero) / (own_one - own_zero)
-        shifts[i] = (raw_zero - own_zero) / (own_one - own_zero)
-        lows[i], highs[i] = b.normalise(-np.finfo(float).max), b.normalise(np.finfo(float).max)
-    return [Turbine(t.name, np.clip(t.values * slopes + shifts, lows, highs)) for t in turbines]
+        slopes[place] = (raw_one - raw_zero) / (own_one - own_zero)
+        shifts[place] = (raw_zero - own_zero) / (own_one - own_zero)
+        lows[place] = b.normalise(-float("inf"))
+        highs[place] = b.normalise(float("inf"))
+    out = []
+    for turbine in turbines:
+        values = np.full((len(turbine.values), len(onto.channels)), np.nan)
+        values[:, mapped] = np.clip(turbine.values[:, taken] * slopes + shifts, lows, highs)
+        out.append(Turbine(turbine.name, values, onto))
+    return out
+
+
+def unfit_for(own: Layout, other: Layout, trees: Sequence[str], gaps: bool) -> str | None:
+    """Why trees of the farm's layout cannot be fitted on a farm of another, or None.
+
+    Raises:
+        ValueError: If no table of counterparts pairs the two layouts.
+    """
+    if own == other:
+        return None
+    pairs = counterparts(own, other)
+    if tuple(trees) != ("fleet_nbm_trees",):
+        return (
+            f"a farm of {other.maker}'s layout is read through counterparts by the "
+            "normal-behaviour trees alone: the others read a channel at nought where it is missing"
+        )
+    lacking = [channel for channel in own.known if channel not in pairs]
+    if lacking and not gaps:
+        return (
+            f"{other.maker}'s layout holds no counterpart of {lacking}, so no row of it is "
+            "whole: fit with --gaps"
+        )
+    return None
 
 
 def other_farm(
-    directory: Path, own: Path, units: Sequence[Path]
+    directory: Path, own: Path, own_units: Path, other_units: Path
 ) -> list[Turbine]:  # pragma: no cover - reads the data
-    """Another farm's turbines in the farm's own scores, named under their directory."""
-    own_units, other_units = units
+    """Another farm's turbines in the farm's channels and scores, named under their directory."""
+    layout = farm_layout(loaded_farm(own))
+    others = another_farm(directory, own)
     turbines = rescored(
-        another_farm(directory, own),
-        publication_scores(other_units, directory),
-        publication_scores(own_units, own),
+        others,
+        scores_of(other_units, directory, farm_layout(others)),
+        scores_of(own_units, own, layout),
+        layout,
     )
-    return [Turbine(f"{directory.name}/{t.name}", t.values) for t in turbines]
+    return [Turbine(f"{directory.name}/{t.name}", t.values, layout) for t in turbines]
 
 
 def small_fit() -> Fit:  # pragma: no cover - needs XGBoost
@@ -432,7 +568,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     )
     parser.add_argument("--fleet-beside", type=Path, metavar="DIR", help="read it as well")
     parser.add_argument(
-        "--units", nargs=2, type=Path, metavar=("OWN", "OTHER"), help="the farms' manifests"
+        "--units", nargs="+", type=Path, metavar="STATISTICS", help="the farm's, then the others'"
     )
     parser.add_argument("--rounds", type=int, default=300)
     parser.add_argument("--rate", type=float, default=0.1)
@@ -455,7 +591,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         arguments.gaps,
         arguments.fleet_beside,
     ) != (300, 0.1, MOST_ROWS, False, None)
-    if (tuned or arguments.held) != bool(arguments.variant):
+    # A farm read instead may bear a name too, since a farm may be read from several others.
+    named = tuned or arguments.held or (bool(arguments.variant) and bool(arguments.fleet_from))
+    if named != bool(arguments.variant):
         raise SystemExit("trees tuned or answering otherwise are named by --variant, and no others")
     if arguments.held and arguments.history:
         raise SystemExit("the corrections read the own hours' conditions: none with held ones")
@@ -463,15 +601,26 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     if (varied or tuned or arguments.held or arguments.history) and arguments.kind == "trees":
         raise SystemExit("trees read otherwise are written under a --kind of their own")
 
-    other = arguments.fleet_from or arguments.fleet_beside
-    if bool(other) != bool(arguments.units):
-        raise SystemExit("the other farm's hours are read in the farm's scores, by --units")
+    others = [d for d in (arguments.fleet_from, arguments.fleet_beside) if d]
+    units = arguments.units or []
+    if len(units) != (len(others) + 1 if others else 0):
+        raise SystemExit("the other farms' hours are read in the farm's scores, by --units")
     turbines = loaded_farm(arguments.hourly)
-    fleet = (
-        other_farm(arguments.fleet_from, arguments.hourly, arguments.units)
-        if arguments.fleet_from
-        else None
-    )
+    read = {}
+    for directory, other_units in zip(others, units[1:], strict=True):
+        try:
+            unfit = unfit_for(
+                farm_layout(turbines),
+                farm_layout(another_farm(directory, arguments.hourly)),
+                arguments.trees,
+                arguments.gaps,
+            )
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        if unfit:
+            raise SystemExit(unfit)
+        read[directory] = other_farm(directory, arguments.hourly, units[0], other_units)
+    fleet = read[arguments.fleet_from] if arguments.fleet_from else None
     left_out = None
     if arguments.folds is not None:
         dealt = folds([t.name for t in turbines], arguments.folds)
@@ -488,11 +637,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         fleet=fleet,
         left_out=left_out,
         trees=arguments.trees,
-        beside=(
-            other_farm(arguments.fleet_beside, arguments.hourly, arguments.units)
-            if arguments.fleet_beside
-            else ()
-        ),
+        beside=read[arguments.fleet_beside] if arguments.fleet_beside else (),
         most=arguments.most_rows,
         gaps=arguments.gaps,
         small=small_fit() if arguments.history else None,

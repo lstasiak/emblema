@@ -23,6 +23,8 @@ from scripts.fleet_chronos2_answers import (
     rung_input,
 )
 from scripts.fleet_hours import CHANNELS, CONDITIONS, TARGETS, WINDOW, Turbine, axis_of, hour_of
+from tests.support.layouts import ANOTHER
+from tests.support.pinned import digest_of, patterned
 
 START = date(2021, 3, 1)
 BEGIN = hour_of(START)
@@ -229,3 +231,64 @@ def test_only_the_rungs_asked_for_are_answered() -> None:
     out = answered(cells, turbines, echo, median=1, cap=8192, rungs=(NBM, NBM_OWN))
 
     assert set(out) == {NBM, NBM_OWN}
+
+
+def test_a_senvion_turbines_normal_behaviour_inputs_are_what_they_were_to_the_bit() -> None:
+    values = patterned(BEGIN + 400, len(CHANNELS))
+    # A rung answers only where its signals are read in the hour, so none of theirs is missing.
+    values[:, len(TARGETS) :] = np.nan_to_num(values[:, len(TARGETS) :], nan=-1.0)
+    values[:BEGIN] = np.nan
+    window = BEGIN + 60
+
+    parts: list[np.ndarray | str] = []
+    for rung, held, cap in (
+        (NBM, False, 8192),
+        (NBM, True, 8192),
+        (NBM_OWN, False, 30),
+        (NBM_CURRENTS, False, 8192),
+    ):
+        handed = nbm_input(rung, window, BEGIN, values, cap, held=held)
+        assert handed is not None
+        parts.append(handed["target"])
+        for kind in ("past_covariates", "future_covariates"):
+            for name, covariate in handed[kind].items():
+                parts += [name, covariate]
+    assert digest_of(*parts) == "a118724bfb4bc7d915ce15cb02fb54fa5bb604e834a5bdeb4e38dea4eb991c7f"
+
+
+def test_turbines_of_another_layout_are_answered_on_the_normal_behaviour_rungs_alone() -> None:
+    hours = BEGIN + 400
+    turbines = [
+        Turbine(name, patterned(hours, len(ANOTHER.channels)) + shift, ANOTHER)
+        for name, shift in (("T01", 0.0), ("T04", 0.5))
+    ]
+    for one in turbines:
+        one.values[:, len(ANOTHER.targets) :] = 7.0
+    axis = axis_of("T01", START)
+    window = next(
+        w for w in range(BEGIN + 50, hours) if np.isfinite(turbines[0].values[w - 1]).all()
+    )
+    cells = [(window, axis, 0), (window, axis, 1)]
+    seen: list[Any] = []
+
+    def recorded(handed: Sequence[Any]) -> list[NDArray[np.float32]]:
+        seen.extend(handed)
+        return echo(handed)
+
+    out = answered(cells, turbines, recorded, median=1, cap=8192, rungs=(NBM, NBM_OWN))
+
+    last = turbines[0].values[window - 1]
+    for rung in (NBM, NBM_OWN):
+        assert out[rung] == {cells[0]: np.float32(last[0]), cells[1]: np.float32(last[1])}
+    # Two temperatures as the target; power, speed and outside known, in the layout's order.
+    assert seen[0]["target"].shape == (2, CONTEXT)
+    assert list(seen[0]["future_covariates"]) == ["s3", "s5", "s4"]
+    with pytest.raises(ValueError, match="read Senvion's window, not another's channels"):
+        answered(cells, turbines, echo, median=1, cap=8192)
+    # Refused before a window is handed, so the rungs before the one refused cost nothing.
+    asked = len(seen)
+    with pytest.raises(ValueError, match="no pitch motor's current"):
+        answered(cells, turbines, recorded, median=1, cap=8192, rungs=(NBM, NBM_CURRENTS))
+    assert len(seen) == asked
+    with pytest.raises(ValueError, match="are not one farm's"):
+        answered(cells, [*turbines, turbine("1", 1.0)], echo, median=1, cap=8192, rungs=(NBM,))

@@ -17,6 +17,7 @@ from scripts.fleet_cold_start_cells import (
     FLEET_ROWS,
     ORACLE,
     OWN_NBM,
+    OWN_ROWS,
     READ_FROM,
     SPACING_DAYS,
     FleetFits,
@@ -25,6 +26,7 @@ from scripts.fleet_cold_start_cells import (
     Years,
     cells_of,
     days_of,
+    drawn_hours,
     farm_seed,
     filled_rows,
     fitted_from,
@@ -49,6 +51,8 @@ from scripts.fleet_hours import (
     parsed_axis,
 )
 from scripts.local_forecaster_answers import filled
+from tests.support.layouts import ANOTHER
+from tests.support.pinned import digest_of, patterned
 
 START = date(2021, 3, 1)
 
@@ -413,3 +417,60 @@ def test_the_cells_own_regression_learns_the_hour_from_the_hour_before_and_its_c
     sparse_history = np.full(CONTEXT, np.nan)
     sparse_history[-10:] = level[CONTEXT - 10 : CONTEXT]
     assert local_arx(sparse_history, conditions[:CONTEXT], conditions[CONTEXT], 1.0) is None
+
+
+def test_a_senvion_turbines_rows_are_what_they_were_to_the_bit() -> None:
+    values = patterned(600, len(CHANNELS))
+    recent = latest(values)
+    hours = np.arange(CONTEXT + 30, 600, 7)
+
+    parts: list[np.ndarray | str] = []
+    for kind in (*OWN_ROWS, *FLEET_ROWS):
+        for channel in (0, len(TARGETS) - 1):
+            parts += [kind.name, kind.of(values, recent, hours, channel)]
+    parts.append(FLEET_ROWS[3].of(values, recent, hours, 5, held=True))
+    assert digest_of(*parts) == "2114516249d294c4eb7bcb255304345a726a9a2d27c09a49a0b4724782a4e295"
+
+
+def test_an_hour_is_drawn_where_a_turbine_scores_a_temperature_and_only_there() -> None:
+    scored = np.zeros((40, len(CHANNELS)), dtype=bool)
+    scored[12, 0] = scored[20, len(TARGETS) - 1] = scored[30, len(TARGETS)] = True
+
+    assert drawn_hours([scored], 10, 40, count=8, seed=1).tolist() == [12, 20]
+
+
+def test_a_farm_of_another_layout_is_read_by_its_own_channels_and_writes_every_column() -> None:
+    rng = np.random.default_rng(4)
+    begin, end = hour_of(START) - 120 * 24, hour_of(START) + 40 * 24
+    width = len(ANOTHER.channels)
+    shared = sparse(rng, end - begin, width, missing=0.1)
+    turbines = []
+    for name in ("T01", "T04", "T05"):
+        values = np.full((hour_of(READ_UNTIL), width), np.nan)
+        values[begin:end] = shared + sparse(rng, end - begin, width, missing=0.1) * 0.5
+        turbines.append(Turbine(name, values, ANOTHER))
+
+    # By day 30 the turbine's own hours are rows enough for its ridge of 74 features.
+    cells = read_as_new(turbines, new=1, day=30)
+
+    assert {c.channel for c in cells} == {0, 1}
+    given = answered(cells)
+    assert given.shape[1] == len(ANSWERS)
+    # The farm's and the turbine's own normal-behaviour ridges answer; no current is there to read.
+    for name in (FLEET_NBM, OWN_NBM, FLEET[0], ORACLE):
+        assert np.isfinite(given[:, ANSWERS.index(name)]).any(), name
+    assert np.isnan(given[:, ANSWERS.index(FLEET_NBM_CURRENTS)]).all()
+    scored = np.zeros((40, width), dtype=bool)
+    scored[12, 1] = scored[30, 2] = True
+    assert drawn_hours([scored], 10, 40, count=8, seed=1, targets=2).tolist() == [12]
+
+
+def test_without_the_curve_a_start_reads_its_first_months_days_over_the_same_hours() -> None:
+    early = date(2020, 3, 1)
+
+    curved, ends = days_of(early)
+    plain, first = days_of(early, curve=False)
+
+    assert len(curved) > len(plain) == 3
+    assert curved[:3] == plain
+    assert [ends[day] for day in plain] == [first[day] for day in plain]

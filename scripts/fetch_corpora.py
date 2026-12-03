@@ -128,6 +128,7 @@ ZENODO_OPSSAT_AD = "https://zenodo.org/api/records/12588359/files"
 ZENODO_KELMARSH = "https://zenodo.org/api/records/16807551/files"
 ZENODO_PENMANSHIEL = "https://zenodo.org/api/records/16807304/files"
 ZENODO_CARE = "https://zenodo.org/api/records/15846963/files"
+ZENODO_HILL_OF_TOWIE = "https://zenodo.org/api/records/22662930/files"
 DATAVERSE = "https://dataverse.harvard.edu/api/access/datafile"
 # The collection's repository on 2025-06-19; a file resolved at a revision is immutable.
 UTSD_REVISION = "7326ff5f4578da73d843fd675d760c6c6054017f"
@@ -196,6 +197,28 @@ PENMANSHIEL_FILES = (
     ("Penmanshiel_SCADA_2023_Q3 Q4_WT_01-10_5973.zip", "f201240d4072dd4a5a8492725eb49787"),
     ("Penmanshiel_SCADA_2023_WT_11-15_5964.zip", "813ad4635cf50b9d96b253ee53175086"),
     ("Penmanshiel_SCADA_2024_WT_11-15_5966.zip", "e0a700cad1d45f4130272feaef244b12"),
+)
+# The ten-minute tables by year and the files that describe them; the record's high-rate logs,
+# its lidar files and its computed shutdown durations are other measurements, read by nothing here.
+HILL_OF_TOWIE_FILES = (
+    ("README.md", "567004f1e3f81b3ad81f397272dc31b0"),
+    ("CHANGELOG.md", "7f3e2e71bed47e52f71032d7b8fb83c0"),
+    ("Hill_of_Towie_data_dictionary.md", "8b34bcd19813feda5e45834763d46c0b"),
+    ("Hill_of_Towie_tables_description.csv", "e138e6caaec5aed652bc8eda727f322b"),
+    ("Hill_of_Towie_turbine_fields_description.csv", "d77de82c0b094f0788d4ed9b54ddfdfa"),
+    ("Hill_of_Towie_turbine_metadata.csv", "bb9673e7adb522b7e15a62f3e7ada6c8"),
+    ("Hill_of_Towie_AeroUp_install_dates.csv", "6145283b4d93c00b7f614143f6f27972"),
+    ("2016.zip", "74c6807483a6e8c767b9082afff6558d"),
+    ("2017.zip", "c7cbe0b4d99c69994b95b1c1557ce0a4"),
+    ("2018.zip", "5d3a77aa05c75ea8476cc279a24d48ac"),
+    ("2019.zip", "ca240b179200f5db25a273a1291eb597"),
+    ("2020.zip", "51b9cd3a98469373302722d1ab8094b7"),
+    ("2021.zip", "86d59d93afab4916bf06949a8986e644"),
+    ("2022.zip", "3861de12eb3ba588f48259c918ade242"),
+    ("2023.zip", "45eceb1855af89cf4dc215f2ab97eda1"),
+    ("2024.zip", "89783562792fd71fc7a8543faf93ab18"),
+    ("2025.zip", "d3cd7edb535a45ffca1c7028b397f035"),
+    ("2026.zip", "42a2264187912ca63214bacfbc8d4905"),
 )
 
 CORPORA: tuple[Corpus, ...] = (
@@ -329,6 +352,12 @@ CORPORA: tuple[Corpus, ...] = (
         archives=zenodo_archives(
             ZENODO_CARE, (("CARE_To_Compare.zip", "2547b58c21ac8c242d13232860cf500c"),)
         ),
+    ),
+    Corpus(
+        key="hill_of_towie",
+        title="Hill of Towie wind farm open dataset (Zenodo 10.5281/zenodo.22662930)",
+        archives=zenodo_archives(ZENODO_HILL_OF_TOWIE, HILL_OF_TOWIE_FILES),
+        compressed=True,
     ),
 )
 

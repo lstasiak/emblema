@@ -82,7 +82,7 @@ from scripts.fleet_cold_start_cells import (  # noqa: E402
     OWN_NBM,
     VERDICT_DAYS,
 )
-from scripts.fleet_hours import TARGETS, parsed_axis  # noqa: E402
+from scripts.fleet_hours import SENVION, Layout, parsed_axis  # noqa: E402
 from scripts.fleet_tree_answers import TREES  # noqa: E402
 from scripts.history_forecast_reading import interval, level_of, markdown, write  # noqa: E402
 from scripts.local_forecaster_answers import FLAT, FORECASTERS  # noqa: E402
@@ -155,31 +155,7 @@ COMPARISONS = (
 )
 GROUPED = (VERDICTS[0], VERDICTS[2], VERDICTS[3])
 # The temperatures by what they measure, for the verdict's comparison within each.
-GROUPS = {
-    "stator": ("Stator temperature 1",),
-    "main bearings": (
-        "Front bearing temperature",
-        "Rear bearing temperature",
-        "Rotor bearing temp",
-    ),
-    "generator bearings": (
-        "Generator bearing front temperature",
-        "Generator bearing rear temperature",
-    ),
-    "pitch motors": (
-        "Temperature motor axis 1",
-        "Temperature motor axis 2",
-        "Temperature motor axis 3",
-    ),
-    "gear oil": ("Gear oil inlet temperature", "Gear oil temperature"),
-    "transformer": ("Transformer temperature", "Transformer cell temperature"),
-    "cabinets and nacelle": (
-        "CPU temperature",
-        "Temp. top box",
-        "Nacelle temperature",
-        "Hub temperature",
-    ),
-}
+GROUPS = dict(SENVION.groups)
 COMPARISON_COLUMNS = (
     "farm",
     "set",
@@ -368,8 +344,20 @@ def loss_rows(
     return rows
 
 
-def channel_cells(day: Day, names: Sequence[str]) -> Cells:
-    wanted = {TARGETS.index(n) for n in names}
+def channel_cells(day: Day, names: Sequence[str], layout: Layout = SENVION) -> Cells:
+    """The cells of the temperatures named, by the layout the cells' farm is read in.
+
+    Raises:
+        ValueError: If a cell's channel is past the layout's temperatures: a farm of another
+            layout, whose channels the names here would misread.
+    """
+    targets = layout.targets
+    past = sorted({k[2] for k in day.keys if k[2] >= len(targets)})
+    if past:
+        raise ValueError(
+            f"channels {past} are no {layout.maker} temperature: another layout's cells"
+        )
+    wanted = {targets.index(n) for n in names}
     return np.asarray([k[2] in wanted for k in day.keys], dtype=np.bool_)
 
 

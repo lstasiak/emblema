@@ -20,7 +20,12 @@ A reading names further bars and answers of its own:
   tuned trees and the trees corrected by the turbine's own hours are; a member that names a
   bar above stands for that bar's members;
 - ``--mean NAME ANSWER...``: an answer that is the mean of several, as of two seeds' fits;
-- ``--by-day``: each comparison on each verdict day too, beside the month pooled.
+- ``--by-day``: each comparison on each verdict day too, beside the month pooled;
+- ``--maker NAME`` with ``--groups`` or ``--without CHANNEL...``: each comparison within each
+  group of the maker's temperatures too, and on every temperature but those named, as where one
+  temperature's scale carries much of a window's loss;
+- ``--drop-exact``: a window an answer hits exactly, which leaves no ratio, left out of that
+  comparison and counted in its row, as a group's windows always are.
 
     uv run scripts/fleet_adaptation_reading.py --cells DIR --farm kelmarsh \\
         --kinds answers local chronos2 trees-pilot adapted_fleet \\
@@ -49,12 +54,16 @@ from scripts.fleet_cold_start_reading import (  # noqa: E402
     LOSS_COLUMNS,
     NBM_ALONE,
     Comparison,
+    channel_cells,
     comparison_rows,
     loss_rows,
+    restricted,
 )
+from scripts.fleet_hours import LAYOUTS, Layout  # noqa: E402
 from scripts.history_forecast_reading import markdown, write  # noqa: E402
 
 WITHOUT_THE_FARM = "normal behaviour without the farm"
+GROUP = "group: "
 BARS = {
     WITHOUT_THE_FARM: NBM_ALONE,
     f"{WITHOUT_THE_FARM}, other farm's trees": (*NBM_ALONE, "other_farm_nbm_trees_until2020"),
@@ -111,8 +120,12 @@ def compared(
     seed: int,
     bars: Mapping[str, tuple[str, ...]] | None = None,
     reading: str = "first month",
+    drop_exact: bool = False,
 ) -> list[dict[str, object]]:
     """Each pair's row on the cells its first answer gives; ``bars`` are read beside ``BARS``.
+
+    With ``drop_exact``, as for a group of a few temperatures, a window an answer hits exactly
+    is left out of its comparison and counted, where it is refused otherwise.
 
     Raises:
         ValueError: If a pair names an answer no file gives, a bar lacks a member it adds, or
@@ -137,7 +150,37 @@ def compared(
         resamples=resamples,
         seed=seed,
         bars=every,
+        drop_exact=drop_exact,
     )
+
+
+def by_channels(
+    day: Day, layout: Layout, *, groups: bool, without: Sequence[str] = ()
+) -> list[tuple[str, Day]]:
+    """The day within each group of the layout's temperatures and without those named.
+
+    Each with its reading's name; nothing where neither is asked for.
+
+    Raises:
+        ValueError: If the cells hold other channels than the layout's temperatures, every one
+            (another maker's cells, which the names would misread), or a name is none of them.
+    """
+    if not groups and not without:
+        return []
+    held = {k[2] for k in day.keys}
+    if held != set(range(len(layout.targets))):
+        raise ValueError(f"the cells' channels are not {layout.maker}'s {len(layout.targets)}")
+    unknown = sorted(set(without) - set(layout.targets))
+    if unknown:
+        raise ValueError(f"{unknown} are none of {layout.maker}'s temperatures")
+    readings = [
+        (f"{GROUP}{group}", restricted(day, channel_cells(day, names, layout)))
+        for group, names in (layout.groups if groups else ())
+    ]
+    if without:
+        kept = ~channel_cells(day, without, layout)
+        readings.append((f"without {', '.join(without)}", restricted(day, kept)))
+    return readings
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads files
@@ -151,10 +194,21 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument("--bar", nargs="+", action="append", default=[], metavar="NAME MEMBER")
     parser.add_argument("--mean", nargs="+", action="append", default=[], metavar="NAME ANSWER")
     parser.add_argument("--by-day", action="store_true")
+    makers = {layout.maker: layout for layout in LAYOUTS}
+    parser.add_argument("--maker", choices=sorted(makers), help="whose temperatures the cells are")
+    parser.add_argument("--groups", action="store_true", help="within each group of them too")
+    parser.add_argument("--without", nargs="+", default=[], metavar="CHANNEL")
+    parser.add_argument(
+        "--drop-exact",
+        action="store_true",
+        help="leave a window an answer hits exactly out of that comparison, and count it",
+    )
     parser.add_argument("--resamples", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", type=Path, required=True)
     arguments = parser.parse_args(argv)
+    if (arguments.groups or bool(arguments.without)) != bool(arguments.maker):
+        raise SystemExit("--groups and --without read the temperatures of --maker, and it them")
 
     bars = {name: widened(members) for name, *members in arguments.bar}
     means = {name: tuple(parts) for name, *parts in arguments.mean}
@@ -164,14 +218,23 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     day = pooled(days)
     pairs = [tuple(pair) for pair in arguments.compare]
     rows: list[dict[str, object]] = []
-    for one in (day, *(days if arguments.by_day else ())):
+    readings = [("first month", day)]
+    if arguments.maker:
+        readings += by_channels(
+            day, makers[arguments.maker], groups=arguments.groups, without=arguments.without
+        )
+    readings += [(f"day {one.days}", one) for one in (days if arguments.by_day else ())]
+    for reading, one in readings:
         rows += compared(
             one,
             pairs,
             resamples=arguments.resamples,
             seed=arguments.seed,
             bars=bars,
-            reading="first month" if one is day else f"day {one.days}",
+            reading=reading,
+            # A group's few temperatures can stand still for an hour on a quantised sensor;
+            # every channel of a turbine only where its record stood still, which is asked for.
+            drop_exact=arguments.drop_exact or reading.startswith(GROUP),
         )
     answers = sorted({name for pair in pairs for name in pair if name not in {**BARS, **bars}})
     lost = loss_rows(day, arguments.resamples, arguments.seed, answers)
