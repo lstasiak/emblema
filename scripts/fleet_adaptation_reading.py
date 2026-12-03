@@ -196,6 +196,11 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument("--maker", choices=sorted(makers), help="whose temperatures the cells are")
     parser.add_argument("--groups", action="store_true", help="within each group of them too")
     parser.add_argument("--without", nargs="+", default=[], metavar="CHANNEL")
+    parser.add_argument(
+        "--drop-exact",
+        action="store_true",
+        help="leave a window an answer hits exactly out of that comparison, and count it",
+    )
     parser.add_argument("--resamples", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", type=Path, required=True)
@@ -225,8 +230,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
             seed=arguments.seed,
             bars=bars,
             reading=reading,
-            # A group's few temperatures can stand still for an hour on a quantised sensor.
-            drop_exact=reading.startswith(GROUP),
+            # A group's few temperatures can stand still for an hour on a quantised sensor;
+            # every channel of a turbine only where its record stood still, which is asked for.
+            drop_exact=arguments.drop_exact or reading.startswith(GROUP),
         )
     answers = sorted({name for pair in pairs for name in pair if name not in {**BARS, **bars}})
     lost = loss_rows(day, arguments.resamples, arguments.seed, answers)
