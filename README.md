@@ -118,7 +118,8 @@ Preliminary, on validation data; each task's test data is used once, at the end.
   satellite's data handed as context makes it worse. On a wind turbine read as new it trails the
   farm's own models, and with the hour's operating conditions it at best matches a simple
   regression; fine-tuned on the farm's other turbines, it leads the farm's models by 13 to 28 % on
-  validation years, still to be read once on turbines and years held unread. Its forecast range
+  validation years, and fine-tuned on two farms of one maker it leads its zero-shot form by 18 %
+  on a farm of another, both still to be read once on turbines and years held unread. Its forecast range
   finds no more events than the departures. On wind turbines' labelled faults the departures do
   not carry over, and a simple model of normal behaviour ranks the faults at 0.73, short of its
   registered level.

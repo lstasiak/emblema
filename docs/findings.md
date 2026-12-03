@@ -6,7 +6,7 @@ by a rule registered before its run ([preregistration](preregistration.md)); eac
 note that holds its evidence ([`verification/`](verification/README.md)). A row states direction
 and size; conditions and caveats are in its note.
 
-Last updated 2026-12-01.
+Last updated 2026-12-03.
 
 ## Status
 
@@ -93,7 +93,10 @@ Last updated 2026-12-01.
   whose recipe was chosen on the cells it is read on, it leads the best classical answer without
   that farm by 44–46 %. On six temperatures that follow load and pitch it still trails the trees:
   on Kelmarsh in what it makes of the forecast hour's conditions, on Penmanshiel for a reason not
-  found. On a corpus near the held-out one it still gains at 256,000 steps, the longest fit read
+  found. On a corpus near the held-out one it still gains at 256,000 steps, the longest fit read.
+  A third farm, of another maker, does not improve the fine-tuning corpus at equal steps. On
+  that farm read as new, the forecaster fitted on the other maker's two farms leads its
+  zero-shot form by 18 %, so the lead on a new farm carries to the one other maker read
   ([note](verification/forecaster-adaptation.md)).
   On labelled faults of wind turbines the departures, unchanged, do not rank the excerpts with a
   fault above those without (0.68 for the best of twelve), and a model of normal behaviour ranks
@@ -280,6 +283,7 @@ Frozen encoder against its initialisation; M1, M2 = the two satellite missions.
 | Labelled faults of wind turbines (19 turbines of three farms, 24 excerpts with a fault and 27 without; the area between them, pairs inside a farm): the telemetry's twelve departures, a model of normal behaviour per component temperature, and that model fitted on the farm's other turbines alone; a first reading void for its instrument, the corrected one chosen on its labels | departures 0.68 (chance 0.18); normal behaviour 0.73 (0.0097); the farm's model **0.73** [0.56; 0.87] (0.0084 against a level of 0.0083, 0.0094 over two million shuffles): none confirmed. With no model, the share of an event's rows out of normal operation 0.80 | [wind-fleet-detection](verification/wind-fleet-detection.md) |
 | Chronos-2 fine-tuned by low-rank adapters for a turbine read as new (on the farm's other turbines, before 2020) and for a farm read as new (on the other farm alone, two seeds; with satellite series beside), first 30 days of 2020 to 2022, with the hour's operating signals; a pilot under rules written before the runs but not registered | new turbine against the farm's trees fitted before 2020 with the turbine's fold left out 1.16 [1.08; 1.25] and 1.24 [1.18; 1.31] (zero-shot 1.75 and 1.97; against the row above's trees 1.23 and 1.33): a gap remains, largest on the stator, the pitch motors and the transformer; against zero-shot 0.67 and 0.63. New farm against the best answer without the farm 0.65 and 0.64, 0.76 and 0.79 [0.76; 0.82] by seed: a descriptive gain, one upper edge over 0.80, against a bar weakened by a defect of units fixed later. Satellites beside the turbines 1.04 to 1.07 on Kelmarsh, 0.98 to 1.04 on Penmanshiel: nothing. Longer fits read lower in three of four comparisons (0.91 to 0.97). After the run: on every hour since the start it leads the classical bar from day 7 and day 14 (0.82, 0.86), a bar in which no answer reads the farm and more than 47 hours of the turbine | [forecaster-adaptation](verification/forecaster-adaptation.md) |
 | Chronos-2 fine-tuned for a turbine read as new, its recipe settled on starts in 2020 to 2022: two seeds' mean at 64,000 steps, from the start against the trees corrected by the turbine's own hours, from 47 hours (fitted on draws of exactly 47 hours) against the tuned trees, on the folds that did not choose the recipe; the steps then read at a cut of 2022 | from the start **0.721** [0.686; 0.763] and **0.837** [0.806; 0.866], below 1 on every turbine; from 47 hours **0.728** [0.672; 0.782] and **0.875** [0.837; 0.917], on Penmanshiel carried by two turbines of eight (over turbines 0.874 [0.671; 1.064]); a farm never read, against the best answer without it, 0.54 and 0.56, its recipe chosen on those cells; the turbine's own hours added to the forecaster nothing; on the six temperatures that follow load and pitch it trails the trees, 1.08 to 1.09 from the start and 1.35 and 1.47 from 47 hours. On the fold that chose the recipe, the other farm beside, a larger adapter and complete hours did not help on both farms; read at the mean of its quantiles it gained too little to keep. Handed the trees' answers 8–12 % better, matched or beaten by blends of it with the trees (read after the run); not taken, since its answer contains the bar's trees. At the cut of 2022, from 128,000 to 256,000 steps a further 6–10 %; at 256,000, read beside on one fold and ten dates, the cells that chose the steps: Penmanshiel 0.658 [0.603; 0.720] from the start, 0.586 [0.515; 0.659] from 47 hours; Kelmarsh 0.703 [0.636; 0.771] from 47 hours | [forecaster-adaptation](verification/forecaster-adaptation.md) |
+| A third farm, of another maker (Hill of Towie, eleven of its 21 turbines read), in the fine-tuning corpus and read as a new farm, starts in 2020 to 2022, two seeds fitted for 64,000 steps with adapters kept every 8,000: two source farms for one for a farm read as new, the third farm beside at a third of the draws for a new turbine, each also at equal draws of the base's farm | a new turbine with the third farm beside 1.07 and 1.07 from the start, 1.12 and 1.06 from 47 hours, no lead at equal draws (1.00, 1.03): closed. Two source farms for one 1.09 and 0.97, not adopted; 0.93 at equal draws, and the longer fit the rule then asks for was not run. The third farm read as new, fitted on the other maker's two farms: **0.817** [0.799; 0.837] of the zero-shot model, read at 16,000 steps, a lead within every group of temperatures that does not grow with more steps; **0.569** [0.548; 0.591] of a bar that holds no farm of its maker, which the zero-shot model alone leads at 0.697 | [forecaster-adaptation](verification/forecaster-adaptation.md) |
 | Events the channels' departures miss, against other detectors with no label at 1 % false alarms | others find 6 of 13, 3.67 beyond chance, at most 10.67 possible, least 11; stays deferred; fusion +0.131 [+0.037; +0.234] over `channel_local`, +0.066 [−0.052; +0.176] over the mean of the departures | [telemetry-ceiling](verification/telemetry-ceiling.md) |
 | The 11 events nothing found, on their annotated channels, ten minutes against the hour | one gained, two lost, least 4; not queued; six stand out at the hour beyond chance | [telemetry-ceiling](verification/telemetry-ceiling.md) |
 | The departure bar, chosen on months no detector was read on (2000–2003, a class nearly absent later left out), then read forwards on the validation months | beyond chance at 1 %: mean over 72 hours 14.6 of 42 against 5.2 for the bar chosen by area; beyond chance the order turns on validation (Spearman −0.03), best 32.4 of 61, so the bar is the best of twelve in each reading | [telemetry-channel-local](verification/telemetry-channel-local.md) |
@@ -334,10 +338,10 @@ Frozen encoder against its initialisation; M1, M2 = the two satellite missions.
 2. On validation years the fine-tuned forecaster leads the farm's trees on a new turbine, and its
    recipe is fixed for the held-out reading: low-rank adapters at a constant rate for 256,000
    steps (the curves had not levelled there), draws of 47 to 720 hours from the start and of
-   exactly 47 hours for the 47-hour rung, the mean of two seeds. Next a third farm, from another
-   maker, is tried in the fine-tuning corpus and read as a new farm, and synthetic systems with
-   known operating conditions are tried as fine-tuning data. One declared reading follows on the
-   turbines and years held unread, and there the forecaster's residuals are read as a detector of
-   faults, against the farm's model of normal behaviour and the share of an event spent out of
-   normal operation.
+   exactly 47 hours for the 47-hour rung, the mean of two seeds. A third farm, from another
+   maker, stays out of the fine-tuning corpus of the first two and is read as a new farm. Next
+   synthetic systems with known operating conditions are tried as fine-tuning data. One declared
+   reading follows on the turbines and years held unread, and there the forecaster's residuals
+   are read as a detector of faults, against the farm's model of normal behaviour and the share
+   of an event spent out of normal operation.
 3. Open the frozen test side once.
