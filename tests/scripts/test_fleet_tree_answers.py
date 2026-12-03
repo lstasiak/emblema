@@ -74,6 +74,18 @@ def mean_of_targets(
     return answer
 
 
+def counting(fits: list[int]) -> Callable[..., Callable[[np.ndarray], np.ndarray]]:
+    """The stand-in model, noting each fit's rows in ``fits``."""
+
+    def counted(
+        rows: np.ndarray, targets: np.ndarray, seed: int
+    ) -> Callable[[np.ndarray], np.ndarray]:
+        fits.append(len(rows))
+        return mean_of_targets(rows, targets, seed)
+
+    return counted
+
+
 def cells(hours: range) -> list[tuple[int, str, int]]:
     return [(h, axis_of("1", START), c) for h in hours for c in (0, 10)]
 
@@ -450,14 +462,8 @@ def test_a_farm_of_another_layout_is_answered_by_trees_on_its_own_rows() -> None
         YEAR,
     )
     assert rows["T04"][0].shape[1] == CONTEXT + 3 + 24
-    fits = []
-
-    def counted(
-        rows: np.ndarray, targets: np.ndarray, seed: int
-    ) -> Callable[[np.ndarray], np.ndarray]:
-        fits.append(len(rows))
-        return mean_of_targets(rows, targets, seed)
-
+    fits: list[int] = []
+    counted = counting(fits)
     # Refused before the first fit, though the tree before the one refused could be fitted.
     with pytest.raises(ValueError, match="holds no rows for fleet_nbm_trees_currents"):
         answered(
@@ -577,13 +583,7 @@ def test_trees_fitted_on_another_farm_are_fitted_once_for_every_turbine_answered
     keys = [(hour, axis_of(name, START), 0) for hour in hours for name in ("1", "2", "3")]
     only = ("fleet_nbm_trees",)
     fits: list[int] = []
-
-    def counted(
-        rows: np.ndarray, targets: np.ndarray, seed: int
-    ) -> Callable[[np.ndarray], np.ndarray]:
-        fits.append(len(rows))
-        return mean_of_targets(rows, targets, seed)
-
+    counted = counting(fits)
     from_other = answered(turbines, keys, counted, seed=1, trees=only, fleet=others)
     once = len(fits)
     own = answered(turbines, keys, counted, seed=1, trees=only)
