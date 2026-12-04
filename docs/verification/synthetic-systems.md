@@ -18,7 +18,7 @@ render, given the hour's conditions, beside the farm's boosted trees that read t
 
 | | |
 |---|---|
-| Code | `scripts/thermal_network.py`, `scripts/thermal_network_audit.py` on the branch of this note; commit cited when committed. |
+| Code | `scripts/thermal_network.py`, `scripts/thermal_network_audit.py` at `16e4b14d3`, where every script of this note last ran; every section but the last ran on an earlier form of them, before a system became one turbine. The scripts were removed in the next commit, the direction closed. |
 | Cells | Every unheld turbine of Kelmarsh (4) and Penmanshiel (10) read as new from starts in 2019, days 2, 7 and 14 pooled (`fleet_cold_start_cells.py`, 24 windows per start and day, seed 101): 2,540 and 7,148 windows. |
 | Answers | `physics_fleet`: one model per temperature fitted on the farm's turbines outside the new turbine's fold (4 and 5 folds); `physics_own`: the turbine's own model, beside. Both on hours before 2019, an hour ahead from the two hours before and the conditions of both. |
 | Bar | `fleet_nbm_trees` fitted before 2019 without the fold (`fleet_tree_answers.py`). |
@@ -265,8 +265,8 @@ coherence of the bearings and the gear oil, whose models have no heat flow betwe
 and a few responses; `data/report/l42/calibration3/choose.py`), only the tolerance to them is
 required.
 
-**Conditions.** Mac, MPS, fp32, `chronos-forecasting` 2.3.2, `peft` 0.18.1, working tree on
-`663204a01`. Fidelity: `synthetic_fidelity.py`, fold 0, the hours before 2019, one system on each
+**Conditions.** Mac, MPS, fp32, `chronos-forecasting` 2.3.2, `peft` 0.18.1, the scripts at
+`16e4b14d3`. Fidelity: `synthetic_fidelity.py`, fold 0, the hours before 2019, one system on each
 real span, weeks as windows, seed 2000. Fits: as in the section above (Kelmarsh fold 0, LoRA r8,
 rate 1e-4 constant, batch 128, 2,000 steps, seed 1, 59–68 minutes a fit), read on the 2019 cells of
 turbine 1 (9 starts, 598 windows, 10,159 cells) and on 200 held-out systems (8 windows each, 47

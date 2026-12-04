@@ -109,7 +109,6 @@ def test_the_series_of_a_fit_are_printed_with_its_record_and_no_model_is_loaded(
     printed = capsys.readouterr().out
 
     written, _, counted = printed.rpartition("series ")
-    counted, _, real = counted.partition("real ")
     stated = json.loads(written)
     expected = training_series(
         {"penmanshiel": loaded_farm(one), "towie": loaded_farm(two)},
@@ -118,11 +117,6 @@ def test_the_series_of_a_fit_are_printed_with_its_record_and_no_model_is_loaded(
         draws={"penmanshiel": Fraction(1, 2), "towie": Fraction(1, 2)},
     )
     assert counted.split() == ["12", "digest", digest(expected.series)]
-    assert (
-        real.split()
-        == ["7", "digest", digest(expected.real)]
-        == ["7", "digest", stated["real_digest"]]
-    )
     assert (stated["name"], stated["answers"]) == ("o2", ["1", "3"])
     assert stated["turbines"] == ["penmanshiel/01", "penmanshiel/02", "towie/T01"]
     assert stated["draws"] == [["penmanshiel", "1/2"], ["towie", "1/2"]]
@@ -137,17 +131,6 @@ def test_the_series_of_a_fit_are_printed_with_its_record_and_no_model_is_loaded(
     assert (alike["answers"], alike["turbines"]) == (["1"], ["kelmarsh/3"])
     assert (alike["draws"], alike["repeats"], alike["farm_series"]) == ([], [], [])
 
-    beside = ["--synthetic", "generic", "--synthetic-share", "1/8", "--real-repeats", "7"]
-    main(["series", *asked, "--fold", "0", "--folds", "2", *beside, "--out", str(tmp_path / "g")])
-    drawn = json.loads(capsys.readouterr().out.rpartition("series ")[0])
-    assert (drawn["synthetic"], drawn["synthetic_share"], drawn["real_repeats"]) == (
-        "generic",
-        "1/8",
-        7,
-    )
-    assert (drawn["turbine_series"], drawn["synthetic_series"]) == (14, 2)
-    assert drawn["real_digest"] == alike["real_digest"]
-
 
 @pytest.mark.parametrize(
     ("more", "refusal"),
@@ -156,17 +139,6 @@ def test_the_series_of_a_fit_are_printed_with_its_record_and_no_model_is_loaded(
         (["--other", "penmanshiel", "DIR", "--draws", "penmanshiel"], "not one <farm>=<share>"),
         (["--other", "penmanshiel", "DIR", "--draws", "penmanshiel=1/0"], "not one <farm>=<share>"),
         (["--other", "penmanshiel", "DIR", "--draws", "towie=1"], "shares of"),
-        (["--fold", "0", "--folds", "1", "--real-repeats", "4"], "given with --synthetic"),
-        (["--fold", "0", "--folds", "1", "--synthetic", "physics"], "of --network-models"),
-        (
-            ["--fold", "0", "--folds", "1", "--synthetic", "generic", "--network-models", "DIR"],
-            "read no models",
-        ),
-        (["--fold", "0", "--folds", "1", "--synthetic", "generic"], "is no share"),
-        (
-            ["--fold", "0", "--folds", "1", "--synthetic", "generic", "--synthetic-share", "2"],
-            "cannot take a share",
-        ),
     ],
 )
 def test_a_fit_that_cannot_be_built_is_refused_in_words(
