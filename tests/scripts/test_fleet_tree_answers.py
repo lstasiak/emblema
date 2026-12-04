@@ -118,49 +118,6 @@ def test_the_normal_behaviour_trees_answer_only_where_the_hours_conditions_read(
     assert {k[0] for k in out["fleet_trees"]} == {k[0] for k in keys}
 
 
-def test_held_rows_read_the_last_hours_conditions_and_nothing_else_changes() -> None:
-    values = farm()[0].values
-    kind = next(r for r in FLEET_ROWS if r.name == FLEET_NBM)
-    hours = np.arange(hour_of(START) + 200, hour_of(START) + 210)
-    recent = latest(values)
-    conditions = slice(CONTEXT, CONTEXT + len(CONDITIONS))
-
-    plain = kind.of(values, recent, hours, 0)
-    held = kind.of(values, recent, hours, 0, held=True)
-
-    assert held[:, conditions] == pytest.approx(values[hours - 1][:, list(CONDITIONS)])
-    assert plain[:, conditions] == pytest.approx(values[hours][:, list(CONDITIONS)])
-    others = list(range(CONTEXT)) + list(range(conditions.stop, plain.shape[1]))
-    assert held[:, others] == pytest.approx(plain[:, others])
-
-
-def test_held_trees_answer_from_the_last_hours_conditions_fitted_as_ever() -> None:
-    turbines = farm()
-    keys = cells(range(hour_of(START) + 200, hour_of(START) + 203))
-    only = ["fleet_nbm_trees"]
-
-    def first_condition(
-        rows: np.ndarray, targets: np.ndarray, seed: int
-    ) -> Callable[[np.ndarray], np.ndarray]:
-        """A model standing in: each row's first condition, whatever it was fitted on."""
-        return lambda new: new[:, CONTEXT]
-
-    plain = answered(turbines, keys, first_condition, seed=1, trees=only)["fleet_nbm_trees"]
-    held = answered(turbines, keys, first_condition, seed=1, trees=only, held=True)
-    values = turbines[0].values[:, CONDITIONS[0]]
-
-    assert plain == {k: pytest.approx(values[k[0]]) for k in keys}
-    assert held["fleet_nbm_trees"] == {k: pytest.approx(values[k[0] - 1]) for k in keys}
-
-
-def test_held_answers_are_refused_where_they_would_mean_nothing() -> None:
-    keys = cells(range(hour_of(START) + 200, hour_of(START) + 210))
-    with pytest.raises(ValueError, match="none with held ones"):
-        answered(farm(), keys, mean_of_targets, seed=1, held=True, small=mean_of_targets)
-    with pytest.raises(ValueError, match="read no condition"):
-        answered(farm(), keys, mean_of_targets, seed=1, held=True)
-
-
 def test_a_fit_reads_at_most_its_rows_drawn_by_seed_in_their_order() -> None:
     rows = np.arange(MOST_ROWS + 50, dtype=np.float64)[:, None]
     targets = rows[:, 0] * 2

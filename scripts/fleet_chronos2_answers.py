@@ -113,25 +113,23 @@ def nbm_input(
     values: Floats,
     cap: int,
     *,
-    held: bool = False,
     layout: Layout = SENVION,
 ) -> Input | None:
     """What a normal-behaviour rung is handed for one window, or None without its hour.
 
     The temperatures are the target; the rung's signals are covariates over the same hours —
     the 47 before, or every one since ``start`` up to ``cap`` — and, known, in the forecast
-    hour; with ``held``, the last hour's in its place, as if the hour's change were unknown.
+    hour.
     ``values`` are the new turbine's, every channel of ``layout`` read, unknown before ``start``.
     """
     known = known_of(rung, layout)
-    hour = window - 1 if held else window
-    if not np.isfinite(values[hour, list(known)]).all():
+    if not np.isfinite(values[window, list(known)]).all():
         return None
     length = min(window - start, cap) if rung == NBM_OWN else CONTEXT
     return {
         "target": before(values[:, : len(layout.targets)], window, length),
         "past_covariates": {f"s{i}": before(values[:, [i]], window, length)[0] for i in known},
-        "future_covariates": {f"s{i}": values[hour : hour + 1, i] for i in known},
+        "future_covariates": {f"s{i}": values[window : window + 1, i] for i in known},
     }
 
 
@@ -166,13 +164,9 @@ def answered(
     cap: int,
     batch: int = 32,
     rungs: Sequence[str] = RUNGS,
-    held: bool = False,
     say: Callable[[str], None] = lambda _: None,
 ) -> dict[str, dict[Key, float]]:
     """Each of ``rungs``' median for every cell.
-
-    With ``held`` the normal-behaviour rungs are handed the last hour's conditions in place of
-    the forecast hour's (``nbm_input``).
 
     Raises:
         ValueError: If a cell's axis names a turbine not loaded, the forecaster answers another
@@ -212,9 +206,7 @@ def answered(
             handed_all = (
                 (
                     (window, axis),
-                    nbm_input(
-                        rung, window, news[axis][0], news[axis][1], cap, held=held, layout=layout
-                    )
+                    nbm_input(rung, window, news[axis][0], news[axis][1], cap, layout=layout)
                     if rung in NBM_RUNGS
                     else rung_input(
                         rung,

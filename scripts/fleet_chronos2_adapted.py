@@ -15,9 +15,6 @@ form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model:
 - ``<arm>_nbm``: the 47 hours before, with the hour's operating conditions known;
 - ``<arm>_nbm_own``: every hour since the start, up to the most the model reads.
 
-With ``--held`` the forecast hour's conditions are the last hour's, a probe of how far the
-answers follow the hour's change; such answers bear a name of their own (``--named``).
-
 The forecaster and its adapters are not dependencies of this package, so this runs in its own
 environment and reads nothing of it:
 
@@ -120,23 +117,15 @@ def assigned(records: Sequence[FitRecord], cells: Sequence[Key]) -> dict[str, li
     return out
 
 
-def named_as(
-    records: Sequence[FitRecord], checkpoint: str, named: str | None, *, held: bool = False
-) -> str:
-    """The answers' name: the fits' arm, or ``named``.
-
-    Adapters kept on the way, and answers read with the last hour's conditions handed
-    (``held``), bear ``named``.
+def named_as(records: Sequence[FitRecord], checkpoint: str, named: str | None) -> str:
+    """The answers' name: the fits' arm, or ``named``; adapters kept on the way bear ``named``.
 
     Raises:
         ValueError: If adapters kept on the way are read without a name of their own, or from
-            a fit whose rate was not constant, where they are no fit of fewer steps; or if
-            held answers bear no name of their own.
+            a fit whose rate was not constant, where they are no fit of fewer steps.
     """
     if checkpoint != "checkpoint" and (not named or any(r.schedule != "constant" for r in records)):
         raise ValueError("adapters kept on the way are read under a constant rate and a name")
-    if held and not named:
-        raise ValueError("answers read with the last hour's conditions are read under a name")
     return named or records[0].arm
 
 
@@ -349,7 +338,7 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
         raise SystemExit(f"the fits answer {sorted(farms)}, not one farm")
     by_fit = assigned(records, cells)
     try:
-        arm = named_as(records, arguments.checkpoint, arguments.named, held=arguments.held)
+        arm = named_as(records, arguments.checkpoint, arguments.named)
     except ValueError as error:
         raise SystemExit(str(error)) from error
     out: dict[str, dict[Key, float]] = {arm + suffix: {} for suffix in RUNGS.values()}
@@ -373,7 +362,6 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
             cap=cap,
             batch=arguments.batch,
             rungs=tuple(RUNGS),
-            held=arguments.held,
             say=said(record.name),
         )
         for rung, suffix in RUNGS.items():
@@ -436,9 +424,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     answering.add_argument("--batch", type=int, default=32, help="windows handed at once")
     answering.add_argument("--checkpoint", default="checkpoint", help="e.g. checkpoint-500")
     answering.add_argument("--named", help="the answers' name instead of the fits' arm")
-    answering.add_argument(
-        "--held", action="store_true", help="the last hour's conditions in the forecast hour's"
-    )
     answering.add_argument("--out", type=Path, required=True)
     for command in (fitting, answering):
         command.add_argument("--device", default="mps")
