@@ -428,8 +428,7 @@ def test_a_senvion_turbines_rows_are_what_they_were_to_the_bit() -> None:
     for kind in (*OWN_ROWS, *FLEET_ROWS):
         for channel in (0, len(TARGETS) - 1):
             parts += [kind.name, kind.of(values, recent, hours, channel)]
-    parts.append(FLEET_ROWS[3].of(values, recent, hours, 5, held=True))
-    assert digest_of(*parts) == "2114516249d294c4eb7bcb255304345a726a9a2d27c09a49a0b4724782a4e295"
+    assert digest_of(*parts) == "1853bee5477d5f2e373b193802fc03d64e9d3b25129b08dfca984d5b48602919"
 
 
 def test_an_hour_is_drawn_where_a_turbine_scores_a_temperature_and_only_there() -> None:

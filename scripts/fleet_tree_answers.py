@@ -47,9 +47,7 @@ named by ``--variant`` (``_<variant>``): more rounds at a lower rate (``--rounds
 operating conditions are not all read, which the forecaster's fits read too (``--gaps``), and
 the other farm's turbines beside the farm's own (``--fleet-beside DIR``). With ``--history``
 each tree answer is also written corrected by the new turbine's own hours since its start
-(``fleet_history_answers.py``: ``_offset``, ``_ridge``, ``_boosted``). With ``--held`` the
-trees, fitted as ever, answer with the last hour's conditions for the forecast hour's: a probe of
-how far they follow the hour's change, named by ``--variant``.
+(``fleet_history_answers.py``: ``_offset``, ``_ridge``, ``_boosted``).
 """
 
 from __future__ import annotations
@@ -212,7 +210,6 @@ def answered(
     most: int = MOST_ROWS,
     gaps: bool = False,
     small: Fit | None = None,
-    held: bool = False,
     say: Callable[[str], None] = lambda _: None,
 ) -> dict[str, dict[Key, float]]:
     """Every tree answer for every cell it can answer.
@@ -222,20 +219,13 @@ def answered(
     them; and none that ``left_out`` names beside the new turbine. A fit reads at most ``most``
     rows, and with ``gaps`` those too whose conditions are not all read. With ``small``, the
     fit of the small trees, each answer is also given corrected by the new turbine's own hours,
-    under ``<tree><suffix>`` for each of ``fleet_history_answers.SUFFIXES``. With ``held`` the
-    trees answer from the last hour's conditions in place of the forecast hour's (``Rows.of``).
+    under ``<tree><suffix>`` for each of ``fleet_history_answers.SUFFIXES``.
 
     Raises:
         ValueError: If a cell names a turbine not loaded, or starts before the cut, or two
             turbines the trees read share a name, or the turbines answered and read are of
-            several layouts, or answers handed the last hour's conditions
-            would be corrected by own hours read with the hour's, or come from trees that read
-            no condition, which would answer as ever under a held name.
+            several layouts.
     """
-    if held and small:
-        raise ValueError("the corrections read the own hours' conditions: none with held ones")
-    if held and any(not ROWS[tree].conditions for tree in trees):
-        raise ValueError("trees that read no condition hold nothing: name only those that do")
     by_name = {t.name: t for t in turbines}
     groups: dict[tuple[str, int], list[Key]] = {}
     for key in cells:
@@ -288,7 +278,6 @@ def answered(
                         model,
                         small=small,
                         seed=seed,
-                        held=held,
                     )
             say(
                 f"{tree} before {until}: {len(out[tree])} cells, {time.monotonic() - started:.0f} s"
@@ -306,7 +295,6 @@ def answer_cells(
     *,
     small: Fit | None = None,
     seed: int = 0,
-    held: bool = False,
 ) -> None:
     """The model's answer for each of the new turbine's cells whose rows are whole.
 
@@ -319,7 +307,7 @@ def answer_cells(
         mine = [k for k in keys if k[1] == axis]
         hours = np.asarray([k[0] for k in mine], dtype=np.int64)
         recent = latest(new.values)
-        rows = kind.of(new.values, recent, hours, channel, held=held)
+        rows = kind.of(new.values, recent, hours, channel)
         kept = np.isfinite(rows).all(axis=1)
         if not kept.any():
             continue
@@ -576,9 +564,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument("--gaps", action="store_true", help="fit rows lacking a condition too")
     parser.add_argument("--variant", default="", help="names the answers of trees tuned otherwise")
     parser.add_argument("--history", action="store_true", help="corrected by own hours too")
-    parser.add_argument(
-        "--held", action="store_true", help="answer from the last hour's conditions"
-    )
     parser.add_argument("--trees", nargs="+", choices=tuple(TREES), default=tuple(TREES))
     parser.add_argument("--kind", default="trees", help="the written files' prefix")
     arguments = parser.parse_args(argv)
@@ -592,13 +577,11 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         arguments.fleet_beside,
     ) != (300, 0.1, MOST_ROWS, False, None)
     # A farm read instead may bear a name too, since a farm may be read from several others.
-    named = tuned or arguments.held or (bool(arguments.variant) and bool(arguments.fleet_from))
+    named = tuned or (bool(arguments.variant) and bool(arguments.fleet_from))
     if named != bool(arguments.variant):
         raise SystemExit("trees tuned or answering otherwise are named by --variant, and no others")
-    if arguments.held and arguments.history:
-        raise SystemExit("the corrections read the own hours' conditions: none with held ones")
     varied = (arguments.fit_until, arguments.folds, arguments.fleet_from) != (None, None, None)
-    if (varied or tuned or arguments.held or arguments.history) and arguments.kind == "trees":
+    if (varied or tuned or arguments.history) and arguments.kind == "trees":
         raise SystemExit("trees read otherwise are written under a --kind of their own")
 
     others = [d for d in (arguments.fleet_from, arguments.fleet_beside) if d]
@@ -641,7 +624,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         most=arguments.most_rows,
         gaps=arguments.gaps,
         small=small_fit() if arguments.history else None,
-        held=arguments.held,
         say=lambda text: print(text, file=sys.stderr, flush=True),
     )
     renamed = {
