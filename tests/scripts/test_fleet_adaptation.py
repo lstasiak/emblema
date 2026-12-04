@@ -13,6 +13,7 @@ from scripts.fleet_adaptation import (
     LEAST_READ,
     SPAN,
     FitRecord,
+    Synthetic,
     digest,
     folds,
     mission_series,
@@ -27,11 +28,14 @@ from scripts.fleet_adaptation import (
 from scripts.fleet_hours import (
     CHANNELS,
     CONDITIONS,
+    SENVION,
     TARGETS,
     Turbine,
     axis_of,
     hour_of,
 )
+from tests.scripts.test_fleet_synthetic_systems import conditions as spans_of_conditions
+from tests.scripts.test_fleet_synthetic_systems import fitted
 from tests.support.layouts import ANOTHER
 from tests.support.pinned import digest_of, patterned
 
@@ -388,3 +392,132 @@ def test_shares_are_read_as_fractions_and_a_farm_given_twice_or_no_share_is_refu
     for stated in (["kelmarsh=1/2", "kelmarsh=1/2"], ["kelmarsh"], ["=1/2"], ["kelmarsh=half"]):
         with pytest.raises(ValueError, match="not one <farm>=<share>"):
             shares_of(stated)
+
+
+def test_synthetic_systems_take_their_share_of_the_draws_beside_the_real_series_repeated() -> None:
+    farm = [turbine("01"), turbine("02", 5.0)]
+    alone = training_series({"penmanshiel": farm}, left_out=(), until=CUT)
+    beside = Synthetic("generic", Fraction(1, 8), repeats=3)
+
+    trained = training_series({"penmanshiel": farm}, left_out=(), until=CUT, synthetic=beside)
+
+    own = len(alone.series)
+    assert len(trained.real) == own
+    assert trained.turbine_series == 3 * own
+    assert trained.synthetic_series == round(3 * own / 7)
+    assert len(trained.series) == 3 * own + trained.synthetic_series
+    assert trained.synthetic_series / len(trained.series) == pytest.approx(1 / 8, abs=0.01)
+    assert all(trained.series[n] is trained.series[n % own] for n in range(3 * own))
+    assert digest(trained.real) == digest(alone.series)
+
+
+def operating(name: str, seed: int) -> Turbine:
+    """A turbine read for the 90 days before the cut, its conditions as a turbine's run."""
+    values = np.full((END, len(CHANNELS)), np.nan)
+    hours = slice(hour_of(CUT) - 90 * 24, hour_of(CUT))
+    span = spans_of_conditions(seed, 90 * 24)
+    for n, column in enumerate(CONDITIONS):
+        values[hours, column] = span[:, n]
+    values[hours, : len(TARGETS)] = np.random.default_rng(seed).normal(
+        0, 1, (90 * 24, len(TARGETS))
+    )
+    return Turbine(name, values)
+
+
+def test_the_physics_beside_a_fold_draws_nothing_of_a_turbine_left_out() -> None:
+    farm = [operating("01", 1), operating("02", 2)]
+    fits = fitted("01")
+    leaked = [*fits, *fitted("02", load2=50.0, constant=30.0)]
+    drawn = [
+        training_series(
+            {"penmanshiel": farm},
+            left_out={"penmanshiel/02"},
+            until=CUT,
+            synthetic=Synthetic("physics", Fraction(1, 8), repeats=2, models=tuple(models)),
+        )
+        for models in (fits, leaked)
+    ]
+
+    assert digest(drawn[0].series) == digest(drawn[1].series)
+    assert drawn[0].synthetic_series > 0
+
+
+def test_synthetic_systems_beside_missions_shares_or_two_farms_are_refused() -> None:
+    beside = Synthetic("generic", Fraction(1, 8), repeats=1)
+    farm = [turbine("01")]
+    with pytest.raises(ValueError, match="one farm's turbines alone"):
+        training_series(
+            {"penmanshiel": farm, "kelmarsh": [turbine("1")]},
+            left_out=(),
+            until=CUT,
+            synthetic=beside,
+        )
+    with pytest.raises(ValueError, match="one farm's turbines alone"):
+        training_series(
+            {"penmanshiel": farm},
+            left_out=(),
+            until=CUT,
+            synthetic=beside,
+            draws={"penmanshiel": Fraction(1)},
+        )
+    with pytest.raises(ValueError, match="one farm's turbines alone"):
+        training_series(
+            {"penmanshiel": farm},
+            left_out=(),
+            until=CUT,
+            synthetic=beside,
+            missions={"m": np.ones((2000, 3))},
+            share=0.5,
+        )
+    with pytest.raises(ValueError, match="no real series"):
+        training_series(
+            {"penmanshiel": farm}, left_out={"penmanshiel/01"}, until=CUT, synthetic=beside
+        )
+
+
+@pytest.mark.parametrize(
+    ("response", "share", "repeats", "message"),
+    [
+        ("ode", Fraction(1, 8), 1, "no response"),
+        ("generic", Fraction(0), 1, "cannot take a share"),
+        ("generic", Fraction(1), 1, "cannot take a share"),
+        ("generic", Fraction(1, 8), 0, "handed 1 to"),
+        ("generic", Fraction(1, 8), 17, "handed 1 to"),
+    ],
+)
+def test_synthetic_systems_are_asked_for_by_a_response_a_share_and_repeats_within_bounds(
+    response: str, share: Fraction, repeats: int, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        Synthetic(response, share, repeats)
+
+
+def test_a_record_written_before_the_synthetic_systems_reads_as_reading_none(
+    tmp_path: Path,
+) -> None:
+    written = record(synthetic="physics", synthetic_share="1/8", synthetic_series=9, real_repeats=4)
+    written.write(tmp_path)
+    assert FitRecord.read(tmp_path) == written
+    kept = json.loads((tmp_path / "fit.json").read_text())
+    for field in ("synthetic", "synthetic_share", "synthetic_series", "real_repeats"):
+        del kept[field]
+    for field in ("models_digest", "real_digest"):
+        del kept[field]
+    (tmp_path / "fit.json").write_text(json.dumps(kept))
+    assert FitRecord.read(tmp_path) == record()
+
+
+def test_only_spans_that_read_every_condition_lend_theirs_to_synthetic_systems() -> None:
+    blade = CONDITIONS[SENVION.known.index("Blade angle (pitch position) A")]
+    unread = operating("01", 1)
+    unread.values[: hour_of(CUT) - 60 * 24, blade] = np.nan
+    beside = Synthetic("generic", Fraction(1, 2), repeats=1)
+
+    trained = training_series({"penmanshiel": [unread]}, left_out=(), until=CUT, synthetic=beside)
+
+    drawn = trained.series[trained.turbine_series :]
+    assert drawn
+    assert all(np.isfinite(s["past_covariates"][f"s{blade}"]).sum() >= LEAST_READ for s in drawn)
+    unread.values[:, blade] = np.nan
+    with pytest.raises(ValueError, match="reads every condition"):
+        training_series({"penmanshiel": [unread]}, left_out=(), until=CUT, synthetic=beside)

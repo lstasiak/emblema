@@ -4,7 +4,9 @@ r"""The published forecaster fine-tuned for a turbine or a farm read as new, and
 ``fleet_adaptation.py`` builds: the target farm's other turbines (``--fold N --folds K``: the
 fold's turbines are neither read nor answered by any other fit), with another farm's turbines
 beside them (``--beside``), or other farms' turbines alone (``--other``, once a farm), with the
-missions' hourly means beside them in a share of the series (``--missions``). Farms read together
+missions' hourly means beside them in a share of the series (``--missions``), or synthetic
+systems on the conditions of the spans read at a share of the draws (``--synthetic``,
+``fleet_synthetic_systems.py``). Farms read together
 are drawn by their series alike, or each at a declared share of the draws (``--draws``). Every
 series ends before ``--until``; a draw reads at most ``--context`` hours, by default the thirty
 days of a span. ``series`` takes what ``fit`` takes and loads no model: it prints the record the
@@ -25,6 +27,7 @@ environment and reads nothing of it:
         --with peft==0.18.1 python -I scripts/fleet_chronos2_adapted.py fit --farm F \\
         --hourly DIR (--fold N --folds K [--beside NAME DIR] | --other NAME DIR...) \\
         [--draws NAME=1/2 NAME=1/2] [--missions DIR --share 0.5] \\
+        [--synthetic physics --synthetic-share 1/8 --real-repeats 16 --network-models JSON] \\
         --until 2020-01-01 --arm ARM --out FITS/NAME [--rank 8 --steps 2000 ...]
     uv run ... scripts/fleet_chronos2_adapted.py answer --hourly DIR \\
         --cells DIR/answers-<label>.csv --fits FITS/NAME... --out DIR/<arm>-<label>.csv
@@ -43,6 +46,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from datetime import date
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +71,7 @@ from scripts.fleet_adaptation import (  # noqa: E402
     SPAN,
     FitRecord,
     Series,
+    Synthetic,
     TrainingSet,
     digest,
     refused,
@@ -85,6 +90,7 @@ from scripts.fleet_hours import (  # noqa: E402
     loaded_farm,
     parsed_axis,
 )
+from scripts.fleet_synthetic_systems import RESPONSES, file_digest, read_models  # noqa: E402
 
 RUNGS = {NBM: "_nbm", NBM_OWN: "_nbm_own"}
 # The library's own choice of adapted modules: every attention projection and the output layer.
@@ -286,6 +292,7 @@ def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
             farms[name] = another_farm(Path(directory), arguments.hourly)
         missions = {m: load(arguments.missions, m) for m in arguments.mission_names}
         draws = shares_of(arguments.draws or ())
+        synthetic = synthetic_of(arguments)
         trained = training_series(
             farms,
             left_out=left_out,
@@ -294,6 +301,7 @@ def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
             share=arguments.share,
             seed=arguments.seed,
             draws=draws or None,
+            synthetic=synthetic,
         )
     except ValueError as error:
         raise SystemExit(str(error)) from error
@@ -323,8 +331,37 @@ def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
         draws=tuple((farm, str(share)) for farm, share in sorted(draws.items())),
         repeats=trained.repeats,
         farm_series=trained.farm_series if draws else (),
+        synthetic=synthetic.response if synthetic else "",
+        synthetic_share=str(synthetic.share) if synthetic else "",
+        synthetic_series=trained.synthetic_series,
+        real_repeats=synthetic.repeats if synthetic else 0,
+        models_digest=file_digest(arguments.network_models) if arguments.network_models else "",
+        real_digest=digest(trained.real),
     )
     return record, trained
+
+
+def synthetic_of(arguments: argparse.Namespace) -> Synthetic | None:
+    """The synthetic systems asked for, or None.
+
+    Raises:
+        ValueError: If their share, repeats or network's fits are asked without a response, the
+            physics without the network's fits, or the share is not a fraction.
+    """
+    if not arguments.synthetic:
+        if arguments.synthetic_share or arguments.real_repeats or arguments.network_models:
+            raise ValueError("a share, repeats or the models are given with --synthetic")
+        return None
+    if arguments.synthetic == "physics" and not arguments.network_models:
+        raise ValueError("the physics randomises the models of --network-models")
+    if arguments.synthetic == "generic" and arguments.network_models:
+        raise ValueError("the generic systems read no models")
+    try:
+        share = Fraction(arguments.synthetic_share or "")
+    except (ValueError, ZeroDivisionError) as error:
+        raise ValueError(f"{arguments.synthetic_share!r} is no share") from error
+    models = tuple(read_models(arguments.network_models)) if arguments.network_models else ()
+    return Synthetic(arguments.synthetic, share, arguments.real_repeats or 1, models)
 
 
 def series(arguments: argparse.Namespace) -> None:
@@ -332,6 +369,7 @@ def series(arguments: argparse.Namespace) -> None:
     record, trained = read_for(arguments)
     print(json.dumps(asdict(record), indent=2))
     print(f"series {len(trained.series)} digest {digest(trained.series)}")
+    print(f"real {len(trained.real)} digest {record.real_digest}")
 
 
 def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
@@ -410,6 +448,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
             "--mission-names", nargs="*", default=[], help="e.g. ESA-Mission1 ESA-Mission2"
         )
         asked.add_argument("--share", type=float, default=0.5, help="the missions' series")
+        asked.add_argument("--synthetic", choices=RESPONSES, help="synthetic systems beside")
+        asked.add_argument("--synthetic-share", help="their share of the draws, e.g. 1/8")
+        asked.add_argument("--real-repeats", type=int, help="times the real series are handed")
+        asked.add_argument(
+            "--network-models", type=Path, help="thermal_network_audit's models of the farm"
+        )
         asked.add_argument("--until", required=True, help="the first day not read")
         asked.add_argument("--arm", required=True)
         asked.add_argument("--mode", choices=("lora", "full"), default="lora")

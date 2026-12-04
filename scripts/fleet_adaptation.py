@@ -12,6 +12,11 @@ before one cut, the hour the fit's cells start after. Two kinds of fit read a sy
 - a farm: another farm's turbines, in one arm two other farms', and in one arm the missions
   beside them.
 
+Beside a fold's turbines a fit may also read synthetic systems (``fleet_synthetic_systems.py``):
+the conditions of the spans it reads with drawn temperatures, at a declared share of the draws.
+The real series are then handed as many times over as asked, the same objects, so that the
+systems at that share are many and each is drawn seldom; the real draws keep their mix.
+
 A cell is answered from at most the thirty days since its turbine's start, so a history is cut
 into spans of thirty days and the hour after, each a series: a training draw then reads the
 hours from a span's start, as a cell reads those from its turbine's start, and the forecaster's
@@ -50,6 +55,13 @@ from scripts.fleet_hours import (
     Turbine,
     hour_of,
     parsed_axis,
+)
+from scripts.fleet_synthetic_systems import (
+    RESPONSES,
+    TurbineModels,
+    conditions_read,
+    of_turbines,
+    synthetic_series,
 )
 
 Floats = NDArray[np.float64]
@@ -199,6 +211,13 @@ class FitRecord:
             farms are drawn by their series alike.
         repeats: The times each farm's series were handed to bring it there.
         farm_series: Each farm's series, each counted once.
+        synthetic: The synthetic systems' response, ``physics`` or ``generic``; empty for none.
+        synthetic_share: Their share of the draws, as ``"1/8"``.
+        synthetic_series: The systems drawn.
+        real_repeats: The times the real series were handed beside them.
+        models_digest: The digest of the file of fitted models the physics randomised.
+        real_digest: The digest of the real series, each once, in order: equal to ``digest`` of
+            a fit that read them alone, so two fits read the same farm when it agrees.
     """
 
     name: str
@@ -226,6 +245,12 @@ class FitRecord:
     draws: tuple[tuple[str, str], ...] = ()
     repeats: tuple[tuple[str, int], ...] = ()
     farm_series: tuple[tuple[str, int], ...] = ()
+    synthetic: str = ""
+    synthetic_share: str = ""
+    synthetic_series: int = 0
+    real_repeats: int = 0
+    models_digest: str = ""
+    real_digest: str = ""
 
     def write(self, directory: Path) -> None:
         (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")
@@ -333,6 +358,8 @@ class TrainingSet:
         mission_series: The missions' series.
         farm_series: Each farm's series, each counted once.
         repeats: The times each farm's series are handed; empty with no share declared.
+        synthetic_series: The synthetic systems drawn.
+        real: The real series, each once, in order.
     """
 
     series: list[Series]
@@ -341,6 +368,34 @@ class TrainingSet:
     mission_series: int
     farm_series: tuple[tuple[str, int], ...] = ()
     repeats: tuple[tuple[str, int], ...] = ()
+    synthetic_series: int = 0
+    real: tuple[Series, ...] = ()
+
+
+@dataclass(frozen=True)
+class Synthetic:
+    """The synthetic systems a fit reads beside its real series.
+
+    Attributes:
+        response: ``physics`` or ``generic`` (``fleet_synthetic_systems.RESPONSES``).
+        share: Their share of the draws.
+        repeats: The times the real series are handed beside them.
+        models: The turbines' own fitted models and noise the physics randomises; only those of
+            the turbines read are taken.
+    """
+
+    response: str
+    share: Fraction
+    repeats: int
+    models: tuple[TurbineModels, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.response not in RESPONSES:
+            raise ValueError(f"no response {self.response!r}; one of {RESPONSES}")
+        if not 0 < self.share < 1:
+            raise ValueError(f"synthetic systems cannot take a share of {self.share}")
+        if not 1 <= self.repeats <= MOST_REPEATS:
+            raise ValueError(f"the real series are handed 1 to {MOST_REPEATS} times")
 
 
 def training_series(
@@ -352,24 +407,30 @@ def training_series(
     share: float = 0.0,
     seed: int = 1,
     draws: Mapping[str, Fraction] | None = None,
+    synthetic: Synthetic | None = None,
 ) -> TrainingSet:
     """Every series a fit reads.
 
     ``farms`` holds each farm's turbines by the farm's name; ``left_out`` names the turbines
     that must not be read, as ``<farm>/<name>``. The missions' series, drawn by ``seed``, are
     ``share`` of all. With ``draws``, each farm's declared share of the draws, a farm's series
-    are handed as many times over as ``repeats_of`` finds.
+    are handed as many times over as ``repeats_of`` finds. With ``synthetic``, the real series
+    are handed ``repeats`` times and synthetic systems on their conditions, drawn by ``seed``,
+    are the declared share of all.
 
     Raises:
         ValueError: If the cut lies past the years read, a turbine left out is not loaded, a
             turbine held unread is handed, the share is outside (0, 1) with missions, the
             missions hold too few series for it, shares of the draws are declared beside
-            missions, or the farms cannot be brought to their shares.
+            missions, the farms cannot be brought to their shares, or synthetic systems are
+            asked beside missions, shares of the draws or more than one farm.
     """
     if until > READ_UNTIL:
         raise ValueError(f"a fit may read nothing from {READ_UNTIL}, not until {until}")
     if draws and missions:
         raise ValueError("shares of the draws are declared for farms alone, not beside missions")
+    if synthetic and (draws or missions or len(farms) != 1):
+        raise ValueError("synthetic systems are read beside one farm's turbines alone")
     loaded = {f"{farm}/{t.name}" for farm, turbines in farms.items() for t in turbines}
     absent = sorted(set(left_out) - loaded)
     if absent:
@@ -394,12 +455,20 @@ def training_series(
         # The same series handed again, not a copy: the forecaster's side prepares it once.
         handed = [one for farm, made in by_farm.items() for one in made * repeats[farm]]
         return TrainingSet(
-            handed, tuple(read), len(handed), 0, counted, tuple(sorted(repeats.items()))
+            handed,
+            tuple(read),
+            len(handed),
+            0,
+            counted,
+            tuple(sorted(repeats.items())),
+            real=tuple(one for made in by_farm.values() for one in made),
         )
     series = [one for made in by_farm.values() for one in made]
     own = len(series)
+    if synthetic:
+        return beside_synthetic(series, tuple(read), counted, synthetic, seed)
     if not missions:
-        return TrainingSet(series, tuple(read), own, 0, counted)
+        return TrainingSet(series, tuple(read), own, 0, counted, real=tuple(series))
     if not 0 < share < 1:
         raise ValueError(f"the missions cannot take a share of {share}")
     pool = [one for name in sorted(missions) for one in mission_series(missions[name])]
@@ -407,7 +476,49 @@ def training_series(
     if wanted > len(pool):
         raise ValueError(f"the missions hold {len(pool)} series, not the {wanted} wanted")
     drawn = np.sort(np.random.default_rng(seed).choice(len(pool), wanted, replace=False))
-    return TrainingSet(series + [pool[n] for n in drawn], tuple(read), own, wanted, counted)
+    return TrainingSet(
+        series + [pool[n] for n in drawn], tuple(read), own, wanted, counted, real=tuple(series)
+    )
+
+
+def beside_synthetic(
+    real: list[Series],
+    read: tuple[str, ...],
+    counted: tuple[tuple[str, int], ...],
+    synthetic: Synthetic,
+    seed: int,
+) -> TrainingSet:
+    """The real series handed ``repeats`` times and synthetic systems at their share of all.
+
+    The physics randomises the models of the turbines read alone, so a system holds nothing of
+    a turbine the fit must not read.
+
+    Raises:
+        ValueError: If no real series is read, or none reads every condition.
+    """
+    if not real:
+        raise ValueError("no real series to take the synthetic systems' conditions from")
+    handed = len(real) * synthetic.repeats
+    wanted = round(synthetic.share * handed / (1 - synthetic.share))
+    names = [turbine.partition("/")[2] for turbine in read]
+    models = of_turbines(synthetic.models, names) if synthetic.response == "physics" else None
+    # Only spans that read every condition for a span's worth of hours lend their conditions.
+    lending = [one for one in real if conditions_read(one, LEAST_READ)]
+    if not lending:
+        raise ValueError("no real series reads every condition to lend the synthetic systems")
+    drawn = synthetic_series(
+        lending, response=synthetic.response, count=wanted, seed=seed, models=models
+    )
+    # The same series handed again, not a copy: the forecaster's side prepares it once.
+    return TrainingSet(
+        real * synthetic.repeats + drawn,
+        read,
+        handed,
+        0,
+        counted,
+        synthetic_series=wanted,
+        real=tuple(real),
+    )
 
 
 def refused(record: FitRecord, cells: Iterable[Key]) -> list[str]:
