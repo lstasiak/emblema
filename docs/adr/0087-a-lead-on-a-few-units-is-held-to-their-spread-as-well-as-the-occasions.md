@@ -1,6 +1,6 @@
 # ADR-0087: A lead read on a few units is held to the spread between the units as well as over the occasions they share
 
-- Status: proposed
+- Status: accepted (2026-12-06)
 - Date: 2026-12-06
 - Extends ADR-0032; departs from it in the interval's form and where the repeats' spread enters
 
