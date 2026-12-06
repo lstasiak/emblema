@@ -57,7 +57,18 @@ PIECE = re.compile(r"[A-Za-z0-9_.-]+")
 # checkpoint, go back, so that a fit can be answered again without being run again.
 WEIGHTS = ("*/model.safetensors", "*.bin", "*.pt", "*.pth")
 ADAPTERS = "adapter_model.safetensors"
-FORECASTER = ("chronos-forecasting==2.3.2", "peft==0.18.1")
+# The forecaster's package and what its fit runs on, at the versions the fits compared with one
+# another ran: the machine's image moves them between sessions otherwise.
+FORECASTER = (
+    "chronos-forecasting==2.3.2",
+    "peft==0.18.1",
+    "transformers==5.23.0",
+    "accelerate==1.16.0",
+)
+# Two to a line, so the cell's lines stay within what its lint allows.
+_FORECASTER_LINES = " \\\n    ".join(
+    " ".join(FORECASTER[n : n + 2]) for n in range(0, len(FORECASTER), 2)
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -149,7 +160,7 @@ def cell_of(plan: AdaptationPlan) -> str:
         head(
             COLAB, title="Fine-tune the forecaster.", name=plan.name, commit=plan.commit, extras=""
         ),
-        _INPUTS.replace("@INPUTS@", plan.inputs).replace("@FORECASTER@", " ".join(FORECASTER)),
+        _INPUTS.replace("@INPUTS@", plan.inputs).replace("@FORECASTER@", _FORECASTER_LINES),
         heredoc("fits", [line for piece in plan.fits for line in wrapped(piece)]),
         heredoc("answers", [line for piece in plan.answers for line in wrapped(piece)]),
         MPS if plan.per_card > 1 else "",
