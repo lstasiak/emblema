@@ -362,6 +362,30 @@ class InvalidUncertaintyDecompositionError(EvaluationError, ValueError):
     """A decomposition's intervals are stated at different levels, or a share is not one."""
 
 
+class InvalidStudentTError(EvaluationError, ValueError):
+    """A t distribution's degrees are out of range, or it is asked for no number or no share."""
+
+
+class InvalidCrossedUnitsError(EvaluationError, ValueError):
+    """Crossed units hold a blank name, no member or cell, one twice, or a cell without sums."""
+
+
+class InvalidCrossedGroupReadingError(EvaluationError, ValueError):
+    """A group's reading holds a blank name, a unit twice, or a log ratio that is not finite."""
+
+
+class InvalidCrossedUnitBootstrapError(EvaluationError, ValueError):
+    """A crossed bootstrap's settings are out of range, or its groups leave no spread to read."""
+
+
+class InvalidCrossedUnitReadingError(EvaluationError, ValueError):
+    """A crossed reading holds a figure out of range, or is asked for a level outside (0, 1)."""
+
+
+class InvalidCrossedUnitRulesError(EvaluationError, ValueError):
+    """Crossed-unit rules state a level or a least gain out of range, or judge an empty row."""
+
+
 class InvalidRemainingLifeMetricsError(EvaluationError, ValueError):
     pass
 

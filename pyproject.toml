@@ -115,7 +115,7 @@ dev = [
     "inflate64>=1.0.4",
     "matplotlib>=3.10",
     "typing-extensions>=4.7",
-    # The reference the spectral features are checked against.
+    # The reference the spectral features and the t distribution are checked against.
     "scipy>=1.14",
     # What the API's test client speaks.
     "httpx>=0.27",
