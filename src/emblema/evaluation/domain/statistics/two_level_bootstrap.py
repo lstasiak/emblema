@@ -79,18 +79,18 @@ class TwoLevelBootstrap:
             picked_repeats = draws.choices(range(count_repeats), k=count_repeats)
             picked_units = draws.choices(range(count_units), k=count_units)
             reductions.append(
-                _rmse(control_squared, control_windows, picked_repeats, picked_units)
-                - _rmse(candidate_squared, candidate_windows, picked_repeats, picked_units)
+                self._rmse(control_squared, control_windows, picked_repeats, picked_units)
+                - self._rmse(candidate_squared, candidate_windows, picked_repeats, picked_units)
             )
         return reductions
 
-
-def _rmse(
-    squared: Sequence[Sequence[float]],
-    windows: Sequence[Sequence[int]],
-    repeats: Sequence[int],
-    units: Sequence[int],
-) -> float:
-    total = sum(squared[repeat][unit] for repeat in repeats for unit in units)
-    count = sum(windows[repeat][unit] for repeat in repeats for unit in units)
-    return sqrt(total / count)
+    @staticmethod
+    def _rmse(
+        squared: Sequence[Sequence[float]],
+        windows: Sequence[Sequence[int]],
+        repeats: Sequence[int],
+        units: Sequence[int],
+    ) -> float:
+        total = sum(squared[repeat][unit] for repeat in repeats for unit in units)
+        count = sum(windows[repeat][unit] for repeat in repeats for unit in units)
+        return sqrt(total / count)

@@ -83,14 +83,16 @@ class PairedUnitBootstrap:
         """The percentile interval at this bootstrap's level over ``ascending`` reductions."""
         tail = (1.0 - self.level) / 2.0
         return BootstrapInterval(
-            low=_quantile(ascending, tail), high=_quantile(ascending, 1.0 - tail), level=self.level
+            low=self._quantile(ascending, tail),
+            high=self._quantile(ascending, 1.0 - tail),
+            level=self.level,
         )
 
-
-def _quantile(ascending: Sequence[float], share: float) -> float:
-    """The value ``share`` of the way through ``ascending``, interpolated between neighbours."""
-    position = share * (len(ascending) - 1)
-    lower = int(position)
-    upper = min(lower + 1, len(ascending) - 1)
-    weight = position - lower
-    return ascending[lower] * (1.0 - weight) + ascending[upper] * weight
+    @staticmethod
+    def _quantile(ascending: Sequence[float], share: float) -> float:
+        """The value ``share`` of the way through ``ascending``, interpolated between neighbours."""
+        position = share * (len(ascending) - 1)
+        lower = int(position)
+        upper = min(lower + 1, len(ascending) - 1)
+        weight = position - lower
+        return ascending[lower] * (1.0 - weight) + ascending[upper] * weight

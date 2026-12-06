@@ -74,7 +74,7 @@ class CampaignVerdict:
         spent = (
             "every window, no label spent"
             if self.measure is ErrorMeasure.PR_AUC_SHORTFALL
-            else _labels(endpoint.budget)
+            else self._labels(endpoint.budget)
         )
         found = f"at {spent} {self._finding()}{self._spread_clause()})"
         if endpoint.verdict is ComparisonVerdict.CONFIRMED:
@@ -143,11 +143,11 @@ class CampaignVerdict:
         held = [c.budget for c in along if c.verdict is ComparisonVerdict.DISTINGUISHABLE]
         lost = [c.budget for c in along if c.verdict is not ComparisonVerdict.DISTINGUISHABLE]
         if held and lost:
-            where = f"at {_spoken(held)}, not at {_spoken(lost)}"
+            where = f"at {self._spoken(held)}, not at {self._spoken(lost)}"
         elif held:
-            where = f"at each of them ({_spoken(held)})"
+            where = f"at each of them ({self._spoken(held)})"
         else:
-            where = f"at none of them ({_spoken(lost)})"
+            where = f"at none of them ({self._spoken(lost)})"
         return (
             f"; among the other budgets the advantage of {self.endpoint.candidate} holds under "
             f"the family's correction and above the floor {where}"
@@ -168,15 +168,15 @@ class CampaignVerdict:
             return "Test side; final."
         return "Validation side; preliminary."
 
+    @staticmethod
+    def _labels(budget: LabelBudget) -> str:
+        """A budget read aloud: ``200 labels``, or ``every label`` for the full set."""
+        return "every label" if budget.windows is None else f"{budget.windows} labels"
 
-def _labels(budget: LabelBudget) -> str:
-    """A budget read aloud: ``200 labels``, or ``every label`` for the full set."""
-    return "every label" if budget.windows is None else f"{budget.windows} labels"
-
-
-def _spoken(budgets: Sequence[LabelBudget]) -> str:
-    """Budgets read aloud as a list: ``50``, ``50 and 200``, ``50, 200 and the full label set``."""
-    texts = ["the full label set" if b.windows is None else str(b.windows) for b in budgets]
-    if len(texts) == 1:
-        return texts[0]
-    return f"{', '.join(texts[:-1])} and {texts[-1]}"
+    @staticmethod
+    def _spoken(budgets: Sequence[LabelBudget]) -> str:
+        """Budgets read aloud: ``50``, ``50 and 200``, ``50, 200 and the full label set``."""
+        texts = ["the full label set" if b.windows is None else str(b.windows) for b in budgets]
+        if len(texts) == 1:
+            return texts[0]
+        return f"{', '.join(texts[:-1])} and {texts[-1]}"

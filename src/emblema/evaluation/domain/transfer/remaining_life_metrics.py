@@ -89,26 +89,27 @@ class RemainingLifeMetrics:
                 last[row.window.unit] = row
         return cls(
             windows=len(rows),
-            rmse=_rmse(rows),
-            rmse_below_ceiling=_rmse(below) if below else None,
-            last_window_rmse=_rmse(last.values()),
-            alpha_lambda_accuracy=sum(1 for row in rows if _within_a_fifth(row)) / len(rows),
-            asymmetric_score=sum(_score(row.predicted - row.target) for row in rows) / len(rows),
+            rmse=cls._rmse(rows),
+            rmse_below_ceiling=cls._rmse(below) if below else None,
+            last_window_rmse=cls._rmse(last.values()),
+            alpha_lambda_accuracy=sum(1 for row in rows if cls._within_a_fifth(row)) / len(rows),
+            asymmetric_score=sum(cls._score(row.predicted - row.target) for row in rows)
+            / len(rows),
         )
 
+    @staticmethod
+    def _rmse(rows: Iterable[WindowPrediction]) -> float:
+        rows = tuple(rows)
+        return sqrt(sum(row.squared_error for row in rows) / len(rows))
 
-def _rmse(rows: Iterable[WindowPrediction]) -> float:
-    rows = tuple(rows)
-    return sqrt(sum(row.squared_error for row in rows) / len(rows))
+    @staticmethod
+    def _within_a_fifth(row: WindowPrediction) -> bool:
+        return abs(row.predicted - row.target) <= 0.2 * row.target
 
-
-def _within_a_fifth(row: WindowPrediction) -> bool:
-    return abs(row.predicted - row.target) <= 0.2 * row.target
-
-
-def _score(late_by: float) -> float:
-    """The benchmark's penalty for one answer: an early one decays over 13, a late one over 10."""
-    try:
-        return exp(-late_by / 13.0) - 1.0 if late_by < 0.0 else exp(late_by / 10.0) - 1.0
-    except OverflowError:
-        return inf
+    @staticmethod
+    def _score(late_by: float) -> float:
+        """The benchmark's penalty for one answer: an early one decays over 13, a late over 10."""
+        try:
+            return exp(-late_by / 13.0) - 1.0 if late_by < 0.0 else exp(late_by / 10.0) - 1.0
+        except OverflowError:
+            return inf

@@ -66,7 +66,9 @@ class PairedUnitErrors:
             InvalidPairedUnitErrorsError: If a side has no repeat, its repeats disagree about
                 the units, or the two sides do not pair.
         """
-        return cls(control=_summed(control, "control"), candidate=_summed(candidate, "candidate"))
+        return cls(
+            control=cls._summed(control, "control"), candidate=cls._summed(candidate, "candidate")
+        )
 
     @property
     def units(self) -> tuple[UnitKey, ...]:
@@ -107,34 +109,34 @@ class PairedUnitErrors:
         return [self.reduction_over(picks) for picks in draws]
 
     def error_control_over(self, picks: Sequence[int]) -> float:
-        return _rmse_over(self.control, picks)
+        return self._rmse_over(self.control, picks)
 
     def error_candidate_over(self, picks: Sequence[int]) -> float:
-        return _rmse_over(self.candidate, picks)
+        return self._rmse_over(self.candidate, picks)
 
+    @staticmethod
+    def _rmse_over(errors: Sequence[UnitError], picks: Sequence[int]) -> float:
+        squared = sum(errors[pick].squared_error for pick in picks)
+        windows = sum(errors[pick].windows for pick in picks)
+        return sqrt(squared / windows)
 
-def _rmse_over(errors: Sequence[UnitError], picks: Sequence[int]) -> float:
-    squared = sum(errors[pick].squared_error for pick in picks)
-    windows = sum(errors[pick].windows for pick in picks)
-    return sqrt(squared / windows)
-
-
-def _summed(repeats: Sequence[Sequence[UnitError]], side: str) -> tuple[UnitError, ...]:
-    if not repeats:
-        raise InvalidPairedUnitErrorsError(f"the {side} side has no repeat to pool")
-    first = tuple(repeats[0])
-    units = tuple(error.unit for error in first)
-    squared = [error.squared_error for error in first]
-    windows = [error.windows for error in first]
-    for repeat in repeats[1:]:
-        if tuple(error.unit for error in repeat) != units:
-            raise InvalidPairedUnitErrorsError(
-                f"the repeats of the {side} side disagree about the units"
-            )
-        for index, error in enumerate(repeat):
-            squared[index] += error.squared_error
-            windows[index] += error.windows
-    return tuple(
-        UnitError(unit=unit, squared_error=total, windows=count)
-        for unit, total, count in zip(units, squared, windows, strict=True)
-    )
+    @staticmethod
+    def _summed(repeats: Sequence[Sequence[UnitError]], side: str) -> tuple[UnitError, ...]:
+        if not repeats:
+            raise InvalidPairedUnitErrorsError(f"the {side} side has no repeat to pool")
+        first = tuple(repeats[0])
+        units = tuple(error.unit for error in first)
+        squared = [error.squared_error for error in first]
+        windows = [error.windows for error in first]
+        for repeat in repeats[1:]:
+            if tuple(error.unit for error in repeat) != units:
+                raise InvalidPairedUnitErrorsError(
+                    f"the repeats of the {side} side disagree about the units"
+                )
+            for index, error in enumerate(repeat):
+                squared[index] += error.squared_error
+                windows[index] += error.windows
+        return tuple(
+            UnitError(unit=unit, squared_error=total, windows=count)
+            for unit, total, count in zip(units, squared, windows, strict=True)
+        )
