@@ -25,7 +25,9 @@ A reading names further bars and answers of its own:
   group of the maker's temperatures too, and on every temperature but those named, as where one
   temperature's scale carries much of a window's loss;
 - ``--drop-exact``: a window an answer hits exactly, which leaves no ratio, left out of that
-  comparison and counted in its row, as a group's windows always are.
+  comparison and counted in its row, as a group's windows always are;
+- ``--standing DIR``: the windows of hours a turbine's record stood still, by the hourly means
+  in ``DIR``, left out of every comparison and counted once.
 
     uv run scripts/fleet_adaptation_reading.py --cells DIR --farm kelmarsh \\
         --kinds answers local chronos2 trees-pilot adapted_fleet \\
@@ -58,6 +60,7 @@ from scripts.fleet_cold_start_reading import (  # noqa: E402
     comparison_rows,
     loss_rows,
     restricted,
+    without_standing,
 )
 from scripts.fleet_hours import LAYOUTS, Layout  # noqa: E402
 from scripts.history_forecast_reading import markdown, write  # noqa: E402
@@ -203,6 +206,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         action="store_true",
         help="leave a window an answer hits exactly out of that comparison, and count it",
     )
+    parser.add_argument(
+        "--standing",
+        type=Path,
+        metavar="DIR",
+        help="leave out the windows of hours a record stood still, by the hourly means in DIR",
+    )
     parser.add_argument("--resamples", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", type=Path, required=True)
@@ -215,6 +224,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     days = [
         with_means(d, means) for d in verdict_days(arguments.cells, arguments.farm, arguments.kinds)
     ]
+    if arguments.standing:
+        left = [without_standing(d, arguments.standing) for d in days]
+        days = [d for d, _ in left]
+        print(f"{sum(still for _, still in left)} windows of hours a record stood still left out")
     day = pooled(days)
     pairs = [tuple(pair) for pair in arguments.compare]
     rows: list[dict[str, object]] = []

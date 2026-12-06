@@ -22,6 +22,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 Floats = NDArray[np.float64]
+Ints = NDArray[np.int64]
 
 
 @dataclass(frozen=True)
@@ -211,6 +212,7 @@ SIEMENS = Layout(
                 "wtc_GFilB1Tm_mean",
                 "wtc_GFilB2Tm_mean",
                 "wtc_GFilB3Tm_mean",
+                "wtc_DeltaTmp_mean",
             ),
         ),
         (
@@ -225,7 +227,6 @@ SIEMENS = Layout(
                 "wtc_NacelTmp_mean",
             ),
         ),
-        ("unnamed", ("wtc_DeltaTmp_mean",)),
     ),
 )
 LAYOUTS = (SENVION, SIEMENS)
@@ -263,9 +264,9 @@ SIEMENS_AS_SENVION = {
     "wtc_GFilB1Tm_mean": "Transformer temperature",
     "wtc_GFilB2Tm_mean": "Transformer temperature",
     "wtc_GFilB3Tm_mean": "Transformer temperature",
-    # Cabinets, by the one cabinet Senvion reads; a brake that seldom heats and an average whose
-    # meaning was unknown when this was written (the delta modules in the tower), by the air
-    # around them.
+    # Cabinets, by the one cabinet Senvion reads; a brake that seldom heats and the converter's
+    # delta modules, by the air around them. The modules' pair was set before the publisher
+    # named the signal and stays, so that earlier readings repeat; their group follows the name.
     "wtc_A1ExtTmp_mean": "Temp. top box",
     "wtc_A3LefTmp_mean": "Temp. top box",
     "wtc_A3RigTmp_mean": "Temp. top box",
@@ -457,6 +458,24 @@ def loaded(directory: Path, turbines: Sequence[str]) -> list[Turbine]:
         values = np.full((end, len(layout.channels)), np.nan)
         values[hours] = means[:, [channels.index(c) for c in layout.channels]]
         out.append(Turbine(name, values, layout))
+    return out
+
+
+def standing(directory: Path, turbine: str) -> Ints:
+    """The hours of a turbine's record that repeat the hour before on every channel it holds.
+
+    A record that stands still holds no reading of its own, and an answer that repeats the last
+    hour hits it exactly. The first hour of such a stretch is a reading; those that repeat it
+    are not. Every channel the turbine ever reads must read in both hours: taken over the
+    channels that happen to read, a farm whose slow signals read alone for an hour would lose
+    thousands of hours no record stood still in.
+    """
+    with np.load(directory / f"hourly-{turbine}.npz") as arrays:
+        hours, means = arrays["hours"], arrays["means"]
+    # A channel the turbine never reads repeats nothing, and would hide every hour that stands.
+    means = means[:, ~np.isnan(means).all(axis=0)]
+    repeats = np.all(means[1:] == means[:-1], axis=1) & (np.diff(hours) == 1)
+    out: Ints = hours[1:][repeats].astype(np.int64)
     return out
 
 
