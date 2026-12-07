@@ -79,7 +79,7 @@ from emblema.evaluation.domain.statistics.crossed_units import (  # noqa: E402
 from emblema.evaluation.domain.statistics.student_t import StudentT  # noqa: E402
 from scripts.cold_start_reading import Day, pooled  # noqa: E402
 from scripts.fleet_adaptation_reading import (  # noqa: E402
-    BARS,
+    unanswered,
     verdict_days,
     widened,
     with_means,
@@ -92,7 +92,6 @@ from scripts.fleet_cold_start_cells import (  # noqa: E402
     systematic_starts,
 )
 from scripts.fleet_cold_start_reading import (  # noqa: E402
-    NBM_ALONE,
     Comparison,
     compared_windows,
     without_standing,
@@ -166,6 +165,10 @@ SETTINGS = {
 # How the turbines of a simulated farm differ: not at all, normally, or as two kinds, a quarter
 # of them far below the rest, which is how one validation row read.
 TURBINE_KINDS = ("alike", "normal", "two kinds")
+# The simulation's layout: the windows a turbine holds on one verdict day of a start, and how
+# far under the others the first of several farms lies on the log ratio.
+WINDOWS_A_DAY = 8
+FARM_GAP = 0.15
 
 
 def month_of(start: date) -> str:
@@ -329,13 +332,7 @@ def crossed(
             the fleet reading's, which would quietly weaken the bar; or the comparison reads no
             cell.
     """
-    required = [
-        member
-        for name in against
-        for member in BARS.get(name, (name,))
-        if name not in BARS or member not in NBM_ALONE
-    ]
-    absent = sorted(member for member in required if member not in day.answers)
+    absent = unanswered(day, against)
     if absent:
         raise ValueError(f"{group}: no file answers the bar's {absent}")
     bar = "the bar"
@@ -479,13 +476,10 @@ class Spreads:
 
 
 def laid_out(
-    layout: Mapping[str, Mapping[str, Years]], windows: int = 8
+    layout: Mapping[str, Mapping[str, Years]],
 ) -> dict[str, dict[str, list[tuple[str, int]]]]:
-    """Per farm and turbine, the months of its starts and the windows each start holds.
-
-    ``windows`` is how many a turbine holds on one verdict day of a start.
-    """
-    per_start = windows * len(VERDICT_DAYS)
+    """Per farm and turbine, the months of its starts and the windows each start holds."""
+    per_start = WINDOWS_A_DAY * len(VERDICT_DAYS)
     out: dict[str, dict[str, list[tuple[str, int]]]] = {}
     for farm, turbines in layout.items():
         starts = systematic_starts(farm_seed(1, farm), HELD_YEARS)
@@ -572,30 +566,28 @@ def simulation_rows(
     draws: int,
     resamples: int,
     seed: int,
-    least_gain: float = 0.8,
-    alpha: float = 0.025,
     family: int = 4,
-    farm_gap: float = 0.15,
     spreads: Spreads | None = None,
 ) -> list[dict[str, object]]:
     """How often the interval confirms a lead and a gain where the true ratio is each of ``truths``.
 
-    The truth is the mean over the turbines of their farms' levels, the first farm ``farm_gap``
+    The truth is the mean over the turbines of their farms' levels, the first farm ``FARM_GAP``
     under the others on the log ratio; each made-up reading lies off it by the mean of its fits,
-    whose variance the bootstrap is given. ``lead`` counts upper edges under one at ``alpha``
-    and ``gain`` those at or under ``least_gain``; ``_in_family`` the same at ``alpha`` over
-    ``family``, the strictest level a row of the family is held to. ``upper_over_point`` is the
+    whose variance the bootstrap is given. ``lead`` counts upper edges under one at the rules'
+    level and ``gain`` those at or under their least gain; ``_in_family`` the same at that level
+    over ``family``, the strictest a row of the family is held to. ``upper_over_point`` is the
     mean ratio of the upper edge to the point. Beside them, how often either spread alone would
     have confirmed the lead: the months' under the normal distribution, as an interval over
     starts drawn again reads, and the turbines' under Student's t.
     """
     layout, spreads = laid_out(HELD_LAYOUTS[name]), spreads or Spreads()
     counts = [len(held) for held in layout.values()]
-    offsets = [-farm_gap if n == 0 and len(counts) > 1 else 0.0 for n in range(len(counts))]
+    offsets = [-FARM_GAP if n == 0 and len(counts) > 1 else 0.0 for n in range(len(counts))]
     shift = sum(c * o for c, o in zip(counts, offsets, strict=True)) / sum(counts)
-    alone, strict = 1 - 2 * alpha, 1 - 2 * alpha / family
-    normal = NormalDist().inv_cdf(1 - alpha)
-    student = StudentT(degrees=sum(counts) - 1).quantile(1 - alpha)
+    rules = CrossedUnitRules()
+    alone, strict = rules.interval_level, 1 - 2 * rules.alpha / family
+    normal = NormalDist().inv_cdf(1 - rules.alpha)
+    student = StudentT(degrees=sum(counts) - 1).quantile(1 - rules.alpha)
     fit_spread = spreads.fits / spreads.repeats**0.5
     rows: list[dict[str, object]] = []
     for truth in truths:
@@ -611,8 +603,8 @@ def simulation_rows(
             upper, upper_strict = reading.edges(alone)[1], reading.edges(strict)[1]
             lead += upper < 0
             lead_strict += upper_strict < 0
-            gain += upper <= log(least_gain)
-            gain_strict += upper_strict <= log(least_gain)
+            gain += upper <= rules.gain_bound
+            gain_strict += upper_strict <= rules.gain_bound
             width += exp(upper - reading.log_ratio)
             by_dates += reading.log_ratio + normal * reading.occasion_variance**0.5 < 0
             by_turbines += reading.log_ratio + student * reading.unit_variance**0.5 < 0

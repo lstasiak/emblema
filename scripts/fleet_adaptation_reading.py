@@ -39,7 +39,7 @@ Reads ``<kind>-<farm>-N<days>.csv`` for each kind and verdict day from ``--cells
 
 import argparse
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -115,6 +115,22 @@ def widened(members: Sequence[str]) -> tuple[str, ...]:
     return tuple(name for member in members for name in BARS.get(member, (member,)))
 
 
+def unanswered(
+    day: Day, names: Iterable[str], bars: Mapping[str, tuple[str, ...]] = BARS
+) -> list[str]:
+    """Those of ``names`` no file answers, a bar standing for the members it adds.
+
+    A member a bar adds to the fleet reading's must be there, or the bar would quietly shrink.
+    """
+    wanted = {
+        member
+        for name in names
+        for member in bars.get(name, (name,))
+        if name not in bars or member not in NBM_ALONE
+    }
+    return sorted(wanted - set(day.answers))
+
+
 def compared(
     day: Day,
     pairs: Sequence[tuple[str, str]],
@@ -137,10 +153,7 @@ def compared(
     if bars and set(bars) & set(BARS):
         raise ValueError(f"{sorted(set(bars) & set(BARS))} name bars already")
     every = {**BARS, **(bars or {})}
-    named = [name for pair in pairs for name in pair if name not in every]
-    # A member a bar adds to the fleet reading's must be there, or the bar would quietly shrink.
-    added = [m for pair in pairs if pair[1] in every for m in every[pair[1]] if m not in NBM_ALONE]
-    absent = sorted({name for name in (*named, *added) if name not in day.answers})
+    absent = unanswered(day, (name for pair in pairs for name in pair), every)
     if absent:
         raise ValueError(f"no file answers {absent}")
     comparisons = [Comparison(of, against, scope=of) for of, against in pairs]
