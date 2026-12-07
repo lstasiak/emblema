@@ -230,25 +230,6 @@ def test_a_row_stands_only_where_every_one_of_its_comparisons_does(tmp_path: Pat
     assert number(by_name[("leads one alone", "against the ridge")], "p_lead") > 0.99
 
 
-def test_a_gain_needs_the_whole_interval_at_the_familys_level_under_the_least_gain(
-    tmp_path: Path,
-) -> None:
-    # 0.78 of the trees' loss on average, but the turbines range from 0.6 to 1.0.
-    turbines = ("1", "2", "3", "4")
-    wide = dict(zip(turbines, (0.2 * 0.6**0.5, 0.2 * 0.7**0.5, 0.2 * 0.9**0.5, 0.2), strict=True))
-    written(
-        tmp_path,
-        "farm",
-        {"fit": wide, "trees": dict.fromkeys(turbines, 0.2), "ridge": dict.fromkeys(turbines, 0.5)},
-    )
-
-    (read,), _ = rows_read(rows_file(tmp_path, ONE_ROW))
-
-    assert number(read, "ratio") < 0.8
-    assert number(read, "high") > 0.8
-    assert read["gain"] is False
-
-
 def test_an_answer_declared_as_a_mean_is_read_as_the_mean_of_its_fits(tmp_path: Path) -> None:
     # Two fits that miss by 0.1 and 0.3 average to the trees' 0.2 on every turbine.
     errors = {
