@@ -20,6 +20,7 @@ from scripts.fleet_hours import (
     layout_of,
     loaded,
     loaded_farm,
+    standing,
 )
 from scripts.hill_of_towie_hours import TURBINES, held_unread
 from scripts.wind_fleet_audit import held_out
@@ -169,3 +170,30 @@ def test_the_farm_answered_is_refused_as_another_farm_under_any_path(tmp_path: P
     assert another_farm(other, own) == []
     with pytest.raises(ValueError, match="is the farm answered"):
         another_farm(tmp_path / "penmanshiel" / ".." / "kelmarsh", own)
+
+
+def test_the_hours_that_repeat_the_one_before_on_every_channel_stand_still(tmp_path: Path) -> None:
+    # Hours 5 to 7 repeat hour 4 whole; hour 9 repeats hour 8 on one channel alone; hour 12
+    # equals hour 10, which does not precede it directly.
+    hours = np.asarray([3, 4, 5, 6, 7, 8, 9, 10, 12])
+    means = np.asarray(
+        [
+            *([1.0, 2.0], [3.0, 4.0], [3.0, 4.0], [3.0, 4.0], [3.0, 4.0]),
+            *([5.0, 6.0], [5.0, 7.0], [8.0, 9.0], [8.0, 9.0]),
+        ],
+        dtype=np.float32,
+    )
+    np.savez(tmp_path / "hourly-T05.npz", hours=hours, means=means)
+
+    assert standing(tmp_path, "T05").tolist() == [5, 6, 7]
+
+
+def test_an_hour_that_holds_a_channel_unread_never_stands_still(tmp_path: Path) -> None:
+    # The second channel reads from the third hour on; the third never does, and is not asked.
+    means = np.asarray(
+        [[1.0, np.nan, np.nan], [1.0, np.nan, np.nan], [1.0, 2.0, np.nan], [1.0, 2.0, np.nan]],
+        dtype=np.float32,
+    )
+    np.savez(tmp_path / "hourly-1.npz", hours=np.arange(4), means=means)
+
+    assert standing(tmp_path, "1").tolist() == [3]

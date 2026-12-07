@@ -82,7 +82,7 @@ from scripts.fleet_cold_start_cells import (  # noqa: E402
     OWN_NBM,
     VERDICT_DAYS,
 )
-from scripts.fleet_hours import SENVION, Layout, parsed_axis  # noqa: E402
+from scripts.fleet_hours import SENVION, Layout, parsed_axis, standing  # noqa: E402
 from scripts.fleet_tree_answers import TREES  # noqa: E402
 from scripts.history_forecast_reading import interval, level_of, markdown, write  # noqa: E402
 from scripts.local_forecaster_answers import FLAT, FORECASTERS  # noqa: E402
@@ -177,10 +177,11 @@ LOSS_COLUMNS = ("farm", "days", "answer", "windows", "cells", "geometric_mean", 
 
 @dataclass(frozen=True)
 class Windows:
-    """A day's cells grouped into windows, one turbine's hour each, and each window's start."""
+    """A day's cells grouped into windows, one turbine's hour each: each window's start and axis."""
 
     index: Ints
     starts: Ints
+    axes: tuple[str, ...]
 
     @classmethod
     def of(cls, day: Day, cells: Cells) -> Windows:
@@ -191,7 +192,8 @@ class Windows:
         starts = np.asarray(
             [dates.index(parsed_axis(axis)[1]) for axis, _ in names], dtype=np.int64
         )
-        return cls(np.asarray([position[key] for key in keys], dtype=np.int64), starts)
+        index = np.asarray([position[key] for key in keys], dtype=np.int64)
+        return cls(index, starts, tuple(axis for axis, _ in names))
 
     def losses(self, errors: Floats) -> Floats:
         sums = np.bincount(self.index, weights=errors, minlength=len(self.starts))
@@ -219,6 +221,89 @@ def restricted(day: Day, keep: Cells) -> Day:
     )
 
 
+@dataclass(frozen=True)
+class Compared:
+    """One comparison's windows: the answer's loss and each of the bar's, where all answer.
+
+    Attributes:
+        cells: Which of the day's cells every side answers.
+        windows: Those cells' windows.
+        bar: The bar's members read, in order.
+        top: The answer's loss per window.
+        bottoms: Each member's loss per window.
+        kept: The windows that leave a ratio; all of them unless windows hit exactly are dropped.
+        left_out: What the comparison leaves out, for its row.
+    """
+
+    cells: Cells
+    windows: Windows
+    bar: tuple[str, ...]
+    top: Floats
+    bottoms: tuple[Floats, ...]
+    kept: Cells
+    left_out: tuple[str, ...]
+
+
+def without_standing(day: Day, hourly: Path) -> tuple[Day, int]:
+    """The day without the windows of hours a turbine's record stood still, and their number.
+
+    ``hourly`` holds the turbines' hourly means, which say where a record repeats itself on
+    every channel (``fleet_hours.standing``); such an hour is no reading to be scored against.
+    """
+    still = {
+        turbine: set(standing(hourly, turbine).tolist())
+        for turbine in {parsed_axis(k[1])[0] for k in day.keys}
+    }
+    keep = np.asarray([k[0] not in still[parsed_axis(k[1])[0]] for k in day.keys], dtype=bool)
+    dropped = {(k[1], k[0]) for k, kept in zip(day.keys, keep, strict=True) if not kept}
+    return (day if keep.all() else restricted(day, keep)), len(dropped)
+
+
+def compared_windows(
+    day: Day,
+    comparison: Comparison,
+    *,
+    bars: Mapping[str, tuple[str, ...]] = BARS,
+    drop_exact: bool = False,
+) -> tuple[Day, Compared] | None:
+    """The day within ``comparison``'s scope and its windows' losses, or nothing where none reads.
+
+    With ``drop_exact`` a window hit exactly is marked as not kept and counted in ``left_out``.
+    """
+    of, against = comparison.of, bars.get(comparison.against, (comparison.against,))
+    read = day
+    if comparison.scope:
+        if comparison.scope not in day.answers:
+            return None
+        read = restricted(day, day.covered([comparison.scope]))
+    if of not in read.answers or not read.keys:
+        return None
+    present = [a for a in against if a in read.answers]
+    bar = (
+        [a for a in present if a not in OWN_HISTORY or read.covered([a]).all()]
+        if comparison.against in bars
+        else present
+    )
+    left_out = [f"{a} {read.covered([a]).mean():.3f}" for a in present if a not in bar]
+    if not bar:
+        return None
+    cells = read.covered([of, *bar])
+    if not cells.any():
+        return None
+    unanswered = 1.0 - cells.sum() / read.covered([of]).sum()
+    if unanswered > 0:
+        left_out.append(f"{unanswered:.3f} of the cells unanswered by the bar")
+    windows = Windows.of(read, cells)
+    top = windows.losses((read.answers[of][cells] - read.target[cells]) ** 2)
+    bottoms = tuple(windows.losses((read.answers[a][cells] - read.target[cells]) ** 2) for a in bar)
+    kept = np.all([top > 0, *(b > 0 for b in bottoms)], axis=0)
+    if drop_exact and not kept.all():
+        left_out.append(f"{int((~kept).sum())} windows hit exactly")
+    else:
+        kept[:] = True
+    return read, Compared(cells, windows, tuple(bar), top, bottoms, kept, tuple(left_out))
+
+
 def comparison_rows(
     day: Day,
     comparisons: Sequence[Comparison],
@@ -244,52 +329,27 @@ def comparison_rows(
     """
     rows: list[dict[str, object]] = []
     for comparison in comparisons:
-        of, against = comparison.of, bars.get(comparison.against, (comparison.against,))
-        read = day
-        if comparison.scope:
-            if comparison.scope not in day.answers:
-                continue
-            read = restricted(day, day.covered([comparison.scope]))
-        if of not in read.answers or not read.keys:
+        found = compared_windows(day, comparison, bars=bars, drop_exact=drop_exact)
+        if found is None:
             continue
+        read, one = found
         named = comparison.against in bars
-        present = [a for a in against if a in read.answers]
-        bar = (
-            [a for a in present if a not in OWN_HISTORY or read.covered([a]).all()]
-            if named
-            else present
-        )
-        left_out = [f"{a} {read.covered([a]).mean():.3f}" for a in present if a not in bar]
-        if not bar:
-            continue
-        cells = read.covered([of, *bar])
-        if not cells.any():
-            continue
-        unanswered = 1.0 - cells.sum() / read.covered([of]).sum()
-        if unanswered > 0:
-            left_out.append(f"{unanswered:.3f} of the cells unanswered by the bar")
-        windows = Windows.of(read, cells)
-        error = (read.answers[of][cells] - read.target[cells]) ** 2
-        errors = [(read.answers[a][cells] - read.target[cells]) ** 2 for a in bar]
-        top, bottoms = windows.losses(error), [windows.losses(e) for e in errors]
-        kept = np.all([top > 0, *(b > 0 for b in bottoms)], axis=0)
-        if drop_exact and not kept.all():
-            left_out.append(f"{int((~kept).sum())} windows hit exactly")
-        else:
-            kept[:] = True
+        windows, kept, bar = one.windows, one.kept, one.bar
         counted = kept[windows.index]
         ratio, low, high, best = geometric(
-            top[kept],
-            [b[kept] for b in bottoms],
+            one.top[kept],
+            [b[kept] for b in one.bottoms],
             windows.weights(resamples, seed)[:, kept],
         )
-        cell_median = float(np.median(((error + EXACT) / (errors[best] + EXACT))[counted]))
+        error = (read.answers[comparison.of][one.cells] - read.target[one.cells]) ** 2
+        against = (read.answers[bar[best]][one.cells] - read.target[one.cells]) ** 2
+        cell_median = float(np.median(((error + EXACT) / (against + EXACT))[counted]))
         rows.append(
             {
                 "farm": day.mission,
                 "set": reading,
                 "days": day.days,
-                "of": of,
+                "of": comparison.of,
                 "against": (
                     f"{comparison.against}, best of {len(bar)}: {bar[best]}" if named else bar[0]
                 ),
@@ -300,7 +360,7 @@ def comparison_rows(
                 "low": low,
                 "high": high,
                 "cell_median": cell_median,
-                "left_out": "; ".join(left_out),
+                "left_out": "; ".join(one.left_out),
                 "level": (
                     level_of(low, high, least_gain)
                     if levels and comparison.verdict

@@ -7,6 +7,8 @@ from emblema.evaluation.domain.exceptions import (
     InvalidTwoLevelBootstrapError,
     InvalidUncertaintyDecompositionError,
 )
+from emblema.evaluation.domain.identifiers import UnitKey
+from emblema.evaluation.domain.scoring.unit_error import UnitError
 from emblema.evaluation.domain.statistics.bootstrap_interval import BootstrapInterval
 from emblema.evaluation.domain.statistics.paired_unit_bootstrap import PairedUnitBootstrap
 from emblema.evaluation.domain.statistics.paired_unit_errors import PairedUnitErrors
@@ -55,6 +57,24 @@ def test_a_single_repeat_has_no_outer_level_to_resample_and_adds_nothing() -> No
     )
 
     assert found.share_from_repeats == pytest.approx(0.0, abs=0.05)
+
+
+def test_a_drawn_repeat_weighs_by_its_own_windows() -> None:
+    # One unit, read over one window in a repeat and four in the other, the control a hundred
+    # squared in each: the repeat of one window drawn twice reads 10, the other twice reads 5.
+    unit = UnitKey("engine-1")
+    repeats = [
+        PairedUnitErrors(
+            control=(UnitError(unit=unit, squared_error=100.0, windows=windows),),
+            candidate=(UnitError(unit=unit, squared_error=0.0, windows=windows),),
+        )
+        for windows in (1, 4)
+    ]
+
+    found = BOOTSTRAP.decompose(repeats)
+
+    assert found.over_units_and_repeats.low == pytest.approx(5.0)
+    assert found.over_units_and_repeats.high == pytest.approx(10.0)
 
 
 def test_the_same_seed_gives_the_same_decomposition() -> None:

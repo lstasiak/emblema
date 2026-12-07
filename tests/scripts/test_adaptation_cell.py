@@ -1,6 +1,7 @@
 """The forecaster's fine-tuning cell: its plan, its own rules and the pieces it runs."""
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,8 @@ import pytest
 from scripts.adaptation_cell import (
     _WORK,
     ADAPTERS,
+    FORECASTER,
+    TORCH,
     WEIGHTS,
     AdaptationPlan,
     cell_of,
@@ -53,7 +56,19 @@ def test_the_plan_reads_its_pieces_and_the_cell_keeps_its_rules(tmp_path: Path) 
     assert f"C={COMMIT}" in cell
     assert f"INPUTS={INPUTS}" in cell
     assert "fetch_published.py archive $INPUTS $I" in cell
-    assert "chronos-forecasting==2.3.2 peft==0.18.1" in cell
+    # One install command over continued lines: every requirement, each at one version.
+    install = re.search(r"pip install -q (\S+==.*?)\n  then", cell, re.DOTALL)
+    assert install is not None
+    lines = install[1].split(" \\\n")
+    assert tuple(word for line in lines for word in line.split(" ") if word) == FORECASTER
+    assert all(re.fullmatch(r"[a-z-]+==[0-9.]+", requirement) for requirement in FORECASTER)
+    # Under another torch than the fits' the cell stops before the first fit is started.
+    held = (
+        "if ! python -c 'import sys, torch; "
+        f'sys.exit(torch.__version__.split("+")[0] != "{TORCH}")\'\n'
+        f'then echo "torch is not {TORCH}: nothing is fitted"; exit 0; fi'
+    )
+    assert cell.index(held) < cell.index("fits.txt <<")
     assert "export HF_HUB_OFFLINE=1" in cell
     assert "nvidia-cuda-mps-control -d" in cell
     assert "--exclude '*/model.safetensors' '*.bin' '*.pt' '*.pth'" in cell
