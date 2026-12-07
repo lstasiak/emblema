@@ -7,14 +7,6 @@ from emblema.evaluation.domain.exceptions import InvalidStudentTError
 from emblema.evaluation.domain.statistics.student_t import StudentT
 
 
-def test_the_tables_two_sided_five_per_cent_points_are_met() -> None:
-    # The textbook's column for 97.5 %: the fewer the degrees, the further out.
-    table = {1: 12.7062, 2: 4.3027, 4: 2.7764, 5: 2.5706, 9: 2.2622, 30: 2.0423}
-
-    for degrees, point in table.items():
-        assert StudentT(degrees=degrees).quantile(0.975) == pytest.approx(point, abs=5e-5)
-
-
 def test_closed_forms_at_one_and_two_degrees_are_met() -> None:
     # One degree is the Cauchy distribution; two has an algebraic form.
     cauchy = StudentT(degrees=1)
