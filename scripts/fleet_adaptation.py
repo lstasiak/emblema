@@ -166,6 +166,10 @@ def mission_series(values: Floats) -> list[Series]:
     return out
 
 
+# The file a fit writes last.
+ENDED = "fitted"
+
+
 @dataclass(frozen=True)
 class FitRecord:
     """What one fit read, written beside it, and the cells it may answer.
@@ -229,6 +233,26 @@ class FitRecord:
 
     def write(self, directory: Path) -> None:
         (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")
+
+    def ended_in(self, directory: Path) -> bool:
+        """Whether ``directory`` holds this fit and the fit said it ended.
+
+        Adapters kept on the way, or a last checkpoint cut while it was written, are no ended
+        fit: only the line written after the last save is.
+
+        Raises:
+            ValueError: If the directory holds another fit's record.
+        """
+        if not (directory / "fit.json").exists():
+            return False
+        if FitRecord.read(directory) != self:
+            raise ValueError(f"{directory} holds another fit")
+        return (directory / ENDED).exists()
+
+    @staticmethod
+    def end(directory: Path, seconds: float) -> None:
+        """Say the fit in ``directory`` ended, after everything it keeps was written."""
+        (directory / ENDED).write_text(f"fitted in {seconds:.0f} s\n")
 
     @classmethod
     def read(cls, directory: Path) -> FitRecord:

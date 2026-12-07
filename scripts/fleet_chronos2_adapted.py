@@ -202,12 +202,12 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
 
     record, trained = read_for(arguments)
     arguments.out.mkdir(parents=True, exist_ok=True)
-    if (arguments.out / "fit.json").exists():
-        if FitRecord.read(arguments.out) != record:
-            raise SystemExit(f"{arguments.out} holds another fit")
-        if (arguments.out / "checkpoint").exists():
+    try:
+        if record.ended_in(arguments.out):
             print(f"{record.name} is fitted already")
             return
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     # Written before training, so that adapters kept on the way are never without their record.
     record.write(arguments.out)
     print(
@@ -246,6 +246,7 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         **saving(arguments.save_every),
         **speeding(arguments.compile, arguments.loader_workers),
     )
+    FitRecord.end(arguments.out, time.monotonic() - started)
     print(f"{record.name} fitted in {time.monotonic() - started:.0f} s")
 
 
