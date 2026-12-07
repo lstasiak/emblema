@@ -344,7 +344,7 @@
 | src/emblema/evaluation/domain/campaign/campaign\_overview.py                              |       27 |        0 |        4 |        0 |    100% |           |
 | src/emblema/evaluation/domain/campaign/campaign\_position.py                              |        5 |        0 |        0 |        0 |    100% |           |
 | src/emblema/evaluation/domain/campaign/campaign\_reading.py                               |      109 |        1 |       28 |        4 |     96% |107-\>106, 139-\>exit, 207, 319-\>exit |
-| src/emblema/evaluation/domain/campaign/campaign\_verdict.py                               |       84 |        0 |       32 |        1 |     99% |117-\>exit |
+| src/emblema/evaluation/domain/campaign/campaign\_verdict.py                               |       86 |        0 |       32 |        1 |     99% |117-\>exit |
 | src/emblema/evaluation/domain/campaign/candidate\_comparison.py                           |        9 |        0 |        0 |        0 |    100% |           |
 | src/emblema/evaluation/domain/campaign/candidate\_evaluation.py                           |       15 |        0 |        4 |        0 |    100% |           |
 | src/emblema/evaluation/domain/campaign/candidate\_method.py                               |       40 |        0 |       12 |        0 |    100% |           |
@@ -374,7 +374,7 @@
 | src/emblema/evaluation/domain/detection/score\_reference.py                               |        4 |        0 |        0 |        0 |    100% |           |
 | src/emblema/evaluation/domain/detection/taught\_events.py                                 |       30 |        1 |       12 |        1 |     95% |        41 |
 | src/emblema/evaluation/domain/detection/taught\_head.py                                   |        5 |        0 |        0 |        0 |    100% |           |
-| src/emblema/evaluation/domain/exceptions.py                                               |      120 |        0 |        0 |        0 |    100% |           |
+| src/emblema/evaluation/domain/exceptions.py                                               |      126 |        0 |        0 |        0 |    100% |           |
 | src/emblema/evaluation/domain/handoff/campaign\_order.py                                  |       42 |        0 |       18 |        0 |    100% |           |
 | src/emblema/evaluation/domain/handoff/campaign\_order\_result.py                          |       22 |        0 |        6 |        0 |    100% |           |
 | src/emblema/evaluation/domain/handoff/order\_lane.py                                      |       21 |        0 |        6 |        0 |    100% |           |
@@ -412,6 +412,11 @@
 | src/emblema/evaluation/domain/statistics/comparison\_rules.py                             |       45 |        0 |       20 |        1 |     98% |   58-\>60 |
 | src/emblema/evaluation/domain/statistics/comparison\_verdict.py                           |       10 |        0 |        0 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/contrast\_reading.py                             |       15 |        0 |        0 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/crossed\_group\_reading.py                       |       13 |        0 |        6 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/crossed\_unit\_bootstrap.py                      |       35 |        0 |       12 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/crossed\_unit\_reading.py                        |       25 |        0 |        8 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/crossed\_unit\_rules.py                          |       30 |        0 |        6 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/crossed\_units.py                                |       57 |        0 |       26 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/detection\_threshold.py                          |       21 |        0 |        8 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/error\_over\_repeats.py                          |       28 |        0 |       16 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/family\_correction.py                            |        3 |        0 |        0 |        0 |    100% |           |
@@ -421,16 +426,17 @@
 | src/emblema/evaluation/domain/statistics/paired\_difference.py                            |       24 |        0 |       10 |        1 |     97% |   49-\>51 |
 | src/emblema/evaluation/domain/statistics/paired\_event\_recalls.py                        |       50 |        0 |        4 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/paired\_reading.py                               |       28 |        0 |        8 |        0 |    100% |           |
-| src/emblema/evaluation/domain/statistics/paired\_unit\_bootstrap.py                       |       40 |        0 |        6 |        0 |    100% |           |
-| src/emblema/evaluation/domain/statistics/paired\_unit\_errors.py                          |       71 |        0 |       22 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/paired\_unit\_bootstrap.py                       |       41 |        0 |        6 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/paired\_unit\_errors.py                          |       73 |        0 |       22 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/paired\_unit\_rankings.py                        |       59 |        1 |       10 |        0 |     99% |       110 |
 | src/emblema/evaluation/domain/statistics/paired\_units.py                                 |        5 |        0 |        0 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/practical\_floor.py                              |       23 |        0 |        8 |        1 |     97% |   50-\>52 |
 | src/emblema/evaluation/domain/statistics/pretraining\_spread.py                           |       21 |        0 |        6 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/rate\_choice.py                                  |       41 |        0 |       14 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/resampled.py                                     |        3 |        0 |        0 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/student\_t.py                                    |       61 |        0 |       28 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/threshold\_kind.py                               |        4 |        0 |        0 |        0 |    100% |           |
-| src/emblema/evaluation/domain/statistics/two\_level\_bootstrap.py                         |       46 |        0 |        8 |        0 |    100% |           |
+| src/emblema/evaluation/domain/statistics/two\_level\_bootstrap.py                         |       47 |        0 |        8 |        0 |    100% |           |
 | src/emblema/evaluation/domain/statistics/uncertainty\_decomposition.py                    |       14 |        0 |        4 |        0 |    100% |           |
 | src/emblema/evaluation/domain/task/corpus\_sides.py                                       |       16 |        0 |        8 |        0 |    100% |           |
 | src/emblema/evaluation/domain/task/downstream\_task.py                                    |       94 |        0 |       40 |        1 |     99% |158-\>exit |
@@ -447,7 +453,7 @@
 | src/emblema/evaluation/domain/transfer/encoder\_shape.py                                  |       11 |        0 |        6 |        0 |    100% |           |
 | src/emblema/evaluation/domain/transfer/layer\_reading.py                                  |       38 |        0 |       12 |        0 |    100% |           |
 | src/emblema/evaluation/domain/transfer/lora\_spec.py                                      |       22 |        0 |       14 |        0 |    100% |           |
-| src/emblema/evaluation/domain/transfer/remaining\_life\_metrics.py                        |       43 |        0 |       18 |        0 |    100% |           |
+| src/emblema/evaluation/domain/transfer/remaining\_life\_metrics.py                        |       46 |        0 |       18 |        0 |    100% |           |
 | src/emblema/evaluation/domain/transfer/training\_regime.py                                |       91 |        0 |       36 |        0 |    100% |           |
 | src/emblema/evaluation/domain/transfer/transfer\_mode.py                                  |       30 |        0 |        2 |        0 |    100% |           |
 | src/emblema/evaluation/domain/tuning/candidate\_variant.py                                |       49 |        1 |       26 |        1 |     97% |        35 |
@@ -734,7 +740,7 @@
 | src/emblema/shared/ports/id\_generator.py                                                 |        3 |        0 |        0 |        0 |    100% |           |
 | src/emblema/shared/ports/identity\_provider.py                                            |        4 |        0 |        0 |        0 |    100% |           |
 | src/emblema/shared/ports/job\_queue.py                                                    |        4 |        0 |        0 |        0 |    100% |           |
-| **TOTAL**                                                                                 | **23217** |  **185** | **4768** |  **123** | **99%** |           |
+| **TOTAL**                                                                                 | **23453** |  **185** | **4854** |  **123** | **99%** |           |
 
 133 empty files skipped.
 
