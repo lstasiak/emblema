@@ -100,8 +100,8 @@ Last updated 2026-12-07.
   intervals are over the starts and answer for the turbines read; held also to the spread
   between turbines, the leads on a farm read as new stand (0.55 [0.51; 0.60] of the bar, 0.82
   [0.78; 0.86] of the zero-shot form). Fitted on the third farm's own other turbines, it
-  leads that farm's trees on a new turbine under that interval: by 31 % from the start (0.69
-  [0.63; 0.75]) and from 47 hours (0.69 [0.60; 0.79]), its steps not yet settled
+  leads that farm's trees on a new turbine under that interval, by 31 % from the start and
+  from 47 hours, its steps not yet settled
   ([note](verification/forecaster-adaptation.md)). Synthetic thermal systems on the farm's own
   conditions do not improve its fine-tuning: they carry real skill (fitted on them alone the
   forecaster gains 18 % over zero-shot), but mixed in or read first they add nothing beyond
