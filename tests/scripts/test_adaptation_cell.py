@@ -1,301 +1,489 @@
-"""The forecaster's fine-tuning cell: its plan, its own rules and the pieces it runs."""
+"""The forecaster's fine-tuning cell: its plan, its own rules, and the whole cell on stand-ins."""
 
+import json
 import os
-import re
+import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifactStore
 from scripts.adaptation_cell import (
-    _WORK,
-    ADAPTERS,
     FORECASTER,
     TORCH,
     WEIGHTS,
-    AdaptationPlan,
     cell_of,
     main,
-    pieces_of,
     read_plan,
     wrapped,
 )
-from scripts.cell_parts import faults_of
-from scripts.put_archive import files_of
+from scripts.cell_parts import COLAB, KAGGLE, MAC, Platform, faults_of
+from scripts.fetch_published import fetch_run
 
+REPO = Path(__file__).resolve().parents[2]
 COMMIT = "a" * 40
 INPUTS = "b" * 64
-
-
-def plan_files(tmp_path: Path, *, per_card: int = 3, commit: str = COMMIT) -> Path:
-    (tmp_path / "fits.txt").write_text(
-        "# the dose\n"
-        "r8 fit --farm penmanshiel --hourly @IN@/hourly/penmanshiel --out @F@/fits/r8\n"
-        "r64 fit --farm penmanshiel --rank 64 --out @F@/fits/r64\n"
-    )
-    (tmp_path / "answers.txt").write_text(
-        "a-r8 answer --fits @F@/fits/r8 --cells @IN@/dose/answers-penmanshiel-N2.csv\n"
-    )
-    plan = tmp_path / "plan.toml"
-    plan.write_text(
-        f'name = "emblema-adaptation"\ncommit = "{commit}"\ninputs = "{INPUTS}"\n'
-        f'per_card = {per_card}\nfits = "fits.txt"\nanswers = "answers.txt"\n'
-    )
-    return plan
-
-
-def test_the_plan_reads_its_pieces_and_the_cell_keeps_its_rules(tmp_path: Path) -> None:
-    plan = read_plan(plan_files(tmp_path))
-    cell = cell_of(plan)
-
-    assert [line.split()[0] for line in plan.fits] == ["r8", "r64"]
-    assert faults_of(cell) == []
-    assert cell.startswith("%%bash")
-    assert "git checkout -q $C" in cell
-    assert f"C={COMMIT}" in cell
-    assert f"INPUTS={INPUTS}" in cell
-    assert "fetch_published.py archive $INPUTS $I" in cell
-    # One install command over continued lines: every requirement, each at one version.
-    install = re.search(r"pip install -q (\S+==.*?)\n  then", cell, re.DOTALL)
-    assert install is not None
-    lines = install[1].split(" \\\n")
-    assert tuple(word for line in lines for word in line.split(" ") if word) == FORECASTER
-    assert all(re.fullmatch(r"[a-z-]+==[0-9.]+", requirement) for requirement in FORECASTER)
-    # Under another torch than the fits' the cell stops before the first fit is started.
-    held = (
-        "if ! python -c 'import sys, torch; "
-        f'sys.exit(torch.__version__.split("+")[0] != "{TORCH}")\'\n'
-        f'then echo "torch is not {TORCH}: nothing is fitted"; exit 0; fi'
-    )
-    assert cell.index(held) < cell.index("fits.txt <<")
-    assert "export HF_HUB_OFFLINE=1" in cell
-    assert "nvidia-cuda-mps-control -d" in cell
-    assert "--exclude '*/model.safetensors' '*.bin' '*.pt' '*.pth'" in cell
-    assert "pip install -q -e . 2>" in cell
-    assert "nvidia-cuda-mps-control -d" not in cell_of(read_plan(plan_files(tmp_path, per_card=1)))
-
-
-def test_a_malformed_plan_or_piece_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit, match="40 hex"):
-        read_plan(plan_files(tmp_path, commit="abc"))
-    with pytest.raises(SystemExit, match="named once"):
-        pieces_of("a fit x\na fit y\n")
-    with pytest.raises(SystemExit, match="named once"):
-        pieces_of("a/b fit x\n")
-    with pytest.raises(SystemExit, match="no quote"):
-        pieces_of("a fit --out '$(rm -rf /)'\n")
-    plan = plan_files(tmp_path)
-    (tmp_path / "answers.txt").write_text("r8 answer --fits @F@/fits/r8\n")
-    with pytest.raises(SystemExit, match=r"share the labels \['r8'\]"):
-        read_plan(plan)
-    plan = plan_files(tmp_path)
-    plan.write_text(plan.read_text().replace('"emblema-adaptation"', '"two words"'))
-    with pytest.raises(SystemExit, match="no plain directory name"):
-        read_plan(plan)
-    (tmp_path / "empty.txt").write_text("# nothing\n")
-    plan = plan_files(tmp_path)
-    plan.write_text(plan.read_text().replace('fits = "fits.txt"', 'fits = "empty.txt"'))
-    with pytest.raises(SystemExit, match="fits nothing"):
-        read_plan(plan)
-
-
-def test_the_cell_is_written_only_at_the_plans_commit(tmp_path: Path) -> None:
-    plan = plan_files(tmp_path)
-    out = tmp_path / "cell.sh"
-    with pytest.raises(SystemExit, match="the tree is at"):
-        main(["--plan", str(plan), "--out", str(out)], head_commit="c" * 40)
-    main(["--plan", str(plan), "--out", str(out)], head_commit=COMMIT)
-    assert out.exists()
-    assert out.with_name("cell-release.py").exists()
-
-
-def work(tmp_path: Path, plan: AdaptationPlan, *, failing: str = "") -> list[str]:
-    """Run the cell's work on stand-ins; the calls the fine-tuning script saw, in order."""
-    work, scripts, bin_ = tmp_path / "w", tmp_path / "scripts", tmp_path / "bin"
-    for directory in (work, scripts, bin_):
-        directory.mkdir(exist_ok=True)
-    # Stand-ins: the fine-tuning script records its call and fails on the label named failing;
-    # python runs a script, -I dropped; the archive prints a key.
-    (scripts / "fleet_chronos2_adapted.py").write_text(
-        "import os, sys\n"
-        f"open({str(tmp_path / 'calls.txt')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
-        f"bars = open({str(tmp_path / 'bars.txt')!r}, 'a')\n"
-        "bars.write(os.environ.get('TQDM_MININTERVAL', 'unset') + ' '\n"
-        "           + os.environ.get('TQDM_MAXINTERVAL', 'unset') + '\\n')\n"
-        "failing = os.environ['FAILING']\n"
-        "fails = failing and sys.argv[1] == 'fit' and sys.argv[-3].endswith(failing)\n"
-        "sys.exit(1 if fails else 0)\n"
-    )
-    (scripts / "put_archive.py").write_text("print('transient/sha256/k sha256:k')\n")
-    (bin_ / "python").write_text(
-        f'#!/bin/bash\n[ "$1" = -I ] && shift\nexec {sys.executable} "$@"\n'
-    )
-    (bin_ / "timeout").write_text('#!/bin/bash\nshift\nexec "$@"\n')
-    for stand_in in ("python", "timeout"):
-        (bin_ / stand_in).chmod(0o755)
-    (work / "fits.txt").write_text("\n".join(x for p in plan.fits for x in wrapped(p)) + "\n")
-    (work / "answers.txt").write_text("\n".join(plan.answers) + "\n")
-    (work / "machine.txt").write_text("card\n")
-    body = (
-        _WORK.replace("@PER_CARD@", "2")
-        .replace("@MONITOR@", "")
-        .replace("@STOP@", "")
-        .replace("@UTILISATION@", "")
-        .replace("@WEIGHTS@", "'*.bin'")
-        .replace("@ADAPTERS@", ADAPTERS)
-    )
-    script = f"set -u\nW={work}\nF={tmp_path / 'f'}\nI=/inputs\nT=$(mktemp -d)\nSTART=0\nNET=5\n"
-    environment = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAILING": failing}
-    shown = subprocess.run(
-        ["bash", "-c", script + body],
-        cwd=tmp_path,
-        check=True,
-        env=environment,
-        text=True,
-        capture_output=True,
-    ).stdout
-    assert "transient/sha256/k" in shown
-    record = tmp_path / "calls.txt"
-    calls = record.read_text().splitlines() if record.exists() else []
-    record.unlink(missing_ok=True)
-    return calls
-
-
-PLAN = AdaptationPlan(
-    name="n",
-    commit=COMMIT,
-    inputs=INPUTS,
-    per_card=2,
-    fits=(
-        "f1 fit --hourly @IN@/h --glob * --out @F@/fits/f1 " + " ".join(["--x 1"] * 30),
-        "f2 fit --out @F@/fits/f2",
-    ),
-    answers=(
-        "a1 answer --fits @F@/fits/f1 --out @W@/answers/a1.csv",
-        "a2 answer --fits @F@/fits/f2",
-    ),
+FITS = (
+    "f1 fit --hourly @IN@/h --glob * --seed 1 --out @OUT@/fits/f1 " + " ".join(["--x 1"] * 30),
+    "f2 fit --hourly @IN@/h --seed 2 --out @OUT@/fits/f2",
+)
+ANSWERS = (
+    "a1 answer --fits @OUT@/fits/f1 @OUT@/fits/f2 --out @OUT@/answers/a1.csv",
+    "a2 answer --fits @OUT@/fits/f2 --out @OUT@/answers/a2.csv",
 )
 
 
-def test_the_workers_run_every_fit_once_then_the_answers_with_the_paths_filled(
-    tmp_path: Path,
-) -> None:
-    calls = work(tmp_path, PLAN)
+def plan_file(tmp_path: Path, **changed: object) -> Path:
+    """A plan's files, the fits given as ``fits`` in place of the usual two."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    fits = changed.pop("fits", FITS)
+    assert isinstance(fits, tuple)
+    (tmp_path / "fits.txt").write_text("# the fits\n" + "\n".join(fits) + "\n")
+    (tmp_path / "answers.txt").write_text("\n".join(ANSWERS) + "\n")
+    fields: dict[str, object] = {
+        "name": "run",
+        "commit": COMMIT,
+        "inputs": INPUTS,
+        "fits": "fits.txt",
+        "answers": "answers.txt",
+        **changed,
+    }
+    lines = [f"{key} = {json.dumps(value)}" for key, value in fields.items()]
+    (tmp_path / "plan.toml").write_text("\n".join(lines) + "\n")
+    return tmp_path / "plan.toml"
 
-    f = tmp_path / "f"
-    long = " ".join(["--x 1"] * 30)
-    assert sorted(calls[:2]) == [
-        f"fit --hourly /inputs/h --glob * --out {f}/fits/f1 {long} --device cuda",
-        f"fit --out {f}/fits/f2 --device cuda",
+
+def test_the_plan_reads_its_pieces_and_what_each_makes_and_needs(tmp_path: Path) -> None:
+    plan = read_plan(plan_file(tmp_path, per_card=3, continues="c" * 64, kept_days=5))
+
+    assert (plan.name, plan.commit, plan.inputs) == ("run", COMMIT, INPUTS)
+    assert (plan.per_card, plan.cards, plan.continues, plan.kept_days) == (3, 1, "c" * 64, 5)
+    assert [(p.label, p.product, p.needs) for p in (*plan.fits, *plan.answers)] == [
+        ("f1", "fits/f1", ()),
+        ("f2", "fits/f2", ()),
+        ("a1", "answers/a1.csv", ("f1", "f2")),
+        ("a2", "answers/a2.csv", ("f2",)),
     ]
-    assert sorted(calls[2:]) == [
-        f"answer --fits {f}/fits/f1 --out {tmp_path}/w/answers/a1.csv --device cuda",
-        f"answer --fits {f}/fits/f2 --device cuda",
-    ]
-    assert work(tmp_path, PLAN) == []
-    # Every piece redraws its bars once a minute, not ten times a second.
-    assert set((tmp_path / "bars.txt").read_text().splitlines()) == {"60 60"}
-
-
-def test_a_failed_fit_holds_its_answers_and_a_run_again_redoes_only_what_is_not_done(
-    tmp_path: Path,
-) -> None:
-    first = work(tmp_path, PLAN, failing="f2")
-    again = work(tmp_path, PLAN)
-    with (tmp_path / "w" / "results.txt").open("a") as results:
-        results.write("[f1] exit 0 in 1 s\n")
-    after_refit = work(tmp_path, PLAN)
-
-    assert sorted(c.split()[0] for c in first) == ["answer", "fit", "fit"]
-    assert all("fits/f2" not in c for c in first if c.startswith("answer"))
-    assert sorted(" ".join(c.split()[:3]) for c in again) == [
-        f"answer --fits {tmp_path}/f/fits/f2",
-        f"fit --out {tmp_path}/f/fits/f2",
-    ]
-    assert after_refit == [
-        f"answer --fits {tmp_path}/f/fits/f1 --out {tmp_path}/w/answers/a1.csv --device cuda"
-    ]
-
-
-def test_each_checkpoints_adapters_and_records_go_back_and_no_full_weights(tmp_path: Path) -> None:
-    checkpoint = tmp_path / "f" / "fits" / "f1" / "checkpoint-8000"
-    checkpoint.mkdir(parents=True)
-    for name in (
-        "adapter_config.json",
-        ADAPTERS,
-        "optimizer.pt",
-        "rng_state.pth",
-        "model.safetensors",
-    ):
-        (checkpoint / name).write_text("x")
-    (checkpoint.parent / "fit.json").write_text("{}")
-
-    work(tmp_path, PLAN)
-    back = sorted(str(f.relative_to(tmp_path / "w")) for f in (tmp_path / "w" / "fits").rglob("*"))
-
-    assert back == [
-        "fits/f1",
-        "fits/f1/checkpoint-8000",
-        "fits/f1/checkpoint-8000/adapter_config.json",
-        f"fits/f1/checkpoint-8000/{ADAPTERS}",
-        "fits/f1/fit.json",
-    ]
-    # The archive's own exclusions would hold a full model back even if it were copied.
-    assert files_of(checkpoint.parent.parent.parent, ["fits"], WEIGHTS) == [
-        "fits/f1/checkpoint-8000/adapter_config.json",
-        f"fits/f1/checkpoint-8000/{ADAPTERS}",
-        "fits/f1/fit.json",
-    ]
+    assert read_plan(plan_file(tmp_path / "plain")).kept_days == 7
 
 
 @pytest.mark.parametrize(
-    ("schedule", "final", "sent"),
-    [("constant", "x", False), ("constant", "y", True), ("linear", "x", True)],
+    ("changed", "said"),
+    [
+        ({"commit": "abc"}, "40 hex"),
+        ({"inputs": "abc"}, "by its digest"),
+        ({"continues": "abc"}, "by its digest"),
+        ({"name": "a run"}, "no plain directory name"),
+        ({"per_card": 0}, "at least"),
+        ({"cards": 0}, "at least"),
+        ({"kept_days": 0}, "at least"),
+        ({"fits": ()}, "fits nothing"),
+        ({"fits": ("f1 fit --out @W@/fits/f1",)}, "products go under @OUT@"),
+        ({"fits": ("f1 fit --out @OUT@/fits/f1", "a1 fit --out @OUT@/fits/x")}, "named once"),
+        ({"fits": ("f1 fit --mode full --out @OUT@/fits/f1",)}, "tune every weight"),
+        ({"fits": ("f1 series --out @OUT@/fits/f1",)}, "neither of"),
+    ],
 )
-def test_a_fits_final_adapters_go_back_unless_kept_on_the_way_at_a_constant_rate(
-    tmp_path: Path, schedule: str, final: str, sent: bool
+def test_a_malformed_plan_or_piece_is_refused(
+    tmp_path: Path, changed: dict[str, object], said: str
 ) -> None:
-    fit = tmp_path / "f" / "fits" / "f1"
-    # The twin sorts after another kept checkpoint: every kept one is compared, not the first.
-    kept = (("checkpoint-16000", "w"), ("checkpoint-8000", "x"))
-    for name, adapters in (*kept, ("checkpoint", final)):
-        (fit / name).mkdir(parents=True)
-        (fit / name / "adapter_config.json").write_text("{}")
-        (fit / name / ADAPTERS).write_text(adapters)
-    (fit / "fit.json").write_text(f'{{\n  "schedule": "{schedule}"\n}}')
+    fits = changed.get("fits", FITS)
+    path = plan_file(tmp_path, **changed)
+    if fits != FITS and "named once" not in said:
+        # The answers read fits these plans do not make: the fits are refused first.
+        (tmp_path / "answers.txt").write_text("")
 
-    work(tmp_path, PLAN)
-    back = tmp_path / "w" / "fits" / "f1"
-
-    assert [(back / name / ADAPTERS).read_text() for name, _ in kept] == ["w", "x"]
-    assert (back / "checkpoint").exists() is sent
-    if sent:
-        assert (back / "checkpoint" / ADAPTERS).read_text() == final
+    with pytest.raises(SystemExit, match=said):
+        read_plan(path)
 
 
-TWO = AdaptationPlan(
-    name="n",
-    commit=COMMIT,
-    inputs=INPUTS,
-    per_card=2,
-    fits=("f1 fit --out @F@/fits/f1", "f2 fit --out @F@/fits/f2"),
-    answers=(
-        "a answer --fits @F@/fits/f1 @F@/fits/f2 @IN@/fits/f0 --checkpoint c --out @W@/a.csv",
-    ),
+@pytest.mark.parametrize("platform", [COLAB, KAGGLE, MAC], ids=lambda p: p.name)
+def test_a_cell_keeps_its_rules_on_every_platform(tmp_path: Path, platform: Platform) -> None:
+    plan = read_plan(plan_file(tmp_path))
+
+    cell = cell_of(plan, platform)
+
+    assert faults_of(cell) == []
+    assert cell.startswith("#!/bin/bash" if platform.hosted else "%%bash")
+    assert all(pin in cell for pin in FORECASTER)
+    assert f"--device {platform.device}" in cell
+    assert all(f"'{glob}'" in cell for glob in WEIGHTS)
+    # Every piece is in the cell as the plan wrote it, over lines a notebook shows whole.
+    for piece in (*FITS, *ANSWERS):
+        assert "\n".join(wrapped(piece)) in cell
+    assert "main < /dev/null 2>&1 | tee -a $W/cell.log" in cell
+    assert cell.rstrip().endswith("exit 0")
+
+
+def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
+    shared = cell_of(read_plan(plan_file(tmp_path / "a", per_card=3)), COLAB)
+    assert "--workers 3 --cards 0" in shared
+    assert "nvidia-cuda-mps-control -d" in shared
+    assert f'!= "{TORCH}")' in shared
+    assert "nothing is fitted" in shared
+    assert "--out $ROOT/out/run" in shared
+
+    dealt = cell_of(read_plan(plan_file(tmp_path / "b", cards=2)), KAGGLE)
+    assert "--workers 2 --cards 2" in dealt
+    assert "nvidia-cuda-mps-control -d" not in dealt
+    assert "CUTOFF=$(( START + ${SESSION_SECONDS:-37800} ))" in dealt
+    assert "W=${CELL_WORK:-/kaggle/working}/run" in dealt
+
+    hosted = cell_of(read_plan(plan_file(tmp_path / "c")), MAC)
+    assert "--workers 1 --cards 0" in hosted
+    assert f"--with torch=={TORCH}" in hosted
+    assert "uv run --isolated --no-project" in hosted
+    assert "pip install" not in hosted
+    # Nothing is laid in the tree but under the run's own directory.
+    assert "--out $W/out/run" in hosted
+    assert "I=$W/inputs/" in hosted
+
+    continued = cell_of(read_plan(plan_file(tmp_path / "d", continues="c" * 64)), COLAB)
+    assert f"CONTINUES={'c' * 64}" in continued
+    assert "--continues $W/continued/ledger.jsonl $CONTINUES" in continued
+    assert "--continues" not in shared
+
+
+@pytest.mark.parametrize(
+    ("platform", "changed", "said"),
+    [
+        (KAGGLE, {"per_card": 2}, "does not share a card"),
+        (MAC, {"per_card": 2}, "does not share a card"),
+        (COLAB, {"cards": 2}, "one accelerator"),
+        (MAC, {"cards": 2}, "one accelerator"),
+    ],
 )
+def test_a_plan_a_platform_cannot_run_is_refused(
+    tmp_path: Path, platform: Platform, changed: dict[str, object], said: str
+) -> None:
+    plan = read_plan(plan_file(tmp_path, **changed))
+
+    with pytest.raises(SystemExit, match=said):
+        cell_of(plan, platform)
 
 
-def test_an_answer_of_several_fits_waits_on_each_and_follows_any_redone(tmp_path: Path) -> None:
-    first = work(tmp_path, TWO, failing="f2")
-    again = work(tmp_path, TWO)
-    with (tmp_path / "w" / "results.txt").open("a") as results:
-        results.write("[f2] exit 0 in 1 s\n")
-    after_refit = work(tmp_path, TWO)
+def test_the_cell_is_written_only_at_the_plans_commit(tmp_path: Path) -> None:
+    plan, out = plan_file(tmp_path), tmp_path / "cell.sh"
 
-    # Its second fit failed: the answer waits, though the first ended well.
-    assert sorted(c.split()[0] for c in first) == ["fit", "fit"]
-    assert [c.split()[0] for c in again] == ["fit", "answer"]
-    # The second fit was redone after the answer: the answer is redone too.
-    assert [c.split()[0] for c in after_refit] == ["answer"]
-    assert work(tmp_path, TWO) == []
+    with pytest.raises(SystemExit, match="the tree is at"):
+        main(["--plan", str(plan), "--out", str(out)], head_commit="c" * 40)
+    assert not out.exists()
+
+    main(["--plan", str(plan), "--out", str(out), "--platform", "kaggle"], head_commit=COMMIT)
+    assert out.exists()
+    assert out.with_name("cell-secrets.py").exists()
+    assert not out.with_name("cell-release.py").exists()
+
+
+# What stands in for a machine: each command the cell calls, on PATH. The interpreter is the
+# tests' own, so the run itself and the store's archives are the real ones, on a directory.
+PYTHON = f"""#!/bin/bash
+if [ "$1" = -c ]; then
+  case "$2" in *torch*) [ -z "${{ANOTHER_TORCH:-}}" ]; exit ;; esac
+fi
+[ "$1" = -I ] && shift
+exec {sys.executable} "$@"
+"""
+STAND_INS = {
+    "python": PYTHON,
+    "timeout": '#!/bin/bash\necho "timeout $*" >> "$TRACE"\nshift\nexec "$@"\n',
+    "pip": '#!/bin/bash\n[ "$1" = list ] && echo "torch 2.14.1"\nexit 0\n',
+    "hf": "#!/bin/bash\nexit 0\n",
+    "nproc": "#!/bin/bash\necho 4\n",
+    # It reads its input, as a command that prompts would: the cell's own lines, were they there.
+    "nvidia-cuda-mps-control": "#!/bin/bash\ncat > /dev/null\nexit 0\n",
+    "nvidia-smi": """#!/bin/bash
+case "$*" in
+  *"-l "*) while true; do echo "50, 1000"; sleep 1; done ;;
+  *) echo "a card, 16000 MiB" ;;
+esac
+""",
+    # The clone is the scripts the cell calls: the run's own, and stand-ins for the rest.
+    "git": """#!/bin/bash
+case "$1" in
+  clone) mkdir -p emblema/scripts && cp "$STAND_INS"/scripts/* emblema/scripts/ ;;
+  rev-parse) echo "$HEAD_COMMIT" ;;
+  log) echo "aaaaaaa a commit" ;;
+esac
+exit 0
+""",
+    # On the Mac every interpreter is reached through uv: the project's, and the forecaster's.
+    "uv": """#!/bin/bash
+while [ $# -gt 0 ] && [ "$1" != python ] && [ "$1" != hf ]; do shift; done
+# By its path: the cell's own python on PATH is the one that called this.
+exec "$STAND_INS/bin/$1" "${@:2}"
+""",
+}
+SCRIPTS = {
+    "fleet_chronos2_adapted.py": """
+import json, os, sys
+kind, arguments = sys.argv[1], sys.argv[2:]
+out = arguments[arguments.index("--out") + 1]
+label = os.path.basename(out).removesuffix(".csv")
+card = os.environ.get("CUDA_VISIBLE_DEVICES")
+with open(os.environ["CALLS"], "a") as calls:
+    calls.write(json.dumps({"label": label, "card": card, "arguments": arguments}) + "\\n")
+if label in os.environ.get("FAILING", "").split():
+    sys.exit(3)
+if os.environ.get("SLOW"):
+    import time
+    time.sleep(float(os.environ["SLOW"]))
+if kind == "fit":
+    os.makedirs(out + "/checkpoint", exist_ok=True)
+    open(out + "/fit.json", "w").write("fit " + label)
+    open(out + "/checkpoint/model.safetensors", "w").write("x" * 1000)
+else:
+    fits = arguments[arguments.index("--fits") + 1 : arguments.index("--out")]
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, "w").write("; ".join(open(fit + "/fit.json").read() for fit in fits))
+""",
+    "put_archive.py": """
+import argparse, os, sys
+from pathlib import Path
+from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifactStore
+from emblema.shared.kernel.retention import Retention
+from scripts.put_archive import archived, files_of
+parser = argparse.ArgumentParser()
+parser.add_argument("--root", type=Path)
+parser.add_argument("paths", nargs="+")
+parser.add_argument("--exclude", nargs="*", default=[])
+a = parser.parse_args()
+data = archived(a.root, files_of(a.root, a.paths, a.exclude))
+ref = LocalDirectoryArtifactStore(Path(os.environ["STORE"])).put(data, Retention.TRANSIENT)
+print(ref.key, ref.checksum)
+""",
+    "fetch_published.py": """
+import os, sys
+from pathlib import Path
+from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifactStore
+from scripts.fetch_published import fetch_archive, transient
+store = LocalDirectoryArtifactStore(Path(os.environ["STORE"]))
+if sys.argv[1] == "holds":
+    print("yes" if store.exists(transient(sys.argv[2])) else "no")
+elif sys.argv[2] == os.environ["INPUTS"]:
+    Path(sys.argv[3]).mkdir(parents=True, exist_ok=True)
+else:
+    fetch_archive(store, sys.argv[2], Path(sys.argv[3]))
+""",
+}
+
+
+class Rented:
+    """A machine of a platform, its commands stand-ins, with a store and a drive that outlive it."""
+
+    def __init__(self, tmp_path: Path, platform: Platform = COLAB) -> None:
+        self.tmp, self.platform = tmp_path, platform
+        self.store, self.calls = tmp_path / "store", tmp_path / "calls.txt"
+        stand_ins = tmp_path / "stand-ins"
+        (stand_ins / "bin").mkdir(parents=True)
+        (stand_ins / "scripts").mkdir()
+        for name, text in STAND_INS.items():
+            (stand_ins / "bin" / name).write_text(text)
+            (stand_ins / "bin" / name).chmod(0o755)
+        for name, text in SCRIPTS.items():
+            (stand_ins / "scripts" / name).write_text(text)
+        for own in ("__init__.py", "adaptation_run.py", "adaptation_pieces.py"):
+            shutil.copy(REPO / "scripts" / own, stand_ins / "scripts")
+        self.environment = {
+            **os.environ,
+            "PATH": f"{stand_ins / 'bin'}:{os.environ['PATH']}",
+            "STAND_INS": str(stand_ins),
+            "STORE": str(self.store),
+            "CALLS": str(self.calls),
+            "TRACE": str(tmp_path / "trace.txt"),
+            "INPUTS": INPUTS,
+            "HEAD_COMMIT": COMMIT,
+            # The stand-ins of the store's scripts import the repository's own.
+            "PYTHONPATH": str(REPO),
+            "CAFFEINATED": "1",
+        }
+
+    def run(self, machine: str = "one", plan: str = "plan", **changed: object) -> str:
+        """Run the plan's cell on a machine of this name; what the cell printed."""
+        cell = cell_of(read_plan(plan_file(self.tmp / plan, **changed)), self.platform)
+        root = self.tmp / machine
+        (root / "drive").mkdir(parents=True, exist_ok=True)
+        if self.platform.hosted:
+            # The Mac's tree is the checkout: the scripts are where the cell starts.
+            shutil.copytree(self.tmp / "stand-ins/scripts", root / "scripts", dirs_exist_ok=True)
+        elif not (root / "drive/MyDrive").exists():
+            # One drive, whichever machine mounts it.
+            (self.tmp / "MyDrive").mkdir(exist_ok=True)
+            (root / "drive/MyDrive").symlink_to(self.tmp / "MyDrive")
+        self.calls.unlink(missing_ok=True)
+        script = cell.split("\n", 1)[1] if cell.startswith("%%bash") else cell
+        done = subprocess.run(
+            ["/bin/bash" if self.platform.hosted else "bash"],
+            input=script,
+            env={**self.environment, "CELL_ROOT": str(root), "CELL_WORK": str(root / "working")},
+            text=True,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout + done.stderr
+
+    def called(self) -> list[dict[str, Any]]:  # Any: the stand-in's own record, from JSON
+        if not self.calls.exists():
+            return []
+        return [json.loads(line) for line in self.calls.read_text().splitlines()]
+
+    def labels(self) -> list[str]:
+        return sorted(str(call["label"]) for call in self.called())
+
+    def work(self, machine: str = "one") -> Path:
+        if self.platform is COLAB:
+            return self.tmp / "MyDrive" / "run"
+        if self.platform is KAGGLE:
+            return self.tmp / machine / "working" / "run"
+        return self.tmp / machine / "data" / "report" / "run"
+
+
+def test_the_whole_cell_runs_every_piece_and_leaves_a_run_to_read_back(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+
+    said = machine.run(per_card=2)
+
+    assert machine.labels() == ["a1", "a2", "f1", "f2"]
+    work = machine.work()
+    assert "4 of 4 pieces published, 0 running" in said
+    assert "=== not published: none" in said
+    # What the cell printed is kept beside the ledger, from its first line to the manifest's key.
+    log = (work / "cell.log").read_text()
+    assert all(line in log for line in ("aaaaaaa a commit", "MPS: started", "took "))
+    manifest = (work / "manifest.txt").read_text().split()[1].removeprefix("sha256:")
+    assert log.rstrip().endswith(f"sha256:{manifest}")
+    # The drive holds the record and the logs, no product.
+    assert not (work / "answers").exists()
+    assert not (work / "fits").exists()
+    assert (tmp_path / "one/out/run/answers/a1.csv").read_text() == "fit f1; fit f2"
+    # The whole run reads back from the manifest alone.
+    lines = fetch_run(LocalDirectoryArtifactStore(machine.store), manifest, tmp_path / "back")
+    assert len(lines) == 4
+    assert (tmp_path / "back/answers/a2.csv").read_text() == "fit f2"
+    assert (tmp_path / "back/fits/f1/fit.json").read_text() == "fit f1"
+    assert not list((tmp_path / "back").rglob("model.safetensors"))
+    record = json.loads((tmp_path / "back/run.json").read_text())
+    assert (record["name"], record["commit"], record["platform"]) == ("run", COMMIT, "colab")
+    assert record["left"] == []
+    assert record["products_kept_until"] is not None
+    assert (tmp_path / "back/logs/f1.log").exists()
+    assert (tmp_path / "back/fits.txt").exists()
+
+
+def test_a_machine_taken_away_costs_no_fit_the_store_holds(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["FAILING"] = "a1"
+    said = machine.run("one")
+    assert "=== not published: a1" in said
+    del machine.environment["FAILING"]
+
+    # Another machine mounts the same drive; the first one's disk is gone.
+    shutil.rmtree(tmp_path / "one")
+    said = machine.run("two")
+
+    assert machine.labels() == ["a1"]
+    assert "=== not published: none" in said
+    assert (tmp_path / "two/out/run/answers/a1.csv").read_text() == "fit f1; fit f2"
+
+
+def test_a_cell_that_ends_early_still_leaves_why(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["ANOTHER_TORCH"] = "1"
+
+    said = machine.run()
+
+    assert machine.called() == []
+    assert "torch is not 2.14.1: nothing is fitted" in said
+    work = machine.work()
+    assert "nothing is fitted" in (work / "cell.log").read_text()
+    assert not (work / "ledger.jsonl").exists()
+    # The record of a run that fitted nothing is still handed over.
+    assert (work / "manifest.txt").exists()
+
+
+def test_a_run_goes_on_from_another_runs_manifest_on_another_platform(tmp_path: Path) -> None:
+    first = Rented(tmp_path)
+    first.environment["FAILING"] = "a2"
+    first.run()
+    manifest = (first.work() / "manifest.txt").read_text().split()[1].removeprefix("sha256:")
+
+    second = Rented(tmp_path / "elsewhere", KAGGLE)
+    second.environment["STORE"] = str(first.store)
+    said = second.run(continues=manifest, cards=2)
+
+    assert second.labels() == ["a2"]
+    assert "=== not published: none" in said
+    ledger = (second.work() / "ledger.jsonl").read_text().splitlines()
+    assert json.loads(ledger[0])["continues"] == manifest
+
+
+def test_on_several_cards_each_piece_keeps_to_one_and_none_starts_past_the_cutoff(
+    tmp_path: Path,
+) -> None:
+    machine = Rented(tmp_path, KAGGLE)
+
+    machine.run(cards=2)
+
+    assert {call["card"] for call in machine.called()} == {"0", "1"}
+
+    late = Rented(tmp_path / "late", KAGGLE)
+    late.environment["SESSION_SECONDS"] = "0"
+    said = late.run(cards=2)
+    assert late.called() == []
+    assert "not started: past the cutoff" in said
+    # Where a session ends at a set hour, the manifest's attempts are kept short.
+    assert "timeout 300 python scripts/put_archive.py" in (late.tmp / "trace.txt").read_text()
+
+
+def test_the_macs_cell_runs_in_its_own_tree_and_lays_nothing_outside_the_runs_directory(
+    tmp_path: Path,
+) -> None:
+    machine = Rented(tmp_path, MAC)
+
+    said = machine.run()
+
+    assert machine.labels() == ["a1", "a2", "f1", "f2"]
+    assert "=== not published: none" in said
+    work = machine.work()
+    assert (work / "out/run/answers/a1.csv").read_text() == "fit f1; fit f2"
+    assert (work / "manifest.txt").exists()
+    assert (work / "cell.log").exists()
+    assert sorted(p.name for p in (tmp_path / "one").iterdir()) == ["data", "drive", "scripts"]
+    assert all(call["arguments"][-2:] == ["--device", "mps"] for call in machine.called())
+
+
+def test_ending_the_runs_process_ends_its_pieces_and_the_cell_still_hands_over_its_record(
+    tmp_path: Path,
+) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["SLOW"] = "60"
+    said: list[str] = []
+    cell = threading.Thread(target=lambda: said.append(machine.run(per_card=2)))
+    cell.start()
+    until = time.monotonic() + 30
+    while len(machine.called()) < 2 and time.monotonic() < until:
+        time.sleep(0.1)
+
+    # As whoever wants the card back would: the run's own process is told to end.
+    asked = subprocess.run(
+        ["pkill", "-TERM", "-f", f"adaptation_run.py --name run .*{tmp_path}"], check=False
+    )
+    cell.join(timeout=60)
+
+    assert asked.returncode == 0
+    assert not cell.is_alive()
+    assert "=== not published: f1 f2 a1 a2" in said[0]
+    assert "the run ended with 1" in said[0]
+    assert machine.labels() == ["f1", "f2"]
+    assert (machine.work() / "manifest.txt").exists()
+    still = subprocess.run(
+        ["pgrep", "-f", f"fleet_chronos2_adapted.py .*{tmp_path}"], check=False, capture_output=True
+    )
+    assert still.stdout == b""
