@@ -1992,3 +1992,107 @@ turbines before 2020, its own among them, for the forecaster and the bars alike.
 31 starts fall in the farm's blade retrofit from July 2022 (T13's was in 2021); row 2's trees
 carry no correction by a turbine's own hours, so a shift there may favour the forecaster. The
 farm reads five operating conditions where the others read six.
+
+## 2026-12-07 — measured: fitted on their own farm's other turbines, the forecaster leads Hill of Towie's trees on new turbines from the start and from 47 hours
+
+**Question.** As declared above: does the recipe lead the farm's trees on new turbines of a
+farm of another maker, fitted on that farm's other turbines, from every hour since the start
+and from 47 hours?
+
+**Conditions.** Declared and fitted at `f97b8e420`, tier M, validation numbers.
+
+- One Colab session on an RTX PRO 6000: 5.0 card-hours by the card's own log for 16 fits and
+  32 answers, against 6 to 7 declared.
+- The notebook disconnected before the session ended and its printed output was lost. The
+  reading takes the files the session wrote to its folder: each of the 16 fits and the 32
+  answers ended with status 0.
+- Plausibility held on every clause: the pinned packages and torch 2.14.1; every fit at
+  64,000 steps with eight adapters kept, finite losses that fall (the fits' mean: s 0.095 to
+  0.081, c47 0.149 to 0.132) and the record written for it with no model; every answer on
+  each of the 238,126 cells; no member of a bar left out; at 8,000 steps 0.617 and 0.656 of
+  the zero-shot model.
+- One window lies in an hour a record stood still and is left out; none is hit exactly. Each
+  row reads 7,937 windows of eleven turbines.
+- A script that shares no code with the reading returns both rows' points to four digits and
+  every turbine's ratio to three.
+
+**The declared rows,** the mean of two seeds at 64,000 steps. The interval is over the eleven
+turbines and the months of their starts, ten degrees of freedom; in brackets after the
+outcome, the row's level against the zero-shot model over its level at 32,000 steps.
+
+| Row | The bar at | Ratio | p | Outcome | Over starts | Each seed | Each turbine |
+|---|---|---|---|---|---|---|---|
+| 1. From the start, against the bar with the turbine's history | the ridge on the trees with gaps | **0.689** [0.633; 0.751] | 0.000001 | candidate (0.910) | 0.690 [0.655; 0.724] | 0.735, 0.728 | 0.60 to 0.75 |
+| 2. From 47 hours, against the tuned trees | the trees with gaps | **0.688** [0.597; 0.793] | 0.00008 | candidate (0.917) | 0.688 [0.635; 0.738] | 0.729, 0.715 | 0.52 to 0.87 |
+
+Both leads stand in the family of two under Holm. The spreads on the log, row 1 and row 2:
+months 0.026 and 0.038, turbines 0.023 and 0.048; the fits' is the stated 0.023, 0.016 for
+the mean of two.
+
+**The curves,** the mean of two seeds at each kept adapter.
+
+| | 8,000 | 16,000 | 24,000 | 32,000 | 40,000 | 48,000 | 56,000 | 64,000 |
+|---|---|---|---|---|---|---|---|---|
+| s from the start, of the zero-shot model | 0.617 | 0.552 | 0.532 | 0.504 | 0.487 | 0.466 | 0.466 | 0.458 |
+| c47 from 47 hours, of the zero-shot model | 0.656 | 0.596 | 0.566 | 0.547 | 0.536 | 0.516 | 0.508 | 0.502 |
+| s from the start, of its bar | 0.928 | 0.830 | 0.800 | 0.758 | 0.732 | 0.701 | 0.702 | 0.690 |
+| c47 from 47 hours, of its bar | 0.900 | 0.818 | 0.777 | 0.751 | 0.735 | 0.708 | 0.697 | 0.688 |
+| s from 47 hours, of the tuned trees | 0.945 | 0.874 | 0.838 | 0.805 | 0.779 | 0.756 | 0.753 | 0.742 |
+
+**Read beside,** by the interval over starts, descriptive.
+
+| | Row 1 | Row 2 |
+|---|---|---|
+| Day 2 | 0.752 [0.698; 0.805] | 0.687 [0.623; 0.748] |
+| Day 7 | 0.683 [0.647; 0.719] | 0.689 [0.638; 0.740] |
+| Day 14 | 0.641 [0.594; 0.685] | 0.689 [0.610; 0.766] |
+| Without the converter's water | 0.696 [0.665; 0.728] | 0.697 [0.651; 0.747] |
+| Converter | 0.521 [0.477; 0.567] | 0.411 [0.359; 0.464] |
+| Cabinets, brake and nacelle | 0.544 [0.516; 0.570] | 0.586 [0.549; 0.625] |
+| Gearbox | 0.702 [0.664; 0.742] | 0.769 [0.680; 0.854] |
+| Transformer | 0.717 [0.669; 0.776] | 0.965 [0.882; 1.063] |
+| Generator bearings | 0.756 [0.691; 0.830] | 0.960 [0.869; 1.053] |
+| Hub and pitch hydraulics | 0.808 [0.765; 0.852] | 0.801 [0.731; 0.883] |
+| Generator windings | 0.812 [0.736; 0.895] | 0.774 [0.701; 0.851] |
+| Main bearing | 1.088 [0.993; 1.194] | 1.050 [0.923; 1.192] |
+
+A group's bar is read at its own best member. In the converter's and the main bearing's
+groups three or four windows an answer hits exactly are left out. Against the plain trees the
+rows read 0.520 [0.481; 0.555] and 0.668 [0.617; 0.717]; s from 47 hours reads 0.742
+[0.684; 0.798] of the tuned trees.
+
+**Predictions.**
+
+| | Prediction | Outcome |
+|---|---|---|
+| Row 1 | 0.55 to 1.10 | 0.689 |
+| Row 2 | 0.48 to 1.13 | 0.688 |
+| A row's upper edge over its point | 1.05 to 1.18 | 1.09 and 1.15 |
+| A row's curve at 64,000 over 32,000 | 0.91 to 1.03 | 0.910, at the lower edge, and 0.917 |
+
+**Conclusions.**
+
+1. Both rows are candidates: the held-out reading carries a row for Hill of Towie's new
+   turbines from the start and one from 47 hours. Each row reads below 1 on every turbine
+   and at each seed alone, and from 47 hours the turbines spread twice as wide as from the
+   start.
+2. The steps are not settled. Both curves read 8 to 9 % lower at 64,000 steps than at
+   32,000, most of it by 48,000: since then s falls 2 % and c47 3 %. This farm read as new
+   from the other maker's farms was lowest at 16,000. The longer fit the declaration asks for
+   is to be declared in its own section.
+3. The lead is not the converter's water alone: without it the rows read 0.696 and 0.697. It
+   is largest on the converter and on the cabinets, brake and nacelle. On the main bearing
+   there is none on either row, and from 47 hours none on the transformer and the generator
+   bearings.
+4. From the start the lead grows from 0.75 on day 2 to 0.64 on day 14, against a bar whose
+   corrections read the same hours. From 47 hours it stays at 0.69.
+5. The mean of two seeds' answers reads 4 to 6 % lower than either seed. From 47 hours the
+   fit on draws of exactly 47 hours reads 7 % lower than the fit on longer draws, where the
+   other maker's farms gave 16 and 21 % (2026-11-28).
+
+No gain was declared and none is claimed.
+
+**Limitations.** As declared, and: the session's printed output is lost, so the session is
+known by its files alone; the days, the groups and the seeds are read by the interval over
+starts, which confirms too easily on a few turbines; the steps a held-out row takes are not
+chosen yet, and cells that choose them no longer read those steps without bias.
