@@ -2096,3 +2096,67 @@ No gain was declared and none is claimed.
 known by its files alone; the days, the groups and the seeds are read by the interval over
 starts, which confirms too easily on a few turbines; the steps a held-out row takes are not
 chosen yet, and cells that choose them no longer read those steps without bias.
+
+## 2026-12-08 — declared before the run: twice the rows a step, at equal rows read, and the card's layouts
+
+**Question.** The recipe fits at a batch of 128 rows, about six spans of a turbine a step,
+which the Mac's memory once set; the library's own is 256. At equal rows read, does a fit at
+256 learn as well as one at 128, and does a row cost less on the card? The outcome sets the
+batch of the longer fits that settle the held-out reading's steps; this section claims nothing.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; the step run's cells and its answers at batch 128 (2026-12-01 above), kept; reading scripts kept with the run's files apply the rule |
+| Fits | the step run's six again — fold 1 left out, the cut of 2022, Penmanshiel s and c47, Kelmarsh c47, seeds 1 and 2, rank 8 at a constant rate of 10⁻⁴, compiled, four to a card in the same order — at batch 256 for 64,000 steps kept every 8,000. Built from this tree, their series equal the step run's to the bit (536 and 207 series, digests `455b234c…` and `3143ab3d…`, computed at both commits) |
+| Answers | every kept adapter on the step run's cells of 2022: 4,075 on Kelmarsh, 8,144 on Penmanshiel; an answer is the mean of the two seeds' |
+| Machines | tier M: one Colab session (RTX PRO 6000), about 3.5 card-hours and 40 units with the layouts below, if a row costs what it did; torch 2.14.1 built for CUDA 13.0, as the step run's, checked before the first fit; the answers on Kaggle (two T4s, free), going on from the session's ledger once it shows every fit published; the reading on the Mac. Validation numbers |
+| Tried first | each shape for 20 steps at batch 256 on the Mac (MPS), its record and adapters as declared, an adapter answering 8,007 of Penmanshiel's 8,144 cells as the step run's did; the whole reading on stand-ins of each outcome — no worse and cheaper, worse, no cheaper — each returning its outcome and the step run's own curves (0.327, 0.367 and 0.368 of the zero-shot model at 128,000); thirteen deliberate breakages of the checks, each caught |
+
+**The rule.** An adapter kept at k steps at 256 has read the rows of the step run's at 2k: each
+pair is compared window by window, by the geometric mean of their loss ratios, days 2, 7 and
+14 pooled. A farm and arm's band is the geometric mean of its three last pairs, k of 48,000 to
+64,000 against 96,000 to 128,000. A row's cost is the card's rows a second while the four
+Penmanshiel fits share it alone, each fit's pace read off its progress bar from its tenth
+minute to the end of that phase, against the step run's logs read the same way (9,131 rows a
+second). **Batch 256 is taken** where each of the three bands reads 1.03 or less, their
+geometric mean 1.00 or less, and a row costs 0.80 of the step run's or less.
+
+| Outcome | What follows |
+|---|---|
+| taken | the length run, the transfers and the held-out reading fit at 256, at half the steps that would be fitted at 128, kept every 8,000 |
+| learns no worse, costs more than 0.80 | 128 stays; 256 is a variant for the product's fits |
+| learns worse | 128 stays, the rows' gap named; a rate scaled with the batch is a variant, not tried here |
+
+*Plausibility, or stop and find the cause.* The session runs the packages the cell pins and
+torch 2.14.1. Every fit reaches its steps with every adapter kept, finite losses and its last
+five logged losses under its first five; its record names the turbines, cut, seed, context,
+batch, series and rate its label says. Colab answers the screen's anchor adapter on each farm
+as the step run did, within 0.001 on every cell; Kaggle answers one adapter, the probe, as
+Colab did, within 0.001 on every cell. Every answer gives at least 0.99 of the cells the
+zero-shot model gives. The session runs on the step run's card, and its four Penmanshiel fits
+start within a minute of one another, once each.
+
+**The card's layouts** (read beside, decide nothing here). Before the fits, the same session
+runs the bridge's fits for seven minutes a layout, reading each fit's pace from a minute after
+its bar first moves:
+six and eight fits at once, half s and half c47; four c47 fits as compiled by default; the
+same four replayed as CUDA graphs (`--compile-mode reduce-overhead`). The longer fits take the
+layout of the most rows a card-hour in their mix. A compiler's mode that gains 10 % or more
+enters a fit only after its adapters answer within the seeds' spread of the default's, in a
+section of its own.
+
+**Predictions** (judgement: no run has fitted this recipe at another batch).
+
+| | Prediction | From |
+|---|---|---|
+| A band | 0.97 to 1.05 | under the critical batch twice the batch at half the steps reads about as far (McCandlish et al., 2018); six spans a step is small for a model this size |
+| A row's cost | 0.65 to 1.0 | judgement: the card reads busy 98–99 % of the time with four fits (2026-11-28 above), but that share counts the time any kernel runs, not how much of the card it fills, and a model of this size fills little of it a row |
+
+**Limitations.** One fold, one cut, three farm and arm pairs, to 128,000 steps' rows at 128:
+the longer fits read beyond the bridge. The step run ran transformers 5.22.1 and accelerate
+1.15.0, the session 5.23.0 and 1.16.0; the screen's adapter answered alike under both
+(2026-12-03), a fit's trajectory under both is unread. The rate is held at 10⁻⁴; a rate
+scaled with the batch might learn more at 256 and is not read. Hill of Towie, whose series
+hold 35 rows to the others' 23, is not bridged.
