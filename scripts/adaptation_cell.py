@@ -81,10 +81,17 @@ FORECASTER = (
     "transformers==5.23.0",
     "accelerate==1.16.0",
 )
-# The torch the fits compared ran. A rented machine brings its own, which the cell does not
-# install: under another the cell fits nothing, so that no card-hour is spent on fits a reading
-# would refuse.
+# The torch the fits compared ran. A rented machine whose image brings another installs it, from
+# the build its card and driver run: CUDA 13.0 on Colab, the build the fits ran, whose Blackwell
+# card no older build has kernels for; CUDA 12.6 on Kaggle, whose driver is built for 12.8 and
+# whose T4 the newer build still serves (the release has no 12.8 build). Under another torch, or
+# one that cannot run a kernel on the card, the cell fits nothing, so that no card-hour is spent
+# on fits a reading would refuse.
 TORCH = "2.14.1"
+TORCH_INDEX = {
+    "colab": "https://download.pytorch.org/whl/cu130",
+    "kaggle": "https://download.pytorch.org/whl/cu126",
+}
 # Two to a line, so the cell's lines stay within what its lint allows.
 _FORECASTER_LINES = " \\\n    ".join(
     " ".join(FORECASTER[n : n + 2]) for n in range(0, len(FORECASTER), 2)
@@ -229,7 +236,9 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
         else _INSTALLED.replace("@FORECASTER@", _FORECASTER_LINES)
     )
     parts = [
-        forecaster.replace("@TORCH@", TORCH),
+        forecaster.replace("@TORCH@", TORCH).replace(
+            "@TORCH_INDEX@", TORCH_INDEX.get(platform.name, "")
+        ),
         _INPUTS.replace("@INPUTS@", plan.inputs).replace("@SCRATCH@", scratch),
         continued,
         heredoc("fits", _written(plan.fits)),
@@ -271,7 +280,8 @@ def main(argv: Sequence[str] | None = None, *, head_commit: str | None = None) -
     print(f"{names}: {len(cell.splitlines())} lines, {len(plan.fits)} fits")
 
 
-# A rented machine: the forecaster's packages into the image's own Python, beside its torch.
+# A rented machine: the forecaster's packages into the image's own Python, and the torch the
+# fits compared ran where the image brings another.
 _INSTALLED = r"""
 FRUN=
 GOT=no
@@ -283,10 +293,28 @@ done
 if [ "$GOT" != yes ]; then echo "forecaster not installed"; exit 0; fi
 pip list 2>/dev/null | grep -iE '^(torch|transformers|accelerate|peft|chronos|tqdm)' \
   | tee -a $W/machine.txt
+OURS='import sys, torch
+sys.exit(torch.__version__.split("+")[0] != "@TORCH@")'
+if ! python -c "$OURS"; then
+  # The image's vision and audio builds are bound to its torch; nothing here reads them.
+  pip uninstall -q -y torchvision torchaudio torchcodec > /dev/null 2>&1
+  INDEX=@TORCH_INDEX@
+  for attempt in 1 2 3; do
+    if timeout $NET_BLOCKS pip install -q torch==@TORCH@ --index-url $INDEX
+    then break; fi
+    echo "torch install attempt $attempt did not finish"
+  done
+  pip list 2>/dev/null | grep -iE '^torch ' | sed 's/^/installed: /' \
+    | tee -a $W/machine.txt
+fi
 python -c 'import torch; print("capability", torch.cuda.get_device_capability())' \
   | tee -a $W/machine.txt
-if ! python -c 'import sys, torch; sys.exit(torch.__version__.split("+")[0] != "@TORCH@")'
+if ! python -c "$OURS"
 then echo "torch is not @TORCH@: nothing is fitted"; exit 0; fi
+# A build without kernels for the card imports, and fails at the first step.
+RUNS='import torch; print(float((torch.ones(2, device="cuda") * 2).sum()))'
+if ! python -c "$RUNS" > /dev/null
+then echo "torch @TORCH@ runs no kernel on this card: nothing is fitted"; exit 0; fi
 """
 
 # The Mac: an environment of the forecaster's own, apart from the project's, built once.

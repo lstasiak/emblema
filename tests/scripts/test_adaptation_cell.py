@@ -16,6 +16,7 @@ from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifa
 from scripts.adaptation_cell import (
     FORECASTER,
     TORCH,
+    TORCH_INDEX,
     WEIGHTS,
     cell_of,
     main,
@@ -126,6 +127,8 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
     assert "nvidia-cuda-mps-control -d" in shared
     assert f'!= "{TORCH}")' in shared
     assert "nothing is fitted" in shared
+    assert f"INDEX={TORCH_INDEX['colab']}" in shared
+    assert "runs no kernel on this card" in shared
     assert "--out $ROOT/out/run" in shared
 
     dealt = cell_of(read_plan(plan_file(tmp_path / "b", cards=2)), KAGGLE)
@@ -133,6 +136,7 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
     assert "nvidia-cuda-mps-control -d" not in dealt
     assert "CUTOFF=$(( START + ${SESSION_SECONDS:-37800} ))" in dealt
     assert "W=${CELL_WORK:-/kaggle/working}/run" in dealt
+    assert f"INDEX={TORCH_INDEX['kaggle']}" in dealt
 
     hosted = cell_of(read_plan(plan_file(tmp_path / "c")), MAC)
     assert "--workers 1 --cards 0" in hosted
@@ -184,7 +188,10 @@ def test_the_cell_is_written_only_at_the_plans_commit(tmp_path: Path) -> None:
 # tests' own, so the run itself and the store's archives are the real ones, on a directory.
 PYTHON = f"""#!/bin/bash
 if [ "$1" = -c ]; then
-  case "$2" in *torch*) [ -z "${{ANOTHER_TORCH:-}}" ]; exit ;; esac
+  case "$2" in
+    *'device="cuda"'*) [ -z "${{NO_KERNEL:-}}" ]; exit ;;
+    *torch*) [ ! -e "${{ANOTHER_TORCH:-/nowhere}}" ]; exit ;;
+  esac
 fi
 [ "$1" = -I ] && shift
 exec {sys.executable} "$@"
@@ -192,7 +199,15 @@ exec {sys.executable} "$@"
 STAND_INS = {
     "python": PYTHON,
     "timeout": '#!/bin/bash\necho "timeout $*" >> "$TRACE"\nshift\nexec "$@"\n',
-    "pip": '#!/bin/bash\n[ "$1" = list ] && echo "torch 2.14.1"\nexit 0\n',
+    # It installs the pinned torch over the image's, unless told that the index refuses it.
+    "pip": """#!/bin/bash
+[ "$1" = list ] && echo "torch 2.14.1"
+case "$*" in
+  *"install -q torch=="*) echo "pip $*" >> "$TRACE"; [ -z "${TORCH_REFUSED:-}" ] || exit 1
+    rm -f "${ANOTHER_TORCH:-/nowhere}" ;;
+esac
+exit 0
+""",
     "hf": "#!/bin/bash\nexit 0\n",
     "nproc": "#!/bin/bash\necho 4\n",
     # It reads its input, as a command that prompts would: the cell's own lines, were they there.
@@ -334,6 +349,10 @@ class Rented:
             return []
         return [json.loads(line) for line in self.calls.read_text().splitlines()]
 
+    def trace(self) -> str:
+        trace = self.tmp / "trace.txt"
+        return trace.read_text() if trace.exists() else ""
+
     def labels(self) -> list[str]:
         return sorted(str(call["label"]) for call in self.called())
 
@@ -393,11 +412,42 @@ def test_a_machine_taken_away_costs_no_fit_the_store_holds(tmp_path: Path) -> No
     assert (tmp_path / "two/out/run/answers/a1.csv").read_text() == "fit f1; fit f2"
 
 
-def test_a_cell_that_ends_early_still_leaves_why(tmp_path: Path) -> None:
+def test_a_rented_machine_whose_image_brings_another_torch_installs_the_pinned_one(
+    tmp_path: Path,
+) -> None:
     machine = Rented(tmp_path)
-    machine.environment["ANOTHER_TORCH"] = "1"
+    image = tmp_path / "image-torch"
+    image.touch()
+    machine.environment["ANOTHER_TORCH"] = str(image)
 
     said = machine.run()
+
+    assert not image.exists()
+    assert f"pip install -q torch=={TORCH} --index-url {TORCH_INDEX['colab']}" in machine.trace()
+    assert "nothing is fitted" not in said
+    assert machine.labels() == ["a1", "a2", "f1", "f2"]
+
+
+def test_a_torch_that_runs_no_kernel_on_the_card_fits_nothing(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["NO_KERNEL"] = "1"
+
+    said = machine.run()
+
+    assert machine.called() == []
+    assert f"torch {TORCH} runs no kernel on this card: nothing is fitted" in said
+
+
+def test_a_cell_that_ends_early_still_leaves_why(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    image = tmp_path / "image-torch"
+    image.touch()
+    machine.environment["ANOTHER_TORCH"] = str(image)
+    machine.environment["TORCH_REFUSED"] = "1"
+
+    said = machine.run()
+
+    assert "torch install attempt 3 did not finish" in said
 
     assert machine.called() == []
     assert "torch is not 2.14.1: nothing is fitted" in said
