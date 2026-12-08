@@ -240,6 +240,22 @@ def test_a_fits_record_reads_back_as_written(tmp_path: Path) -> None:
     assert FitRecord.read(tmp_path) == fit
 
 
+def test_a_fit_has_ended_only_once_it_said_so_after_its_last_save(tmp_path: Path) -> None:
+    fit = record()
+    assert not fit.ended_in(tmp_path)
+    fit.write(tmp_path)
+    # A last checkpoint on the disk may be one cut while it was written.
+    (tmp_path / "checkpoint").mkdir()
+    assert not fit.ended_in(tmp_path)
+
+    FitRecord.end(tmp_path, 12.4)
+
+    assert fit.ended_in(tmp_path)
+    assert (tmp_path / "fitted").read_text() == "fitted in 12 s\n"
+    with pytest.raises(ValueError, match="holds another fit"):
+        record(seed=2).ended_in(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("field", "value"), [("complete", True), ("hybrid", "covariate"), ("tree_hours", "{}")]
 )

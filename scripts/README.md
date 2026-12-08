@@ -31,11 +31,13 @@ experiment — and the shape of a note: its CSV, its tables, its figures.
 | --- | --- | --- | --- |
 | `place_campaign_orders.py` | tooling | defines a batch of campaigns and places their orders from a clean tree | — |
 | `colab_cell.py` | tooling | writes the cell or Mac script that fulfils campaign orders on Colab, Kaggle or the Mac, in lanes, resumable, every network step under a limit, and the secrets and card-return cells beside it | — |
-| `adaptation_cell.py` | tooling | writes the Colab cell that fine-tunes the published forecaster and answers cells with each fit, several fits to a card, the inputs and results through transient archives | the adapted forecaster moved into the package, or the end of the stage over telemetry; review by 2027-03-01 |
+| `adaptation_cell.py` | tooling | writes the cell or Mac script that fine-tunes the published forecaster and answers cells with each fit, on Colab, Kaggle or the Mac: a start-up, then `adaptation_run.py`; everything printed is kept, and the run's manifest goes to the store | the adapted forecaster moved into the package, or the end of the stage over telemetry; review by 2027-03-01 |
+| `adaptation_run.py` | tooling | runs that cell's pieces: a product goes to the store before its piece counts as done, and a run again runs only what its ledger does not show as published | with `adaptation_cell.py`; review by 2027-03-01 |
+| `adaptation_pieces.py` | tooling | reads a fine-tuning plan's pieces: what each makes and which pieces it needs | with `adaptation_cell.py`; review by 2027-03-01 |
 | `pretraining_cell.py` | tooling | the same for pretraining orders, on Colab, Kaggle or the Mac: resumes from the last checkpoint a log names, one or several orders a card | — |
-| `fetch_published.py` | tooling | fetches blocks, task labels and transient archives from the store before a run's processes need them | — |
+| `fetch_published.py` | tooling | fetches blocks, task labels and transient archives from the store before a run's processes need them, says whether the store holds an archive, and reads a fine-tuning run back from its manifest | — |
 | `put_archive.py` | tooling | puts files no publication holds in the store as one transient archive, the same bytes for the same files: a remote run's inputs, and its results back | — |
-| `cell_parts.py` | tooling | what those cells share: the platforms, the checkout and install under limits, the rules a cell keeps | — |
+| `cell_parts.py` | tooling | what those cells share: the platforms, the checkout and install under limits, a cell whose output is also kept in a file, the rules a cell keeps | — |
 | `accept_lane_results.py` | tooling | accepts a cell's pasted results, one per lane | — |
 | `campaign_pairs_fanout.py` | tooling | reads a plan of pairs across processes, the tables byte for byte those of one run | — |
 | `detection_side_readings.py` | measurement | a detection task's readings beside the area, per cell | — |

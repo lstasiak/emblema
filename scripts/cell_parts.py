@@ -121,9 +121,44 @@ PLATFORMS = {platform.name: platform for platform in (COLAB, KAGGLE, MAC)}
 
 def head(platform: Platform, *, title: str, name: str, commit: str, extras: str) -> str:
     """The cell up to its first piece of work: the checkout, the install and the directories."""
+    template = _HOST_HEAD if platform.hosted else _HEAD
+    return _filled(template, platform, title=title, name=name, commit=commit, extras=extras)
+
+
+def logged(
+    platform: Platform,
+    *,
+    title: str,
+    name: str,
+    commit: str,
+    extras: str,
+    first: str,
+    work: str,
+    after: str,
+) -> str:
+    """A whole cell whose output is also kept in its work directory, as ``cell.log``.
+
+    A notebook may drop what a cell printed, so the cell keeps it itself. The work runs in a
+    function whose output goes through a pipe to the file as well as to the notebook, so an
+    early end leaves the function alone and ``after`` still runs, once the log is whole. The
+    pipe closes when nothing of the function's holds it: a job the work leaves running must
+    write elsewhere, as the card's logger does, or be ended, as the daemon is told to quit.
+    ``first`` sets what both the work and ``after`` read.
+    """
+    if platform.hosted:
+        parts = [_HOST_OPENING, _HOST_SETTINGS, _KEPT, first, _INTO, _HOST_CHECKOUT, work, _SAID]
+    else:
+        parts = [_OPENING, _SETTINGS, _KEPT, first, _INTO, _CHECKOUT, _MACHINE, work, _SAID, _BACK]
+    # A notebook reads the cell's kind off its first line.
+    cell = _joined(*parts, after, "exit 0").lstrip("\n")
+    return _filled(cell, platform, title=title, name=name, commit=commit, extras=extras)
+
+
+def _filled(
+    template: str, platform: Platform, *, title: str, name: str, commit: str, extras: str
+) -> str:
     return (
-        (_HOST_HEAD if platform.hosted else _HEAD)
-        .replace("@NAME@", name, 1)
+        template.replace("@NAME@", name, 1)
         .replace("@TITLE@", title)
         .replace("@COMMIT@", commit)
         .replace("@BEFORE@", platform.before)
@@ -241,7 +276,7 @@ _UTILISATION = """
 awk -F', ' '{u+=$1; n++} END {if (n) print "mean utilisation", u/n, "%"}' $W/smi.csv
 """
 
-_HOST_HEAD = """
+_HOST_OPENING = """
 #!/bin/bash
 # @NAME@
 # @TITLE@
@@ -254,12 +289,18 @@ fi
 ROOT=${CELL_ROOT:-@ROOT@}
 # Without a root, cd would go home and the checks below would read whatever is there.
 if [ -z "$ROOT" ] || ! cd "$ROOT"; then echo "no repository here"; exit 0; fi
+"""
+
+_HOST_CHECKOUT = """
 C=@COMMIT@
 AT=$(git rev-parse HEAD)
 if [ "$AT" != "$C" ]; then echo "the tree is at $AT, the orders at $C"; exit 0; fi
 if [ -n "$(git status --porcelain)" ]; then
   echo "the tree is dirty"; exit 0
 fi
+"""
+
+_HOST_SETTINGS = """
 NET=${NET_TIMEOUT:-600}
 NET_BLOCKS=${NET_BLOCKS_TIMEOUT:-2400}
 START=$(date +%s)
@@ -276,6 +317,9 @@ exec perl -e 'alarm shift; exec @ARGV' "$seconds" "$@"
 SH
 chmod +x $T/bin/python $T/bin/timeout
 export PATH=$T/bin:$PATH
+"""
+
+_HOST_PLACES = """
 W=@WORK@
 B=$ROOT/data/artifacts
 mkdir -p $W $B
@@ -290,7 +334,7 @@ limited() {  # the command, stopped before a batch session would lose its output
 }
 """
 
-_HEAD = """
+_OPENING = """
 %%bash
 # @NAME@
 # @TITLE@
@@ -299,10 +343,16 @@ _HEAD = """
 set -u
 ROOT=${CELL_ROOT:-@ROOT@}
 @GUARD@
+"""
+
+_SETTINGS = """
 NET=${NET_TIMEOUT:-600}
 NET_BLOCKS=${NET_BLOCKS_TIMEOUT:-2400}
 START=$(date +%s)
 T=$(mktemp -d)
+"""
+
+_CHECKOUT = """
 cd $ROOT
 CLONED=no
 for attempt in 1 2 3; do
@@ -325,12 +375,50 @@ for attempt in 1 2 3; do
   echo "install attempt $attempt did not finish"
 done
 if [ "$INSTALLED" != yes ]; then echo "package not installed"; exit 0; fi
+"""
+
+_PLACES = """
 W=@WORK@
 B=$ROOT/blocks
 mkdir -p $W $B
+"""
+
+_MACHINE = """
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | tee -a $W/machine.txt
 nproc | sed 's/^/vCPUs: /' | tee -a $W/machine.txt
 echo "tree: $(git status --porcelain | wc -l) changes"
+"""
+
+
+def _joined(*parts: str) -> str:
+    return "\n" + "\n".join(part.strip("\n") for part in parts) + "\n"
+
+
+# A machine rented: the checkout is the cell's first work. The Mac: the tree is the checkout.
+_HEAD = _joined(_OPENING, _SETTINGS, _CHECKOUT, _PLACES, _MACHINE)
+_HOST_HEAD = _joined(_HOST_OPENING, _HOST_CHECKOUT, _HOST_SETTINGS, _HOST_PLACES)
+
+# The work directory first, so that whatever the cell then says has where to be kept.
+_KEPT = """
+W=@WORK@
+mkdir -p $W
+"""
+
+# The cell's work is a function, so that its output can be piped as one.
+_INTO = """
+main() {
+"""
+
+# A notebook feeds the cell to the shell as its input: a command in the function that read its
+# input would swallow the lines after it, so the function is given none.
+_SAID = """
+}
+main < /dev/null 2>&1 | tee -a $W/cell.log
+"""
+
+# The function ran in a shell of its own: the cell is still where it started.
+_BACK = """
+if ! cd $ROOT/emblema 2>/dev/null; then echo "no checkout: see $W/cell.log"; exit 0; fi
 """
 
 _BLOCKS = """
