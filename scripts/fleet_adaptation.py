@@ -203,6 +203,8 @@ class FitRecord:
             farms are drawn by their series alike.
         repeats: The times each farm's series were handed to bring it there.
         farm_series: Each farm's series, each counted once.
+        compile_mode: How the compiler was asked to trade compile time for pace; ``default``
+            where it was not asked, as before the mode could be.
     """
 
     name: str
@@ -230,6 +232,7 @@ class FitRecord:
     draws: tuple[tuple[str, str], ...] = ()
     repeats: tuple[tuple[str, int], ...] = ()
     farm_series: tuple[tuple[str, int], ...] = ()
+    compile_mode: str = "default"
 
     def write(self, directory: Path) -> None:
         (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")

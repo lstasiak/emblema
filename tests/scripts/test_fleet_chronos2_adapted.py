@@ -70,6 +70,26 @@ def test_the_trainer_is_told_to_keep_adapters_and_run_faster_only_when_asked() -
     assert speeding(True, 4) == {"torch_compile": True, "dataloader_num_workers": 4}
     with pytest.raises(ValueError, match="-1 loader workers"):
         speeding(False, -1)
+    assert speeding(True, 0, "reduce-overhead") == {
+        "torch_compile": True,
+        "torch_compile_mode": "reduce-overhead",
+    }
+    assert speeding(True, 0, "default") == {"torch_compile": True}
+    with pytest.raises(ValueError, match="not compiled"):
+        speeding(False, 0, "reduce-overhead")
+
+
+def test_a_compilers_mode_without_compiling_is_refused_before_anything_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked = ["fit", "--farm", "f", "--hourly", str(tmp_path / "none"), "--until", "2022-01-01"]
+    asked += ["--arm", "a", "--out", str(tmp_path / "fit"), "--compile-mode", "reduce-overhead"]
+
+    with pytest.raises(SystemExit):
+        main(asked)
+
+    assert "add --compile" in capsys.readouterr().err
+    assert not (tmp_path / "fit").exists()
 
 
 def farm_written(directory: Path, names: tuple[str, ...], spans: int) -> Path:

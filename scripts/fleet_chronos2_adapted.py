@@ -92,6 +92,8 @@ ADAPTED = (
     "self_attention.o",
     "output_patch_embedding.output_layer",
 )
+# The compiler's modes torch names; each compiles the same model.
+COMPILE_MODES = ("default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs")
 
 
 def assigned(records: Sequence[FitRecord], cells: Sequence[Key]) -> dict[str, list[Key]]:
@@ -158,16 +160,20 @@ def saving(every: int | None) -> dict[str, object]:
     return {"save_strategy": "steps", "save_steps": every, "save_total_limit": None}
 
 
-def speeding(compiled: bool, workers: int) -> dict[str, object]:
+def speeding(compiled: bool, workers: int, mode: str = "default") -> dict[str, object]:
     """The trainer's settings that run the same fit faster on a card, or none.
 
     Raises:
-        ValueError: If ``workers`` is negative.
+        ValueError: If ``workers`` is negative, or a compiler's mode is named for a model not
+            compiled.
     """
     if workers < 0:
         raise ValueError(f"{workers} loader workers")
+    if mode != "default" and not compiled:
+        raise ValueError(f"the mode {mode} is the compiler's: the model is not compiled")
     return {
         **({"torch_compile": True} if compiled else {}),
+        **({"torch_compile_mode": mode} if mode != "default" else {}),
         **({"dataloader_num_workers": workers} if workers else {}),
     }
 
@@ -244,7 +250,7 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         logging_steps=max(arguments.steps // 20, 1),
         lr_scheduler_type=arguments.schedule,
         **saving(arguments.save_every),
-        **speeding(arguments.compile, arguments.loader_workers),
+        **speeding(arguments.compile, arguments.loader_workers, arguments.compile_mode),
     )
     FitRecord.end(arguments.out, time.monotonic() - started)
     print(f"{record.name} fitted in {time.monotonic() - started:.0f} s")
@@ -310,6 +316,7 @@ def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
         seed=arguments.seed,
         compiled=arguments.compile,
         loader_workers=arguments.loader_workers,
+        compile_mode=arguments.compile_mode,
         draws=tuple((farm, str(share)) for farm, share in sorted(draws.items())),
         repeats=trained.repeats,
         farm_series=trained.farm_series if draws else (),
@@ -414,6 +421,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         asked.add_argument("--save-every", type=int, help="keep the adapters every N steps")
         asked.add_argument("--compile", action="store_true", help="compile the model for the card")
         asked.add_argument(
+            "--compile-mode",
+            choices=COMPILE_MODES,
+            default="default",
+            help="reduce-overhead replays the step as one CUDA graph; a fixed context gains most",
+        )
+        asked.add_argument(
             "--loader-workers", type=int, default=0, help="processes drawing the batches"
         )
         asked.add_argument("--out", type=Path, required=True)
@@ -429,6 +442,8 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     for command in (fitting, answering):
         command.add_argument("--device", default="mps")
     arguments = parser.parse_args(argv)
+    if getattr(arguments, "compile_mode", "default") != "default" and not arguments.compile:
+        parser.error(f"--compile-mode {arguments.compile_mode} is the compiler's: add --compile")
     {"fit": fit, "series": series, "answer": answer}[arguments.command](arguments)
 
 

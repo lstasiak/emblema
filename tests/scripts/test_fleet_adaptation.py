@@ -231,12 +231,14 @@ def test_a_fits_record_reads_back_as_written(tmp_path: Path) -> None:
     fit.write(tmp_path)
 
     assert FitRecord.read(tmp_path) == fit
-    # A record written before the fits could be compiled or fed by loader workers reads as one
-    # that was neither.
+    # A record written before the fits could be compiled, fed by loader workers or compiled in
+    # a mode of the compiler's reads as one that was none of these.
     kept = (tmp_path / "fit.json").read_text()
-    older = ',\n  "compiled": false,\n  "loader_workers": 0'
-    assert older in kept
-    (tmp_path / "fit.json").write_text(kept.replace(older, ""))
+    older = (',\n  "compiled": false,\n  "loader_workers": 0', ',\n  "compile_mode": "default"')
+    assert all(field in kept for field in older)
+    for field in older:
+        kept = kept.replace(field, "")
+    (tmp_path / "fit.json").write_text(kept)
     assert FitRecord.read(tmp_path) == fit
 
 
