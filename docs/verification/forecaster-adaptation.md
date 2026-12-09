@@ -2160,3 +2160,27 @@ the longer fits read beyond the bridge. The step run ran transformers 5.22.1 and
 (2026-12-03), a fit's trajectory under both is unread. The rate is held at 10⁻⁴; a rate
 scaled with the batch might learn more at 256 and is not read. Hill of Towie, whose series
 hold 35 rows to the others' 23, is not bridged.
+
+## 2026-12-09 — amended before the run: an A100 in place of the RTX PRO 6000
+
+**Why.** For two days Colab has offered no RTX PRO 6000, the step run's card. The bridge runs on
+an A100 (40 GB) instead. The section above holds except where the table below says otherwise;
+its plan for the RTX PRO 6000 is kept for when that card returns.
+
+| | Declared on 2026-12-08 | On an A100 |
+|---|---|---|
+| A row's cost | the session's four Penmanshiel fits at 256 against the step run's logs at 128 (9,131 rows a second) | read on the session's own card: before the run, the same four fits at 128 and then at 256, twenty minutes each, each fit's pace from its seventh minute to the end of its phase and within 5 % between the window's halves, so that no compiling falls inside it; the threshold, 0.80, stands |
+| The card's layouts | six and eight fits at once; four c47 fits by default and as CUDA graphs | six and eight dropped: the step run's four fits peaked at 16,715 MiB at 128, so six at 256 would need about 45 GB; four c47 fits both ways kept |
+| The card | the session runs on the step run's card | the bench and the run on an A100 of one name and memory; no fit of the cost's phases runs out of the card's memory, and the run starts only once the bench's table says both cost phases can be read |
+| Machines | about 3.5 card-hours and 40 units | about 6 card-hours at 0.62 of the RTX PRO 6000's pace (by the A100's trial of 2026-12-02 above) and about 57 units at 9.6 an hour |
+| Tried first | the whole reading on stand-ins of each outcome | the same on stand-ins of an A100 session, whose bench runs at 0.62 of the step run's pace: each outcome returned, a row costing 0.77 and 1.00 as made; seventeen deliberate breakages of the checks that apply on an A100, the card's and the bench's six among them, each caught |
+
+The predictions stand.
+
+**Limitations added.** The learning half compares fits at 256 on an A100 with fits at 128 on an
+RTX PRO 6000. Both cards run bf16 with TF32 under the same torch build; they sum in another
+order, whose effect on a fit's trajectory is unread and taken to be within the seeds' spread. A
+row's cost on the A100 does not carry to the RTX PRO 6000; a later run there reads it again. The
+cost's phases read about twelve minutes of four fresh fits, not the run's whole shared phase, and
+always 128 first, on a compiler's cache the 256 phase may find warm; the window opens after the
+compiling either way.
