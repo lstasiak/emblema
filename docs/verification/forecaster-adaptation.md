@@ -2401,3 +2401,54 @@ before most of its blades were replaced, and half of their cells come after; the
 reading's fits read half a year after. The steps and the rows come from the same cells. On ten
 dates a farm the averaged answer's rule takes a gain of 2 % on every pair a little over half the
 time.
+
+## 2026-12-12 — declared before the run: the steps of a new farm of the same maker, up to 256,000
+
+**Question.** The held-out reading has a row of a new farm of the same maker: a fit on every read
+turbine of the other Senvion farm answers this one's. At the cut of 2020 that fit levelled by
+56,000 steps on Kelmarsh and 40,000 on Penmanshiel, Kelmarsh's last adapter 2–5 % above its best
+(2026-12-03). At the cut of 2022 a farm's own fits gained past 128,000 where at the earlier cut
+they had levelled by 96,000 (2026-12-01). How many steps does the transfer take at the later cut?
+This section claims nothing else.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; each farm's cells of 2022 on every read turbine, built at the cut of 2022; reading scripts kept with the run's files apply the rule |
+| Fits | the arm o: Kelmarsh read as new from Penmanshiel's ten read turbines (670 series), Penmanshiel from Kelmarsh's four (276), each before 2022, draws of 47 to 720 hours; the recipe (rank 8, a constant rate of 10⁻⁴, batch 128, compiled) for 256,000 steps kept every 16,000, seeds 1 and 2; 4 fits, four to a card |
+| Cells | the farm's read turbines' starts in 2022, first month, days 2, 7 and 14: Kelmarsh 40 starts on 10 dates, 16,266 cells; Penmanshiel 100 starts on 10 dates, 40,675 cells |
+| Machines | tier M: one Colab session after the two above, on the step run's card (about 6 hours, 5.5 to 7, and 70 to 85 units, its 64 answers included) or an A100 (about 10 to 12 hours and 130 to 160 units at 13.1 an hour); the step run timed its s fits beside c47 fits, and four fits of 720 hours at once no run has timed; every kept adapter answered in the session; the reading on the Mac. Validation numbers |
+| Tried first | each transfer's fit of seed 1 for 20 steps on the Mac, its record naming the farm answered, the turbines read and their series, its adapter answering every cell of the farm; the whole reading on stand-ins of four outcomes (both farms still falling, both levelling, and one of each either way), each returning its outcome; eighteen deliberate breakages, twenty in an A100's mode, each caught |
+
+**The rule**, as the step run's of 2026-12-01. The arm's answer is the mean of two seeds'
+answers, read from the start, its curve against the zero-shot model in three bands of three kept
+adapters: around 64,000 (48,000 to 80,000), 128,000 (112,000 to 144,000) and 256,000 (224,000 to
+256,000). On each farm the steps are the fewest of the three whose band reads within 3 % of the
+best band; the row's steps are the larger over the two farms.
+
+*Plausibility, or stop and find the cause.* As declared for the length run and its amendment
+above: the card, the packages, the anchors on each farm and their tolerance on an A100. Every
+fit reaches its steps with every adapter kept, finite losses and its last five logged losses
+under its first five; its record names the farm answered, the turbines read, the cut, seed,
+context, rate, batch, steps and series its label says. Every answer gives at least 0.99 of the
+cells the zero-shot model gives, the same cells by their keys.
+
+**Read beside** (descriptive): the curves; each farm against the best answer from the turbine's
+own hours alone ("normal behaviour without the farm"; its ridges on the turbine's history answer
+a third to two thirds of the cells and fall out) at each band's steps; the averaged answer against the last adapter's at the
+row's steps, as the length run's rule reads it, on these two farms.
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| Each farm, the band at 256,000 against 128,000 | 0.90 to 1.01: steps 64,000 to 256,000 | the plateaus of 2026-12-03 at the cut of 2020; at the cut of 2022 a farm's own s fits read 0.90 (2026-12-01) |
+| Each farm against the best answer from its own hours, at the row's steps | Kelmarsh 0.33 to 0.52, Penmanshiel 0.38 to 0.56 | the zero-shot model against that bar on these cells, 0.841 [0.769; 0.928] and 0.942 [0.889; 1.002], read before this section, times o's level at its plateau of 2026-12-03, about 0.48 and 0.50 of the zero-shot model (judgement) |
+
+**What it changes.** The held-out reading fits the row of a new farm of the same maker for the
+steps read here; with a fit per farm, the adapter at those steps answers the other farm.
+
+**Limitations.** The steps are chosen on the read turbines of the farm read as new, in 2022; the
+held-out reading answers its held-out turbines in 2023 and 2024. Ten dates a farm. The bar
+beside lacks the other farm's trees, so it reads weaker than the held-out reading's bar.
