@@ -2184,3 +2184,136 @@ row's cost on the A100 does not carry to the RTX PRO 6000; a later run there rea
 cost's phases read about twelve minutes of four fresh fits, not the run's whole shared phase, and
 always 128 first, on a compiler's cache the 256 phase may find warm; the window opens after the
 compiling either way.
+
+## 2026-12-12 — measured: a row at batch 256 costs no less on any card tried, so the recipe keeps 128
+
+**Question.** As declared on 2026-12-08 and amended on 2026-12-09: at equal rows read, does a
+fit at 256 learn as well as one at 128, and does a row cost less on the card?
+
+**Conditions.** Declared at `4fddb697c`, amended at `378935f15`; tier M, validation numbers.
+- Two A100 benches, each four Penmanshiel fits at 128 and then at 256 for twenty minutes, read
+  from the seventh minute: an A100 of 40 GB on 2026-12-09, one of 80 GB on 2026-12-10. Every fit
+  stayed within the card's memory and every window's halves within 1 %.
+- One session on the RTX PRO 6000 on 2026-12-12: the layouts' bench, then the run. The run was
+  stopped by hand after 1,330 s, once its four Penmanshiel fits had shared the card from the
+  tenth minute for over ten minutes (to 1,266 s), with no adapter past 8,000 steps.
+
+**A row's cost** at 256 against 128, the declared statistic:
+
+| Card | Rows a second at 128 | At 256 | A row's cost | Read on |
+|---|---|---|---|---|
+| RTX PRO 6000 | 9,131 (the step run) | 7,444 | **1.227** | the run's own fits, 600–1,266 s |
+| A100, 80 GB | 5,137 | 5,374 | **0.956** | its bench |
+| A100, 40 GB | 4,959 | 4,977 | **0.997** | its bench |
+
+The threshold is 0.80. No card comes near it. On the RTX PRO 6000 a row costs more at 256. In the
+layouts' bench at 256 the c47 fits ran near the s fits' pace beside them (six at once: s 4.2–4.3
+steps a second, c47 4.7–4.9), where four c47 fits alone ran 21.7–22.9 each, 22,721 rows a
+second. At 128 the step run's c47 fits ran 21 beside s fits at 15.
+
+**The card's layouts** (read beside): at 256, six fits at once gave 6,998 rows a second and eight
+gave 6,514, both under the step run's four at 128. Four c47 fits replayed as CUDA graphs gained
+1.4 % (23,038 against 22,721 rows a second), under the 10 % that would let a compiler's mode in.
+
+**Prediction against outcome.**
+
+| | Prediction | Outcome |
+|---|---|---|
+| A row's cost | 0.65 to 1.0 | RTX PRO 6000 1.227, above the range; A100 0.956 and 0.997, in it |
+| A band | 0.97 to 1.05 | not read |
+
+**Outcome.** Both rows of the declared table left open, "learns no worse, costs more than 0.80"
+and "learns worse", keep 128. The length run, the transfers and the held-out reading fit at 128.
+The learning half was not read: no outcome of it could have changed this one.
+
+**Conclusions.**
+
+1. Batch 256 does not make a row cheaper on the RTX PRO 6000 or on either A100; the recipe keeps
+   128.
+2. The s fits (up to 720 hours of context) set the cost: four c47 fits alone at 256 ran 2.5 times
+   the rows of the step run's mixed four, and beside s fits at 256 they ran near the s fits' pace.
+   The mechanism is not measured.
+3. An A100 runs this recipe at 0.54 (40 GB) to 0.56 (80 GB) of the RTX PRO 6000's rows a second.
+
+**Limitations.** The run's cost rests on eleven minutes of its shared phase, not the whole of
+it, as declared; the window's halves agree within 5 %, and the cost lies 0.43 above the
+threshold. The A100's amendment let its run start once the bench could be read; it was not
+started, because its cost could no longer change the outcome. Whether 256 learns as well per row
+is unread.
+
+## 2026-12-12 — declared before the run: the recipe's steps up to 512,000, and a probe of twice the rate
+
+**Question.** From 128,000 to 256,000 steps the curves of 2026-12-01 still fell 6–10 %. On
+another fold, how far past 256,000 does the recipe gain? The outcome sets the steps of the
+held-out reading's rows from the start and from 47 hours. Beside: does twice the rate reach in
+half the steps what 10⁻⁴ reaches?
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; fold 2's cells of 2022 and its bars, built at the cut of 2022 as the step run's were; reading scripts kept with the run's files apply the rule |
+| Shape | fold 2 left out: Penmanshiel's 04 and 13 (of five folds), the fits reading the other eight turbines before 2022, 536 series; Kelmarsh's 4 (of four), the fits reading 1, 3 and 5, 207 series |
+| Fits | the recipe (rank 8, a constant rate of 10⁻⁴, batch 128, compiled) for 512,000 steps kept every 16,000, seeds 1 and 2: Penmanshiel s and c47, Kelmarsh c47 in the slots Penmanshiel's c47 frees. The probe: Penmanshiel c47 at 2·10⁻⁴ for 128,000 steps kept every 16,000, seeds 1 and 2, in the slots Penmanshiel's s frees. 8 fits, four to a card |
+| Cells | the fold's starts in 2022, first month, days 2, 7 and 14: Penmanshiel 20 starts, 8,127 cells; Kelmarsh 10 starts, 4,075 cells |
+| Machines | tier M: one Colab session on the step run's card (RTX PRO 6000), about 12.5 hours and 150 units by the step run's paces; every kept adapter answered in the session; the reading on the Mac. Validation numbers |
+| Tried first | each shape for 20 steps on the Mac (MPS), its record naming fold 2's turbines, series, rate and steps, an adapter of each farm answering 8,007 and 4,063 cells, as many as the zero-shot model; the whole reading on stand-ins of two outcomes (curves falling to 512,000 and a probe twice as fast; curves levelling and a probe no faster), each returning its outcome; the rule on made-up curves; seventeen deliberate breakages of the checks, each caught |
+
+**The rule.** Each arm's answer is the mean of two seeds' answers, its curve read against the
+zero-shot model in five bands of three kept adapters, each the geometric mean of its three
+ratios: around 64,000, 128,000, 256,000 and 384,000, each centred on its step, and 512,000
+(480,000 to 512,000). The band at 256,000 is centred, where the step run's ended at it. s is read
+from the start, c47 and the probe from 47 hours, as on 2026-12-01. On each farm read, the arm's
+steps are the fewest of the five whose band reads within 3 % of the best band; its steps for the
+held-out reading are the larger over the farms read (s on Penmanshiel, c47 on both). On made-up
+curves with 2–4 % noise on each kept adapter, the true steps being the rule's on the curve
+without noise, the two seeds' mean picks them 70–98 % of the time where a curve stops falling by
+256,000, and 42–71 % where it still falls at 512,000. Its errors lean to more steps, which costs
+compute, not accuracy; it picks fewer at most one time in fourteen.
+
+**The averaged answer** (declared now, read once Hill of Towie's own curves are fitted, on five
+pairs of a farm and an arm: these three and Hill of Towie's s and c47). At each arm's steps N,
+the mean of six answers, the adapters at N − 32,000, N − 16,000 and N of both seeds, against the
+two seeds' answers at N. **Taken** where every pair's geometric mean ratio is under 1 and the
+upper edge of the joint interval is under 1: the joint ratio is the geometric mean over the pairs
+of their ratios, its 95 % interval from the dates of each farm's starts drawn again within the
+farm, one draw for all of a farm's pairs. On five pairs of the runs of 2026-12-03 (adapters at
+32,000, 48,000 and 64,000), drawn again as new samples of ten dates a farm, as fold 2 has, the
+rule took an averaging that does nothing in 1.4 % of samples, one worth 2 % on every pair in
+58 %, and one worth 3 % in 86 %. With those runs' 30 or 31 dates a farm: 1.3 %, 91 % and 99 %.
+
+*Plausibility, or stop and find the cause.* The session runs on the step run's card under the
+packages the cell pins and torch 2.14.1 built for CUDA 13.0. Every fit reaches its steps with
+every adapter kept, finite losses and its last five logged losses under its first five; its
+record names the farm, turbines, cut, seed, context, rate, batch, steps and series its label
+says. The session answers the screen's s adapter of seed 1 at 64,000 on each farm's fold 0 as
+the step run did, within 0.001 on every cell. Every answer gives at least 0.99 of the cells the
+zero-shot model gives, the same cells by their keys.
+
+**Read beside** (descriptive): the curves; each arm against its bar at each band's steps (s from
+the start against the bar with history, c47 from 47 hours against the tuned trees); the probe's
+curve beside c47's. Where the probe's band at 64,000 reads within 3 % of c47's at 128,000 or
+below, a screen of the rate on every arm is proposed before the held-out reading; otherwise the
+rate waits for the product's fits.
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| s, the band at 512,000 against 256,000 | 0.90 to 1.00: steps 256,000 to 512,000 | 0.90 from 128,000 to 256,000 on fold 1; each doubling has gained less or as much (judgement) |
+| c47, the same, each farm | 0.92 to 1.01: steps 256,000 to 512,000 | 0.94 and 0.90 on fold 1; on Penmanshiel the gain per doubling fell from 0.88 to 0.94 |
+| s against the bar with history at its steps, Penmanshiel | 0.55 to 0.85 | fold 1 at 256,000, 0.658 [0.603; 0.720], times the steps' gain; another fold's turbines (judgement) |
+| c47 against the tuned trees at its steps | Penmanshiel 0.47 to 0.80, Kelmarsh 0.55 to 0.95 | fold 1 at 256,000, 0.586 [0.515; 0.659] and 0.703 [0.636; 0.771], the same way |
+| The probe's band at 64,000 against c47's at 128,000 | 0.97 to 1.08 | judgement: under Adam twice the rate seldom halves the steps |
+| The averaged answer against the last, each pair | 0.96 to 1.01 | 0.961 to 1.008 on the five pairs of 2026-12-03 above, by this run's script; at 512,000 adapters 32,000 apart lie closer on the curve (judgement) |
+
+**What it changes.** The held-out reading fits each arm for the steps read here, on both farms:
+at 512,000 it costs about twice the fits at 256,000. The averaged answer, once read on five
+pairs, sets whether every held-out answer is the mean of six. The probe sets only whether a
+screen of the rate comes before the held-out reading.
+
+**Limitations.** s on one farm; c47 on Kelmarsh on one turbine, whose noise can only push the
+steps up. The fits read 0.68 and 0.64 of the held-out corpus. The steps and the rows come from the
+same cells, which flatters the rows a little. The probe is one shape on one farm to 128,000 steps
+and says nothing of a higher rate's plateau. A fit does not resume within itself: a session lost
+after hours refits the fits then running from their start.
