@@ -2317,3 +2317,28 @@ steps up. The fits read 0.68 and 0.64 of the held-out corpus. The steps and the 
 same cells, which flatters the rows a little. The probe is one shape on one farm to 128,000 steps
 and says nothing of a higher rate's plateau. A fit does not resume within itself: a session lost
 after hours refits the fits then running from their start.
+
+## 2026-12-12 — amended before the run: an A100 beside the RTX PRO 6000
+
+**Why.** Colab offers the RTX PRO 6000 seldom these days, and an A100 now and then. The session
+may run on either. The section above holds except where the table below says otherwise.
+
+| | Declared above | Amended |
+|---|---|---|
+| The card | the step run's | the step run's, or an A100 of 40 or 80 GB, as the session's record names it |
+| The anchors | within 0.001 of the step run's on every cell | the same on the step run's card; on an A100 within 0.001 on all but at most two windows a farm, and within 0.05 on every cell |
+| Machines | about 12.5 hours and 150 units | on an A100 about 22 hours at 0.54–0.56 of the pace (2026-12-12 above) and 210–250 units, under Colab's 24 |
+| Tried first | the reading on stand-ins of two outcomes; seventeen breakages, in fact eighteen (an answer on other cells, added after review) | also on a stand-in of an A100 session, its anchors 0.03 apart on one window, read through; twenty breakages in that mode, the card's and the anchors' among them, each caught |
+
+**The anchors' tolerance.** The answers run in fp32 on either card, but a window of extreme
+values may sum otherwise. On the Mac (MPS), a device further from either card, the anchors of
+both farms answered 36,509 of 36,526 cells within 0.0001 of the step run's card. The other 17
+cells, one window (Penmanshiel's 08, the start of 2021-01-17, values down to −14.9), lay up to
+0.030 apart.
+
+The predictions stand.
+
+**Limitations added.** Fits on an A100 sum in another order under the same torch build; their
+curves are taken to lie within the seeds' spread of the RTX PRO 6000's, which is unread. The
+anchors' tolerance rests on the Mac, not on an A100. A session lost on an A100 after hours costs
+more: its fits of s run about 17 hours each.
