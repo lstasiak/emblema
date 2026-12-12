@@ -2342,3 +2342,62 @@ The predictions stand.
 curves are taken to lie within the seeds' spread of the RTX PRO 6000's, which is unread. The
 anchors' tolerance rests on the Mac, not on an A100. A session lost on an A100 after hours costs
 more: its fits of s run about 17 hours each.
+
+## 2026-12-12 — declared before the run: Hill of Towie's own steps up to 512,000, and the averaged answer on five pairs
+
+**Question.** Fitted on its own farm's other turbines before 2020, the forecaster led Hill of
+Towie's trees on new turbines at 64,000 steps, its curves still falling (0.910 and 0.917 of the
+level at 32,000; 2026-12-07 above). How many steps does this farm take for the held-out reading's
+row of a new turbine within it, from the start and from 47 hours? Second, with these curves the
+averaged answer's rule, declared above, is read on its five pairs.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Instrument | the commit that adds this section; fold 2's cells of 2022 and the farm's bars, built at the cut of 2022 as the screen's were; reading scripts kept with the run's files apply the rules |
+| Shape | fold 2 left out (T05, T13 and T20 of four folds), the fits reading the other eight turbines before 2022, 584 series |
+| Fits | the recipe (rank 8, a constant rate of 10⁻⁴, batch 128, compiled) for 512,000 steps kept every 16,000, s and c47, seeds 1 and 2; 4 fits, four to a card |
+| Cells | every start of the fold in 2022, first month, days 2, 7 and 14: 30 starts on 10 dates, 20,310 cells |
+| Machines | tier M: one Colab session after the one above, on the step run's card (about 10 to 12 hours and 120 to 145 units by the screen's paces) or an A100 (about 18 to 21 hours and 240 to 275 units at Colab's 13.1 an hour for one of 80 GB), the longer if the s fits gain no pace once the c47 fits end, which no run has timed; every kept adapter answered in the session; the reading on the Mac. Validation numbers |
+| Tried first | each shape for 20 steps on the Mac, its record naming fold 2's turbines, series and steps, an adapter answering all 20,310 cells; the anchor (below) answered on the Mac 64,140 cells, one window past 0.001 of the screen's card, at most 0.0039; the whole reading, with session A's on its stand-ins, on stand-ins of three outcomes (curves falling, levelling, and an averaging that loses), each returning its outcome; eighteen deliberate breakages, nineteen in an A100's mode, each caught |
+
+**The rule.** The steps of each arm, s from the start and c47 from 47 hours, are read on this farm
+alone by the five-band rule declared above (the fewest steps whose band reads within 3 % of the
+best). The farm is read as the screen read it: the windows of hours a turbine's record stood
+still are left out, and a window an answer hits exactly is left out and counted.
+
+**The averaged answer** is then read as declared above, on its five pairs: Penmanshiel s and c47
+and Kelmarsh c47 at session A's steps, and Hill of Towie's s and c47 at the steps read here, the
+latter read as this farm is read.
+
+*Plausibility, or stop and find the cause.* As declared above, on the step run's card or an
+A100, except the anchor, which is: the screen's s adapter of fold 2, seed 1, at 64,000 answers the screen's cells
+of fold 2's turbines (64,140) as the screen did, within 0.001 on every cell; on an A100 on all
+but at most two windows, and within 0.05 on every cell.
+
+**Read beside** (descriptive): the curves; each arm against its bar at each band's steps (s
+against the bar with history, c47 against the tuned trees, as the screen's rows, though each
+with the interval over its starts, not over the turbines and the months); and the bands
+of the starts before July 2022 and from it, apart, since the farm's blades were replaced from
+that month, at dates not known turbine by turbine.
+
+**Predictions.**
+
+| | Prediction | From |
+|---|---|---|
+| Each arm, the band at 512,000 against 256,000 | 0.92 to 1.01: steps 256,000 to 512,000 | the screen's curves 9 % down from 32,000 to 64,000; on the Senvion farms 256,000 read 0.90, 0.94 and 0.90 of 128,000 (2026-12-01); each doubling gains less (judgement) |
+| s against the bar with history at its steps | 0.45 to 0.75 | the screen, 0.689 [0.633; 0.751] at 64,000, times the steps' gain; another cut, one fold (judgement) |
+| c47 against the tuned trees at its steps | 0.45 to 0.80 | the screen, 0.688 [0.597; 0.793], the same way |
+| The second half's band at each arm's steps against the first's | s 0.95 to 1.03, c47 1.00 to 1.10 | the screen's level at 64,000 on every turbine, read by period (a look kept with these files, standing hours not left out): 0.99 for s, 1.05 for c47; widened, one fold (judgement) |
+| The averaged answer against the last, each pair | 0.96 to 1.01 | as declared above; on the runs of 2026-12-03, Hill of Towie read as a new farm, 0.968 at 32,000 to 64,000 by this run's script |
+
+**What it changes.** The held-out reading fits Hill of Towie for the steps read here, for its row of
+a new turbine within the farm. The averaged answer, taken or not, sets whether every held-out
+answer is the mean of six adapters' or of the last two.
+
+**Limitations.** One fold of three turbines, ten dates. These fits read the farm before 2022,
+before most of its blades were replaced, and half of their cells come after; the held-out
+reading's fits read half a year after. The steps and the rows come from the same cells. On ten
+dates a farm the averaged answer's rule takes a gain of 2 % on every pair a little over half the
+time.
