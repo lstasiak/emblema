@@ -1,10 +1,11 @@
 """A process's marks of where it could go on from, and the points a run lays back."""
 
+import os
 from pathlib import Path
 
 import pytest
 
-from scripts.adaptation_kept import MARK, Kept, Mark, lineage, marks, whole
+from scripts.adaptation_kept import MARK, Kept, Mark, lineage, marks
 
 
 def mark(step: int, line: str = "a", earlier: tuple[int, ...] = ()) -> Mark:
@@ -34,12 +35,23 @@ def kept(
     }
 
 
-def test_a_mark_is_written_by_a_rename_and_read_back_as_written(tmp_path: Path) -> None:
+def test_a_mark_is_read_back_as_written(tmp_path: Path) -> None:
     (tmp_path / "checkpoint-16").mkdir()
     written = mark(16).write(tmp_path / "checkpoint-16")
     assert written == tmp_path / "checkpoint-16" / MARK
-    assert not (tmp_path / "checkpoint-16" / (MARK + ".part")).exists()
     assert Mark.read(written) == mark(16)
+
+
+def test_a_mark_is_there_only_once_whole_as_a_rename_puts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut(*_: object) -> None:
+        raise OSError("the machine went away")
+
+    monkeypatch.setattr(os, "replace", cut)
+    with pytest.raises(OSError, match="went away"):
+        mark(16).write(tmp_path)
+    assert not (tmp_path / MARK).exists()
 
 
 @pytest.mark.parametrize(
@@ -94,13 +106,6 @@ def test_a_point_kept_again_stands_for_the_earlier_and_points_come_by_step() -> 
     again = {**kept(16), "reference": "again"}
     points = lineage([kept(32, earlier=(16,)), kept(16), again], "f1", "c1")
     assert [(k.step, k.reference) for k in points] == [(16, "again"), (32, "ref-a-32")]
-
-
-def test_points_are_whole_only_if_their_archives_hold_all_the_last_needs() -> None:
-    first, second = Kept.of(kept(16)), Kept.of(kept(32, earlier=(16,)))
-    assert whole([first, second])
-    assert not whole([second])
-    assert not whole([])
 
 
 def test_a_line_that_is_no_kept_line_is_refused() -> None:

@@ -1118,6 +1118,22 @@ def test_a_point_the_store_no_longer_gives_starts_the_piece_afresh_and_says_why(
     assert bench.run("two").left() == []
 
 
+def test_a_line_short_of_what_its_last_point_needs_lays_nothing_and_says_why(
+    bench: Bench,
+) -> None:
+    bench.ran(POINTS="3", DIE_AFTER="f1:2")
+    ledger = bench.work / "ledger.jsonl"
+    lines = ledger.read_text().splitlines(keepends=True)
+    first = next(i for i, line in enumerate(lines) if json.loads(line).get("step") == 1)
+    ledger.write_text("".join(lines[:first] + lines[first + 1 :]))
+
+    bench.ran_on("two", POINTS="3")
+
+    said = bench.events("f1", "unlaid")[-1]["why"]
+    assert said == "the points laid do not hold all the last one needs"
+    assert bench.resumed("f1") == [0, 0]
+
+
 def test_points_kept_under_another_command_are_not_laid(bench: Bench) -> None:
     bench.ran(POINTS="2", DIE_AFTER="f1:2")
     fits = pieces_of(FITS.replace("--seed 1", "--seed 3"))

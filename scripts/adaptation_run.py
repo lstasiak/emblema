@@ -62,7 +62,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.adaptation_kept import lineage, marks, whole  # noqa: E402
+from scripts.adaptation_kept import lineage, marks  # noqa: E402
 from scripts.adaptation_pieces import Piece, pieces_of  # noqa: E402
 
 REFERENCE = re.compile(r"transient/sha256/([0-9a-f]{64}) sha256:\1")
@@ -712,8 +712,6 @@ class Run:
         the next look.
         """
         product = self._machine.out / piece.product
-        if not product.is_dir():
-            return
         found, broken = marks(product)
         for path in broken:
             say(f"[{piece.label}] {path.relative_to(self._machine.out)} is no mark")
@@ -761,15 +759,15 @@ class Run:
             return None
         last = points[-1]
         product = self._machine.out / piece.product
-        mine, _ = marks(product) if product.is_dir() else ([], [])
+        mine, _ = marks(product)
         on_disk = any(m.lineage == last.lineage and m.step >= last.step for m in mine)
         if on_disk and all((product / path).exists() for path in last.needs):
             return max(m.step for m in mine if m.lineage == last.lineage)
-        why = None if whole(points) else "its points do not hold all the last one needs"
+        why: str | None = None
         aside = self._machine.out / ".fetching" / piece.label
         self._cleared(piece)
         try:
-            for point in points if why is None else ():
+            for point in points:
                 shutil.rmtree(aside, ignore_errors=True)
                 if not self._store.fetch(point.reference, aside):
                     why = f"the store gave no point {point.step}"
