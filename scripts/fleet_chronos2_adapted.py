@@ -30,13 +30,22 @@ environment and reads nothing of it:
 it read; with ``--save-every N`` also every N steps (``checkpoint-<step>``), which under
 ``--schedule constant`` are the fits of fewer steps, read by ``answer --checkpoint``. ``answer``
 writes one row per cell: window, axis, channel and each rung's median.
+
+It trains as the library's own ``fit`` does (``fleet_chronos2_fit.py``). A fit of low-rank
+adapters kept on the way keeps each of those checkpoints whole and marks it, and run again where
+such a point lies — anywhere a run lays it back — goes on from the latest instead of from the
+start (``fleet_chronos2_resume.py`` says when it may); ``segments.jsonl`` records each start
+and end.
 """
 
 import argparse
 import faulthandler
 import json
+import math
+import shutil
 import sys
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from datetime import date
@@ -77,6 +86,7 @@ from scripts.fleet_chronos2_answers import (  # noqa: E402
     STARTUP_SECONDS,
     answered,
 )
+from scripts.fleet_chronos2_resume import decided, noted, resumable, stale  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
     another_farm,
     loaded_farm,
@@ -160,6 +170,16 @@ def saving(every: int | None) -> dict[str, object]:
     return {"save_strategy": "steps", "save_steps": every, "save_total_limit": None}
 
 
+def logging_every(steps: int, every: int | None) -> int:
+    """The steps between two logged losses: a twentieth of the fit, as many as divide ``every``.
+
+    A fit gone on from a kept point logs its first loss over the steps since that point; where
+    the points fall on logged steps, each logged loss covers what the uninterrupted fit's does.
+    """
+    twentieth = max(steps // 20, 1)
+    return math.gcd(twentieth, every) if every else twentieth
+
+
 def speeding(compiled: bool, workers: int, mode: str = "default") -> dict[str, object]:
     """The trainer's settings that run the same fit faster on a card, or none.
 
@@ -205,7 +225,11 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         except ImportError as error:
             # Without it the library falls back to tuning every weight, with a warning only.
             raise SystemExit("peft is not installed: the fit would tune every weight") from error
+    import scripts.fleet_chronos2_fit as driver
 
+    refusal = driver.refused(arguments.device)
+    if refusal is not None:
+        raise SystemExit(refusal)
     record, trained = read_for(arguments)
     arguments.out.mkdir(parents=True, exist_ok=True)
     try:
@@ -216,10 +240,27 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         raise SystemExit(str(error)) from error
     # Written before training, so that adapters kept on the way are never without their record.
     record.write(arguments.out)
+    here = driver.computer_of(arguments.device)
+    unkept = resumable(
+        mode=arguments.mode,
+        save_every=arguments.save_every or 0,
+        loader_workers=arguments.loader_workers,
+        device=arguments.device,
+    )
+    decision = decided(
+        arguments.out, steps=arguments.steps, computer=here, unkept=unkept, afresh=arguments.afresh
+    )
+    if decision.how == "refuse":
+        raise SystemExit(f"{record.name}: {decision.why}")
+    # Afresh, every checkpoint an earlier start left goes; going on, those past the point.
+    for left in stale(arguments.out, decision.step):
+        shutil.rmtree(left)
+    lineage = decision.lineage or uuid.uuid4().hex
     print(
         f"{record.name}: {trained.turbine_series} series of {trained.turbines}, "
-        f"{trained.mission_series} of {list(record.missions)}"
+        f"{trained.mission_series} of {list(record.missions)}; {decision.how}: {decision.why}"
     )
+    noted(arguments.out, lineage=lineage, began=decision.step, card=here.card, how=decision.how)
     started = time.monotonic()
     faulthandler.dump_traceback_later(STARTUP_SECONDS, exit=True)
     pipeline = chronos.Chronos2Pipeline.from_pretrained(
@@ -231,29 +272,31 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         if arguments.mode == "lora"
         else None
     )
-    pipeline.fit(
+    trained_for = driver.fitted(
+        pipeline,
         prepared(trained.series),
-        prediction_length=1,
-        finetune_mode=arguments.mode,
-        lora_config=adapters,
-        context_length=arguments.context,
+        lora=adapters,
+        context=arguments.context,
         learning_rate=arguments.learning_rate,
-        num_steps=arguments.steps,
-        batch_size=arguments.batch,
-        output_dir=arguments.out,
+        steps=arguments.steps,
+        batch=arguments.batch,
+        out=arguments.out,
         # A draw reads at least the context of a cell on its first days.
         min_past=CONTEXT,
-        finetuned_ckpt_name="checkpoint",
+        extra={
+            "optim": "adamw_torch_fused",
+            "logging_steps": logging_every(arguments.steps, arguments.save_every),
+            "lr_scheduler_type": arguments.schedule,
+            **saving(arguments.save_every),
+            **speeding(arguments.compile, arguments.loader_workers, arguments.compile_mode),
+        },
+        decision=decision,
+        marking=None if unkept is not None else driver.Marking(arguments.out, lineage, here),
         seed=arguments.seed,
-        data_seed=arguments.seed,
-        optim="adamw_torch_fused",
-        logging_steps=max(arguments.steps // 20, 1),
-        lr_scheduler_type=arguments.schedule,
-        **saving(arguments.save_every),
-        **speeding(arguments.compile, arguments.loader_workers, arguments.compile_mode),
     )
+    noted(arguments.out, lineage=lineage, ended=arguments.steps, seconds=round(trained_for))
     FitRecord.end(arguments.out, time.monotonic() - started)
-    print(f"{record.name} fitted in {time.monotonic() - started:.0f} s")
+    print(f"{record.name} fitted in {time.monotonic() - started:.0f} s from step {decision.step}")
 
 
 def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
@@ -320,6 +363,7 @@ def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
         draws=tuple((farm, str(share)) for farm, share in sorted(draws.items())),
         repeats=trained.repeats,
         farm_series=trained.farm_series if draws else (),
+        seeded_start=True,
     )
     return record, trained
 
@@ -431,6 +475,11 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         )
         asked.add_argument("--out", type=Path, required=True)
         asked.add_argument("--model", default="amazon/chronos-2")
+    fitting.add_argument(
+        "--afresh",
+        action="store_true",
+        help="start from the first step whatever points lie in --out, as none can be gone on from",
+    )
     answering = commands.add_parser("answer")
     answering.add_argument("--hourly", type=Path, required=True)
     answering.add_argument("--cells", type=Path, required=True, help="fleet_cold_start_cells's")

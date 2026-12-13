@@ -14,8 +14,6 @@ import pytest
 
 from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifactStore
 from scripts.adaptation_cell import (
-    FORECASTER,
-    TORCH,
     TORCH_INDEX,
     WEIGHTS,
     cell_of,
@@ -25,6 +23,7 @@ from scripts.adaptation_cell import (
 )
 from scripts.cell_parts import COLAB, KAGGLE, MAC, Platform, faults_of
 from scripts.fetch_published import fetch_run
+from scripts.forecaster_pins import FORECASTER, TORCH
 
 REPO = Path(__file__).resolve().parents[2]
 COMMIT = "a" * 40
@@ -302,7 +301,12 @@ class Rented:
             (stand_ins / "bin" / name).chmod(0o755)
         for name, text in SCRIPTS.items():
             (stand_ins / "scripts" / name).write_text(text)
-        for own in ("__init__.py", "adaptation_run.py", "adaptation_pieces.py"):
+        for own in (
+            "__init__.py",
+            "adaptation_run.py",
+            "adaptation_pieces.py",
+            "adaptation_kept.py",
+        ):
             shutil.copy(REPO / "scripts" / own, stand_ins / "scripts")
         self.environment = {
             **os.environ,

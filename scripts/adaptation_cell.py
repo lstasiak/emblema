@@ -67,27 +67,20 @@ from scripts.cell_parts import (  # noqa: E402
     monitors,
     write_cells,
 )
+from scripts.forecaster_pins import FORECASTER, TORCH  # noqa: E402
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
-# A full model's weights and the optimiser's states stay on the machine; the adapters, a few MB a
-# checkpoint, go to the store, so that a fit can be answered again without being run again.
+# A product leaves out a full model's weights and the optimiser's states; the adapters, a few MB a
+# checkpoint, go to the store, so that a fit can be answered again without being run again. The
+# points a running fit keeps to go on from carry its whole state, each an archive of its own.
 WEIGHTS = ("*/model.safetensors", "*.bin", "*.pt", "*.pth")
-# The forecaster's package and what its fit runs on, at the versions the fits compared with one
-# another ran: the machine's image moves them between sessions otherwise.
-FORECASTER = (
-    "chronos-forecasting==2.3.2",
-    "peft==0.18.1",
-    "transformers==5.23.0",
-    "accelerate==1.16.0",
-)
-# The torch the fits compared ran. A rented machine whose image brings another installs it, from
+# A rented machine whose image brings another torch than the pinned installs it, from
 # the build its card and driver run: CUDA 13.0 on Colab, the build the fits ran, whose Blackwell
 # card no older build has kernels for; CUDA 12.6 on Kaggle, whose driver is built for 12.8 and
 # whose T4 the newer build still serves (the release has no 12.8 build). Under another torch, or
 # one that cannot run a kernel on the card, the cell fits nothing, so that no card-hour is spent
 # on fits a reading would refuse.
-TORCH = "2.14.1"
 TORCH_INDEX = {
     "colab": "https://download.pytorch.org/whl/cu130",
     "kaggle": "https://download.pytorch.org/whl/cu126",

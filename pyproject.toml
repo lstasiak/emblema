@@ -286,6 +286,8 @@ module = [
     "opentelemetry.instrumentation.*", "opentelemetry.exporter.*", "prometheus_client",
     # The reference a report checks MiniRocket against; run under it, never installed.
     "aeon", "aeon.*",
+    # The forecaster and its trainer: run in their own environment, never installed here.
+    "chronos", "chronos.*", "peft", "peft.*", "transformers", "transformers.*",
 ]
 ignore_missing_imports = true
 

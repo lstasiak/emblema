@@ -8,6 +8,13 @@ from. A piece is current while it is published as the plan now has it, made from
 products of the pieces it needs: an answer of a fit since redone is not, nor a piece whose
 arguments or inputs changed under its name, whose earlier product is cleared before it runs.
 
+A piece whose process runs for hours may mark, inside its product, points it could go on from
+(``adaptation_kept.py``). The run looks for new marks as the process runs, and after it ends
+badly, and keeps each point's paths in the store as an archive of its own, every file included,
+and the ledger says so, a ``kept`` line. Before such a piece runs again — on this machine or
+another — the points of its last line are laid back in its product's place, and the process goes
+on from the latest; a point the store no longer gives lays none, and the piece starts afresh.
+
 Before anything runs, the products the pieces still to run need are laid on the machine's disk:
 one not there is fetched once, and one the store no longer holds is withdrawn, so that its piece
 runs again. What no piece needs is not asked for: the ledger's word that it was published is
@@ -55,6 +62,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.adaptation_kept import lineage, marks, whole  # noqa: E402
 from scripts.adaptation_pieces import Piece, pieces_of  # noqa: E402
 
 REFERENCE = re.compile(r"transient/sha256/([0-9a-f]{64}) sha256:\1")
@@ -135,8 +143,8 @@ def ended(process: subprocess.Popen[str]) -> None:
 class Store(Protocol):
     """The artifact store as a run needs it: every call bounded, none raising."""
 
-    def put(self, root: Path, path: str, exclude: Sequence[str]) -> str | None:
-        """The reference of ``path`` under ``root`` once archived there, or nothing."""
+    def put(self, root: Path, paths: Sequence[str], exclude: Sequence[str]) -> str | None:
+        """The reference of ``paths`` under ``root`` once archived there as one, or nothing."""
         ...
 
     def fetch(self, reference: str, destination: Path) -> bool:
@@ -171,8 +179,8 @@ class ScriptStore:
         self._pause = pause
         self._until = until
 
-    def put(self, root: Path, path: str, exclude: Sequence[str]) -> str | None:
-        command = ["scripts/put_archive.py", "--root", str(root), path]
+    def put(self, root: Path, paths: Sequence[str], exclude: Sequence[str]) -> str | None:
+        command = ["scripts/put_archive.py", "--root", str(root), *paths]
         if exclude:
             command += ["--exclude", *exclude]
         # All the script prints is the reference: what it says to whoever watches goes elsewhere.
@@ -395,6 +403,7 @@ class Machine:
         exclude: Patterns of files a product's archive leaves out.
         claim_until: The time after which no piece is started, or nothing.
         stop_at: The time a running piece is stopped at, or nothing.
+        poll: The seconds between two looks at a running piece's product for points it kept.
     """
 
     command: tuple[str, ...]
@@ -407,6 +416,7 @@ class Machine:
     exclude: tuple[str, ...]
     claim_until: float | None = None
     stop_at: float | None = None
+    poll: float = 60.0
 
 
 class Run:
@@ -437,6 +447,8 @@ class Run:
         self._running: dict[str, subprocess.Popen[str]] = {}
         self._unpublished: dict[str, dict[str, str]] = {}
         self._held_open: tuple[int, ...] = ()
+        # The pieces whose process this run started: only their marks are of their command.
+        self._ran: set[str] = set()
 
     def __call__(self) -> bool:
         """Lay the needed products, run each stage, and say whether every piece is current.
@@ -537,8 +549,15 @@ class Run:
             refused = list(self._unpublished.items())
         for label, made_from in refused:
             piece = self._pieces[label]
-            again = self._store.put(self._machine.out, piece.product, self._machine.exclude)
+            again = self._store.put(self._machine.out, [piece.product], self._machine.exclude)
             self._published(piece, made_from, again)
+        # So too each point a piece run here and not ended well marked and the store did not take.
+        _, fine = self._standing()
+        with self._lock:
+            ran = set(self._ran)
+        for piece in stage:
+            if piece.label in ran and piece.label not in fine:
+                self._kept_or_said(piece)
 
     def _work(self, ready: SimpleQueue[Piece], slot: int) -> None:
         while not self._stopping.is_set():
@@ -567,7 +586,10 @@ class Run:
             # What is on the disk under this name is another piece's: the process would read
             # it as its own, or refuse to write over it.
             self._cleared(piece)
-        self._ledger.record(piece.label, "started", command=piece.command)
+        laid = self._laid(piece)
+        self._ledger.record(piece.label, "started", command=piece.command, resumed_from=laid)
+        with self._lock:
+            self._ran.add(piece.label)
         self._progress()
         environment = {k: v for k, v in os.environ.items() if not k.startswith(STORE_PREFIX)}
         if machine.cards:
@@ -585,15 +607,17 @@ class Run:
             (logs / f"{piece.label}.out").open("w") as out,
             (logs / f"{piece.label}.log").open("w") as log,
         ):
-            status = self._status(piece.label, command, environment, out, log)
+            status = self._status(piece, command, environment, out, log)
         seconds = round(time.monotonic() - begun)
         if status != 0:
+            # What it kept before it ended is the way on: the last points too.
+            self._kept_or_said(piece)
             say(f"[{piece.label}] exit {status} in {seconds} s")
             self._ledger.record(piece.label, "ended", status=status, seconds=seconds)
             return
         # To the store before anything is said or written: neither a reader gone nor a disk
         # that refuses a line loses the product, and what is owed is offered again.
-        reference = self._store.put(machine.out, piece.product, machine.exclude)
+        reference = self._store.put(machine.out, [piece.product], machine.exclude)
         with self._lock:
             self._unpublished[piece.label] = made_from
         say(f"[{piece.label}] exit 0 in {seconds} s")
@@ -617,28 +641,40 @@ class Run:
         )
         with self._lock:
             self._unpublished.pop(piece.label, None)
-        if self._quick is not None:
-            # Where the work directory dies with the machine, this line is the way on.
-            with self._keeping:
-                kept = self._quick.put(self._machine.work, "ledger.jsonl", ())
-            if kept is not None:
-                say(f"the ledger so far: {kept}")
+        self._ledger_kept()
+
+    def _ledger_kept(self) -> None:
+        """Put the ledger's copy in the store: where the work directory dies, it is the way on."""
+        if self._quick is None:
+            return
+        with self._keeping:
+            kept = self._quick.put(self._machine.work, ["ledger.jsonl"], ())
+        if kept is not None:
+            say(f"the ledger so far: {kept}")
 
     def _status(
         self,
-        label: str,
+        piece: Piece,
         command: Sequence[str],
         environment: Mapping[str, str],
         out: IO[str],
         log: IO[str],
     ) -> int:
+        """The process's status; while it runs, a watcher of its own keeps what it marks.
+
+        The watcher's transfers never hold the process past its stop: it is ended at the time
+        set, and the watcher is waited for after, within the store's own limit.
+        """
         stop_at = self._machine.stop_at
         left = None if stop_at is None else max(stop_at - time.time(), 1.0)
         process = started(
             command, environment=environment, out=out, log=log, keeping=self._held_open
         )
         with self._lock:
-            self._running[label] = process
+            self._running[piece.label] = process
+        over = threading.Event()
+        watcher = threading.Thread(target=self._watched, args=(piece, over), daemon=True)
+        watcher.start()
         try:
             # A stop asked for while the process was being started did not see it yet.
             if self._stopping.is_set():
@@ -648,8 +684,122 @@ class Run:
             return STOPPED
         finally:
             ended(process)
+            over.set()
+            watcher.join()
             with self._lock:
-                del self._running[label]
+                del self._running[piece.label]
+
+    def _watched(self, piece: Piece, over: threading.Event) -> None:
+        """Look for the piece's new points every ``poll`` seconds until its process is over."""
+        while not over.wait(self._machine.poll):
+            self._kept_or_said(piece)
+
+    def _kept_or_said(self, piece: Piece) -> None:
+        """Keep the piece's new points; a ledger the disk refused leaves them to the next look.
+
+        Nothing of keeping a point may end the process that marked it.
+        """
+        try:
+            self._kept(piece)
+        except OSError as error:
+            say(f"[{piece.label}] points not recorded, looked for again: {error}")
+
+    def _kept(self, piece: Piece) -> None:
+        """Keep in the store each point the piece marked that is not kept yet, oldest first.
+
+        The archive of a point holds every file of its paths: the whole state a process goes on
+        from, which a product's own archive leaves out. One the store did not take is offered at
+        the next look.
+        """
+        product = self._machine.out / piece.product
+        if not product.is_dir():
+            return
+        found, broken = marks(product)
+        for path in broken:
+            say(f"[{piece.label}] {path.relative_to(self._machine.out)} is no mark")
+        done = {
+            (str(e.get("lineage")), e.get("step"))
+            for e in self._ledger.events()
+            if e["label"] == piece.label
+            and e["event"] == "kept"
+            and e.get("command") == piece.command
+        }
+        any_kept = False
+        for mark in found:
+            if (mark.lineage, mark.step) in done:
+                continue
+            paths = [f"{piece.product}/{path}" for path in mark.keep]
+            reference = self._store.put(self._machine.out, paths, ())
+            if reference is None:
+                say(f"[{piece.label}] point {mark.step} not kept: offered again at the next look")
+                break
+            say(f"[{piece.label}] kept point {mark.step}: {reference}")
+            any_kept = True
+            self._ledger.record(
+                piece.label,
+                "kept",
+                command=piece.command,
+                lineage=mark.lineage,
+                step=mark.step,
+                reference=reference,
+                keep=list(mark.keep),
+                needs=list(mark.needs),
+            )
+        if any_kept:
+            self._ledger_kept()
+
+    def _laid(self, piece: Piece) -> int | None:
+        """Lay the points the piece goes on from in its product's place; the step, or nothing.
+
+        Points of the last line on the disk already, as far as the store's, are left as they lie;
+        otherwise every point of the line is fetched, oldest first, into a cleared place. A
+        point the store no longer gives, or a line that does not hold all its last point needs,
+        lays nothing: the piece starts afresh, and the ledger says why.
+        """
+        points = lineage(self._ledger.events(), piece.label, piece.command)
+        if not points:
+            return None
+        last = points[-1]
+        product = self._machine.out / piece.product
+        mine, _ = marks(product) if product.is_dir() else ([], [])
+        on_disk = any(m.lineage == last.lineage and m.step >= last.step for m in mine)
+        if on_disk and all((product / path).exists() for path in last.needs):
+            return max(m.step for m in mine if m.lineage == last.lineage)
+        why = None if whole(points) else "its points do not hold all the last one needs"
+        aside = self._machine.out / ".fetching" / piece.label
+        self._cleared(piece)
+        try:
+            for point in points if why is None else ():
+                shutil.rmtree(aside, ignore_errors=True)
+                if not self._store.fetch(point.reference, aside):
+                    why = f"the store gave no point {point.step}"
+                    break
+                for path in point.keep:
+                    self._moved(aside / piece.product / path, product / path)
+        finally:
+            shutil.rmtree(aside, ignore_errors=True)
+        if why is None and not all((product / path).exists() for path in last.needs):
+            why = "the points laid do not hold all the last one needs"
+        if why is not None:
+            self._cleared(piece)
+            self._ledger.record(piece.label, "unlaid", why=why)
+            say(f"[{piece.label}] starts afresh: {why}")
+            return None
+        say(f"[{piece.label}] goes on from point {last.step}")
+        return last.step
+
+    @staticmethod
+    def _moved(source: Path, place: Path) -> None:
+        """Put what was fetched in its place, over what a former point put there.
+
+        A path the archive did not hold is left out; the line's needs, checked after, say so.
+        """
+        if not source.exists():
+            return
+        place.parent.mkdir(parents=True, exist_ok=True)
+        if place.is_dir():
+            shutil.rmtree(place)
+        source.replace(place)
 
     def _fetched(self, piece: Piece, reference: str) -> bool:
         """Whether the product now lies whole in its place: unpacked aside, then moved."""
@@ -694,7 +844,8 @@ class Run:
         events = self._ledger.events()
         held = published(events)
         fine = current(self._pieces, held)
-        last = {str(event["label"]): event for event in events}
+        # A point kept says only that the process ran: a piece stands where its other lines put it.
+        last = {str(event["label"]): event for event in events if event["event"] != "kept"}
         took = {str(event["label"]): event for event in events if event["event"] == "ended"}
         rows: list[dict[str, object]] = []
         for label in self._pieces:
@@ -732,7 +883,8 @@ class Run:
         """The run as it stands, for whoever reads it back: each piece and what is left.
 
         ``products_kept_until`` is the day the store's rule first expires a current product,
-        ``kept_days`` after the oldest was put there, or nothing while none is.
+        ``kept_days`` after the oldest was put there, or nothing while none is;
+        ``progress_kept_until`` the same of the points a piece not current would go on from.
         """
         events = self._ledger.events()
         fine = current(self._pieces, published(events))
@@ -742,9 +894,22 @@ class Run:
             if event["event"] == "published" and event["label"] in fine
         ]
         until = (min(put) + timedelta(days=kept_days)).date().isoformat() if put else None
+        ways = {
+            (label, point.reference)
+            for label, piece in self._pieces.items()
+            if label not in fine
+            for point in lineage(events, label, piece.command)
+        }
+        kept = [
+            datetime.fromisoformat(str(event["at"]))
+            for event in events
+            if event["event"] == "kept" and (event["label"], event.get("reference")) in ways
+        ]
+        progress = (min(kept) + timedelta(days=kept_days)).date().isoformat() if kept else None
         return {
             **about,
             "products_kept_until": until,
+            "progress_kept_until": progress,
             "pieces": self.standing(),
             "left": self.left(),
         }
@@ -800,6 +965,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - a mac
     parser.add_argument("--stop-at", type=float)
     parser.add_argument("--continues", nargs=2, metavar=("LEDGER", "ARCHIVE"))
     parser.add_argument("--kept-days", type=int, required=True, help="the store's rule")
+    parser.add_argument(
+        "--poll", type=float, default=60.0, help="seconds between looks for points a piece kept"
+    )
     a = parser.parse_args(argv)
     stages: list[tuple[Piece, ...]] = []
     for path in a.stage:
@@ -820,6 +988,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - a mac
         exclude=tuple(a.exclude),
         claim_until=a.claim_until,
         stop_at=a.stop_at,
+        poll=a.poll,
     )
     until = None if a.stop_at is None else a.stop_at + AFTER_THE_STOP
     run = Run(
@@ -834,7 +1003,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - a mac
     for asked in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(asked, lambda *_: threading.Thread(target=run.stop).start())
     begun = datetime.now(UTC)
-    whole = run()
+    done = run()
     record = run.record(
         kept_days=a.kept_days,
         name=a.name,
@@ -852,7 +1021,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - a mac
         say(f"by its rule the store keeps the products until {until_day}")
         if str(until_day) < datetime.now(UTC).date().isoformat():
             say("that day is past: what the ledger calls published may be gone from the store")
-    sys.exit(0 if whole else 1)
+    progress_day = record["progress_kept_until"]
+    if progress_day is not None:
+        say(f"by its rule the store keeps the points pieces would go on from until {progress_day}")
+    sys.exit(0 if done else 1)
 
 
 if __name__ == "__main__":  # pragma: no cover

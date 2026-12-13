@@ -67,8 +67,40 @@ if kind == "fit":
     made = label + " generation " + os.environ.get("GENERATION", "1")
     if os.path.exists(out + "/fit.json") and open(out + "/fit.json").read() != made:
         sys.exit("holds another fit")
-    os.makedirs(out + "/checkpoint", exist_ok=True)
+    os.makedirs(out, exist_ok=True)
     open(out + "/fit.json", "w").write(made)
+    points = int(os.environ.get("POINTS", "0"))
+    if points:
+        # A fit that marks a point at each step, goes on from the latest laid, and may die.
+        import shutil, uuid
+        from pathlib import Path
+        sys.path.insert(0, os.environ["REPO"])
+        from scripts.adaptation_kept import Mark, marks
+        found, _ = marks(Path(out))
+        if os.environ.get("FRESH"):
+            for old in Path(out).glob("checkpoint-*"):
+                shutil.rmtree(old)
+            found = []
+        last = max(found, key=lambda m: m.step, default=None)
+        line = last.lineage if last else uuid.uuid4().hex
+        with open(os.environ["CALLS"] + ".resumed", "a") as resumed:
+            resumed.write(f"{label} {last.step if last else 0}\\n")
+        dies = dict(pair.split(":") for pair in os.environ.get("DIE_AFTER", "").split())
+        for step in range((last.step if last else 0) + 1, points + 1):
+            point = Path(out) / f"checkpoint-{step}"
+            point.mkdir(exist_ok=True)
+            (point / "adapter_model.safetensors").write_text(f"adapters of {made} at {step}")
+            (point / "optimizer.pt").write_text("its whole state")
+            (point / "model.safetensors").write_text("x" * 1000)
+            needs = ("fit.json", *(f"checkpoint-{s}" for s in range(1, step + 1)))
+            Mark(lineage=line, step=step, keep=("fit.json", point.name), needs=needs).write(point)
+            if os.environ.get("BROKEN_MARK") and step == 1:
+                os.makedirs(out + "/checkpoint-0", exist_ok=True)
+                open(out + "/checkpoint-0/kept.json", "w").write("{")
+            time.sleep(float(os.environ.get("POINT_SLEEP", "0")))
+            if dies.get(label) == str(step):
+                os._exit(9)
+    os.makedirs(out + "/checkpoint", exist_ok=True)
     open(out + "/checkpoint/adapter_model.safetensors", "w").write("adapters of " + made)
     open(out + "/checkpoint/model.safetensors", "w").write("x" * 1000)
     if label in os.environ.get("FAILING_LATE", "").split():
@@ -91,18 +123,23 @@ class DirectoryStore:
         self.refused_once: set[str] = set()
         self.down = False
         self.cut_short = False
+        self.slow = 0.0
         self.fetched: list[str] = []
         self.put_paths: list[str] = []
 
-    def put(self, root: Path, path: str, exclude: Sequence[str]) -> str | None:
+    def put(self, root: Path, paths: Sequence[str], exclude: Sequence[str]) -> str | None:
+        time.sleep(self.slow)
+        path = " ".join(paths)
         with self._lock:
             self.put_paths.append(path)
         if path in self.refused_once:
             self.refused_once.discard(path)
             return None
-        if path in self.refused or not (root / path).exists():
+        if self.down or path in self.refused or not all((root / p).exists() for p in paths):
             return None
-        ref = self._store.put(archived(root, files_of(root, [path], exclude)), Retention.TRANSIENT)
+        ref = self._store.put(
+            archived(root, files_of(root, list(paths), exclude)), Retention.TRANSIENT
+        )
         return f"{ref.key} {ref.checksum}"
 
     def fetch(self, reference: str, destination: Path) -> bool:
@@ -142,10 +179,12 @@ class Bench:
         self.calls = tmp_path / "calls.txt"
         (tmp_path / "stand_in.py").write_text(STAND_IN)
         monkeypatch.setenv("CALLS", str(self.calls))
+        monkeypatch.setenv("REPO", str(Path(__file__).resolve().parents[2]))
         self._monkeypatch = monkeypatch
         fits = pieces_of(FITS)
         self.stages: tuple[tuple[Piece, ...], ...] = (fits, pieces_of(ANSWERS, fits))
         self.clock = datetime(2026, 1, 1, tzinfo=UTC)
+        self.poll = 0.05
 
     def ledger(self) -> Ledger:
         self.work.mkdir(exist_ok=True)
@@ -171,6 +210,7 @@ class Bench:
             exclude=("*/model.safetensors",),
             claim_until=claim_until,
             stop_at=stop_at,
+            poll=self.poll,
         )
         return Run(
             self.stages, ledger=self.ledger(), store=self.store, quick=self.store, machine=made
@@ -193,6 +233,15 @@ class Bench:
         if not self.calls.exists():
             return []
         return [json.loads(line) for line in self.calls.read_text().splitlines()]
+
+    def resumed(self, label: str) -> list[int]:
+        """Each of the fit's processes' word of the point it went on from, 0 afresh, in order."""
+        said = Path(str(self.calls) + ".resumed")
+        lines = said.read_text().splitlines() if said.exists() else []
+        return [int(step) for name, step in (line.split() for line in lines) if name == label]
+
+    def events(self, label: str, event: str) -> list[dict[str, object]]:
+        return [e for e in self.ledger().events() if e["label"] == label and e["event"] == event]
 
     def reference(self, label: str) -> str:
         return published(self.ledger().events())[label].reference
@@ -865,12 +914,12 @@ def test_the_stores_scripts_are_believed_only_when_they_end_well_and_say_a_refer
     store = ScriptStore([sys.executable], limit=20, attempts=2, pause=0)
 
     scripts.write_text(REFERENCE)
-    assert store.put(Path("out"), "fits/f1", ["*.bin"]) == REFERENCE
+    assert store.put(Path("out"), ["fits/f1"], ["*.bin"]) == REFERENCE
     assert store.fetch(REFERENCE, Path("out")) is True
     assert Path("asked.txt").read_text() == f"archive {'c' * 64} out"
     for said in ("fail", "a line that is no reference", f"{REFERENCE} and more", ""):
         scripts.write_text(said)
-        assert store.put(Path("out"), "fits/f1", []) is None
+        assert store.put(Path("out"), ["fits/f1"], []) is None
     scripts.write_text("fail")
     assert store.fetch(REFERENCE, Path("out")) is False
     assert "scripts/fetch_published.py failed: the server said no" in capsys.readouterr().out
@@ -898,7 +947,7 @@ def test_a_transfer_that_stalls_is_ended_at_the_limit_with_all_it_started(script
     began = time.monotonic()
 
     store = ScriptStore([sys.executable], limit=1, attempts=2, pause=0)
-    assert store.put(Path("out"), "x", []) is None
+    assert store.put(Path("out"), ["x"], []) is None
 
     assert time.monotonic() - began < 20
     assert Path("asked.txt").read_text() == "put\nput\n"
@@ -913,7 +962,7 @@ def test_a_refused_transfer_is_tried_again_after_a_pause_and_none_starts_past_th
     began = time.monotonic()
 
     assert (
-        ScriptStore([sys.executable], limit=20, attempts=3, pause=0.3).put(Path("o"), "x", [])
+        ScriptStore([sys.executable], limit=20, attempts=3, pause=0.3).put(Path("o"), ["x"], [])
         is None
     )
 
@@ -926,7 +975,7 @@ def test_a_refused_transfer_is_tried_again_after_a_pause_and_none_starts_past_th
     scripts.write_text("fail")
     began = time.monotonic()
     soon = ScriptStore([sys.executable], limit=20, attempts=3, pause=30, until=time.time() + 5)
-    assert soon.put(Path("o"), "x", []) is None
+    assert soon.put(Path("o"), ["x"], []) is None
     assert time.monotonic() - began < 5
     assert Path("asked.txt").read_text() == "put\n"
     Path("asked.txt").unlink()
@@ -934,7 +983,7 @@ def test_a_refused_transfer_is_tried_again_after_a_pause_and_none_starts_past_th
     late = ScriptStore([sys.executable], limit=20, pause=0, until=time.time() - 1)
     begun: list[object] = []
     monkeypatch.setattr(adaptation_run, "started", lambda *a, **k: begun.append(a))
-    assert late.put(Path("o"), "x", []) is None
+    assert late.put(Path("o"), ["x"], []) is None
     assert begun == []
 
 
@@ -995,3 +1044,181 @@ def test_a_manifest_of_a_cell_that_ran_nothing_reads_back_as_its_log(bench: Benc
 
     assert said == ["no run was recorded: cell.log says why"]
     assert (bench.root / "back/cell.log").exists()
+
+
+def test_a_running_piece_keeps_each_point_it_marks_in_the_store_whole_as_it_runs(
+    bench: Bench,
+) -> None:
+    bench.ran(POINTS="3", POINT_SLEEP="0.3")
+
+    lines = [e for e in bench.ledger().events() if e["label"] == "f1"]
+    kept = [e for e in lines if e["event"] == "kept"]
+    ended = next(n for n, e in enumerate(lines) if e["event"] == "ended")
+    # Looked for while the process ran: points kept before it ended, each once, by step.
+    assert kept
+    assert all(lines.index(e) < ended for e in kept)
+    steps = [int(str(e["step"])) for e in kept]
+    assert steps == sorted(set(steps))
+    assert set(steps) <= {1, 2, 3}
+    # A point's archive holds every file of it; the product's leaves out what the run excludes.
+    assert bench.store.files(str(kept[0]["reference"]), bench.root / "point") == [
+        "fits/f1/checkpoint-1/adapter_model.safetensors",
+        "fits/f1/checkpoint-1/kept.json",
+        "fits/f1/checkpoint-1/model.safetensors",
+        "fits/f1/checkpoint-1/optimizer.pt",
+        "fits/f1/fit.json",
+    ]
+    assert "fits/f1/checkpoint-1/model.safetensors" not in bench.store.files(
+        bench.reference("f1"), bench.root / "product"
+    )
+
+
+def test_a_piece_that_died_goes_on_from_its_last_kept_point_on_another_machine(
+    bench: Bench,
+) -> None:
+    bench.ran(POINTS="3", DIE_AFTER="f1:2")
+    assert [e["step"] for e in bench.events("f1", "kept")] == [1, 2]
+    assert bench.stands()["f1"] == "failed with 9"
+
+    bench.ran_on("two", POINTS="3")
+
+    assert bench.resumed("f1") == [0, 2]
+    assert bench.events("f1", "started")[-1]["resumed_from"] == 2
+    assert bench.run("two").left() == []
+    product = bench.store.files(bench.reference("f1"), bench.root / "product")
+    assert [p for p in product if p.endswith("adapter_model.safetensors")] == [
+        "fits/f1/checkpoint-1/adapter_model.safetensors",
+        "fits/f1/checkpoint-2/adapter_model.safetensors",
+        "fits/f1/checkpoint-3/adapter_model.safetensors",
+        "fits/f1/checkpoint/adapter_model.safetensors",
+    ]
+
+
+def test_on_its_own_machine_a_piece_goes_on_from_its_points_where_they_lie(bench: Bench) -> None:
+    bench.ran(POINTS="3", DIE_AFTER="f1:2")
+    kept = {str(e["reference"]) for e in bench.events("f1", "kept")}
+
+    bench.ran(POINTS="3")
+
+    assert bench.resumed("f1") == [0, 2]
+    assert not kept & set(bench.store.fetched)
+
+
+def test_a_point_the_store_no_longer_gives_starts_the_piece_afresh_and_says_why(
+    bench: Bench,
+) -> None:
+    bench.ran(POINTS="2", DIE_AFTER="f1:2")
+    bench.store.forget(str(bench.events("f1", "kept")[0]["reference"]))
+
+    bench.ran_on("two", POINTS="2")
+
+    assert bench.events("f1", "unlaid")[-1]["why"] == "the store gave no point 1"
+    assert bench.events("f1", "started")[-1]["resumed_from"] is None
+    assert bench.resumed("f1") == [0, 0]
+    assert bench.run("two").left() == []
+
+
+def test_points_kept_under_another_command_are_not_laid(bench: Bench) -> None:
+    bench.ran(POINTS="2", DIE_AFTER="f1:2")
+    fits = pieces_of(FITS.replace("--seed 1", "--seed 3"))
+    bench.stages = (fits, pieces_of(ANSWERS, fits))
+
+    bench.ran_on("two", POINTS="2")
+
+    assert bench.events("f1", "started")[-1]["resumed_from"] is None
+    assert bench.resumed("f1") == [0, 0]
+
+
+def test_a_fresh_start_begins_a_line_whose_points_are_kept_and_laid_anew(bench: Bench) -> None:
+    bench.ran(POINTS="3", DIE_AFTER="f1:2")
+    first = {e["lineage"] for e in bench.events("f1", "kept")}
+    # Laid back, but the process starts afresh (as a fit on another kind of machine would).
+    bench.ran_on("two", POINTS="3", FRESH="1", DIE_AFTER="f1:1")
+    second = [e for e in bench.events("f1", "kept") if e["lineage"] not in first]
+    assert [e["step"] for e in second] == [1]
+
+    bench.ran_on("three", POINTS="3")
+
+    assert bench.events("f1", "started")[-1]["resumed_from"] == 1
+    assert bench.resumed("f1") == [0, 0, 1]
+
+
+def test_a_file_that_is_no_mark_is_said_and_the_points_are_kept_all_the_same(
+    bench: Bench, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.ran(POINTS="2", DIE_AFTER="f1:2", BROKEN_MARK="1")
+
+    assert "[f1] fits/f1/checkpoint-0/kept.json is no mark" in capsys.readouterr().out
+    assert [e["step"] for e in bench.events("f1", "kept")] == [1, 2]
+
+
+def test_a_point_the_store_did_not_take_is_offered_again_at_the_stages_end(
+    bench: Bench,
+) -> None:
+    # No look while the process runs: the look after it ends is refused, the stage's end is not.
+    bench.poll = 60
+    bench.store.refused_once.add("fits/f1/fit.json fits/f1/checkpoint-1")
+    bench.ran(POINTS="2", DIE_AFTER="f1:2")
+
+    assert [e["step"] for e in bench.events("f1", "kept")] == [1, 2]
+    # A point kept after the process ended leaves the piece where its end put it.
+    assert bench.stands()["f1"] == "failed with 9"
+
+
+def test_the_store_keeps_the_points_a_piece_would_go_on_from_a_number_of_days(
+    bench: Bench,
+) -> None:
+    assert bench.run().record(kept_days=7)["progress_kept_until"] is None
+    bench.ran(POINTS="2", DIE_AFTER="f1:2")
+
+    assert bench.run().record(kept_days=7)["progress_kept_until"] == "2026-01-08"
+
+
+def test_points_of_a_piece_not_run_here_are_not_kept_under_its_new_command(bench: Bench) -> None:
+    bench.ran(POINTS="2", DIE_AFTER="f1:2")
+    fits = pieces_of(FITS.replace("--seed 1", "--seed 3"))
+    bench.stages = (fits, pieces_of(ANSWERS, fits))
+
+    bench.run(claim_until=time.time() - 1)()
+
+    commands = {e["command"] for e in bench.events("f1", "kept")}
+    assert bench.stages[0][0].command not in commands
+    assert bench.events("f1", "unclaimed")
+
+
+def test_a_ledger_the_disk_refuses_while_a_piece_runs_does_not_end_it(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = Ledger.record
+    refused: list[str] = []
+
+    def record(self: Ledger, label: str, event: str, **fields: object) -> None:
+        if event == "kept" and not refused:
+            refused.append(label)
+            raise OSError("the disk said no")
+        real(self, label, event, **fields)
+
+    monkeypatch.setattr(Ledger, "record", record)
+    bench.ran(POINTS="3", POINT_SLEEP="0.2")
+
+    assert refused
+    assert "points not recorded, looked for again: the disk said no" in capsys.readouterr().out
+    assert bench.run().left() == []
+
+
+def test_a_piece_is_stopped_at_its_time_whatever_its_points_take_to_keep(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("POINTS", "40")
+    monkeypatch.setenv("POINT_SLEEP", "0.2")
+    # Each point takes longer to keep than the fit takes to mark the next.
+    bench.store.slow = 0.5
+    stop = time.time() + 1.5
+    bench.run(stop_at=stop)()
+
+    out = bench.root / "one/out/fits/f1"
+    bench.store.slow = 0.0
+    made = [p.stat().st_mtime for p in out.glob("checkpoint-*")]
+    assert made
+    assert max(made) < stop + 1.0
+    assert bench.events("f1", "ended")[-1]["status"] == STOPPED

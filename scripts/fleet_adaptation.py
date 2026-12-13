@@ -195,7 +195,7 @@ class FitRecord:
         batch: Rows per step, each target and covariate of a series a row: a span of
             seventeen temperatures and six conditions is 23, so 128 draws about six spans.
         save_every: The steps between adapters kept on the way, or 0.
-        seed: Seeds the draws and the adapters' start.
+        seed: Seeds the draws, the dropout and, where ``seeded_start``, the adapters' start.
         compiled: Whether the model was compiled for the card; the same model, run faster.
         loader_workers: Processes drawing the batches beside the trainer's, 0 for none; with any,
             each draws from its own seeded stream, so the draws differ from those of none.
@@ -205,6 +205,8 @@ class FitRecord:
         farm_series: Each farm's series, each counted once.
         compile_mode: How the compiler was asked to trade compile time for pace; ``default``
             where it was not asked, as before the mode could be.
+        seeded_start: Whether the adapters' start was drawn from ``seed``; before it was, each
+            process drew it from a generator of its own, unrecorded, and a fit was not repeatable.
     """
 
     name: str
@@ -233,6 +235,7 @@ class FitRecord:
     repeats: tuple[tuple[str, int], ...] = ()
     farm_series: tuple[tuple[str, int], ...] = ()
     compile_mode: str = "default"
+    seeded_start: bool = False
 
     def write(self, directory: Path) -> None:
         (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")
