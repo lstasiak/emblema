@@ -173,6 +173,5 @@ def test_a_fit_that_cannot_be_built_is_refused_in_words(
 def test_a_fit_that_keeps_points_logs_its_losses_on_the_steps_its_points_fall_on() -> None:
     assert logging_every(512000, None) == 25600
     assert logging_every(512000, 16000) == 3200
-    assert 16000 % logging_every(512000, 16000) == 0
     assert logging_every(64000, 8000) == 1600
     assert logging_every(10, 4) == 1

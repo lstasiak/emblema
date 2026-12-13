@@ -168,6 +168,8 @@ def mission_series(values: Floats) -> list[Series]:
 
 # The file a fit writes last.
 ENDED = "fitted"
+# The file a fit's record is written to, beside its adapters.
+RECORD = "fit.json"
 
 
 @dataclass(frozen=True)
@@ -238,7 +240,7 @@ class FitRecord:
     seeded_start: bool = False
 
     def write(self, directory: Path) -> None:
-        (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")
+        (directory / RECORD).write_text(json.dumps(asdict(self), indent=2) + "\n")
 
     def ended_in(self, directory: Path) -> bool:
         """Whether ``directory`` holds this fit and the fit said it ended.
@@ -249,7 +251,7 @@ class FitRecord:
         Raises:
             ValueError: If the directory holds another fit's record.
         """
-        if not (directory / "fit.json").exists():
+        if not (directory / RECORD).exists():
             return False
         if FitRecord.read(directory) != self:
             raise ValueError(f"{directory} holds another fit")
@@ -268,7 +270,7 @@ class FitRecord:
             ValueError: If it names an arm no longer fitted here, whose adapters would
                 otherwise be answered as a plain fit's.
         """
-        data = json.loads((directory / "fit.json").read_text())
+        data = json.loads((directory / RECORD).read_text())
         for field, plain in RETIRED.items():
             if data.pop(field, plain) != plain:
                 raise ValueError(f"{directory.name} was fitted with {field}, no longer read here")

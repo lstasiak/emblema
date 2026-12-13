@@ -5,20 +5,14 @@ call that takes no point to go on from. ``fitted`` builds the same, in the same 
 copied and wrapped in its adapters, the library's dataset, the library's training arguments with
 the fit's own over them, the library's trainer — and trains it from the point a fit kept, if
 any; then it writes the fit's end as the library writes it. Its training arguments repeat the
-library's, so it runs only under the packages it repeats (``forecaster_pins``);
-``data/report/l66/parity.py`` checks under them that it trains what ``fit`` trains, to the bit
-on the processor.
+library's, so it runs only under the packages it repeats (``forecaster_pins``), under which it
+trains what ``fit`` trains, to the bit on the processor.
 
-Three things are added. Every generator is seeded before the model is copied, so that the
-adapters' start is drawn from the fit's seed: the library draws it before its trainer seeds
-anything, from whatever state the process left, so that no fit was repeatable. A fit that keeps
-points keeps the whole state in each checkpoint and marks it last (``adaptation_kept``). A fit
-going on from a point restores the trainer's generators there and replays no batch — the
-library's batches are drawn by numpy's global generator alone, which the trainer restores — and,
-at its first step, restores the processor's torch generator once more: the data loader's
-iterator, made after the trainer's restore, draws its seed from it, which the uninterrupted fit
-did before its first step. Nothing else: the library sets TF32 back after training, which
-changes nothing a fit writes, and is not repeated.
+Three things are added: the adapters' start is seeded (``fitted``); a fit that keeps points
+keeps the whole state in each checkpoint and marks it last (``Marking``); a fit going on from a
+point replays no batch — the library's batches are drawn by numpy's global generator alone,
+which the trainer restores — and realigns the processor's generator (``Realigned``). Nothing
+else: the library sets TF32 back after training, which changes nothing a fit writes.
 
 Run only in the forecaster's own environment (``fleet_chronos2_adapted.py``'s ``fit``).
 """
@@ -40,11 +34,10 @@ import transformers  # ty: ignore[unresolved-import]
 import transformers.trainer_pt_utils  # ty: ignore[unresolved-import]
 
 from scripts.adaptation_kept import Mark, marks
+from scripts.fleet_adaptation import RECORD
 from scripts.fleet_chronos2_resume import SEGMENTS, Computer, Decision
 from scripts.forecaster_pins import pinned
 
-# The fit's record, which travels with its points as its segments do.
-RECORD = "fit.json"
 # Every fit here forecasts one hour ahead.
 PREDICTION = 1
 # A fit that keeps points: each checkpoint whole, and no batch replayed going on from one.
@@ -142,7 +135,11 @@ class Marking(transformers.TrainerCallback):  # type: ignore[misc]
 
 
 class Realigned(transformers.TrainerCallback):  # type: ignore[misc]
-    """At the first step gone on from a point, the processor's torch generator as it was there."""
+    """At the first step gone on from a point, the processor's torch generator as it was there.
+
+    The data loader's iterator, made after the trainer's restore, draws its seed from it, as the
+    uninterrupted fit's did before its first step.
+    """
 
     def __init__(self, point: Path) -> None:
         self._point = point
@@ -177,8 +174,9 @@ def fitted(
     """Fine-tune as the library's ``fit`` does, from the point decided, and write the end.
 
     ``seed`` seeds every generator before the model is copied, and the trainer with it again, as
-    before; ``extra`` holds the fit's other training arguments. With ``marking`` the fit keeps
-    its points (``KEPT``).
+    before: the library draws the adapters' start before its trainer seeds anything, from
+    whatever state the process left, so that no fit of it repeats. ``extra`` holds the fit's
+    other training arguments. With ``marking`` the fit keeps its points (``KEPT``).
 
     Returns the seconds spent training, none where only the end was left to write.
     """
@@ -220,7 +218,7 @@ def fitted(
         # were trained, as the uninterrupted fit's does.
         model.load_adapter(str(point), model.active_adapter, is_trainable=True)
     else:
-        callbacks: list[Any] = [c for c in (marking,) if c is not None]
+        callbacks: list[Any] = [] if marking is None else [marking]
         if point is not None:
             callbacks.append(Realigned(point))
         trainer = forecaster_trainer.Chronos2Trainer(

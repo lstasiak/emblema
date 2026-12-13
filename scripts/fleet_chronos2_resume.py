@@ -4,27 +4,22 @@ A fit that keeps its adapters every N steps keeps there the whole of its state t
 optimiser's, the rate schedule's, every random generator the trainer saves, the trainer's own —
 and marks each point (``adaptation_kept``). Going on from a point draws the batches and the
 generators' numbers the uninterrupted fit would have drawn, where the trainer restores
-everything the next steps draw on and the machine computes as the one that kept the point; on
-the processor its steps are then the uninterrupted fit's to the bit, on a card as near as the
-card's own arithmetic repeats itself:
+everything the next steps draw on and the machine computes as the one that kept the point: the
+same kind of device, precision and packages, though the card itself may differ (an RTX PRO 6000
+and an A100 both compute in bf16 with TF32). On the processor its steps are then the
+uninterrupted fit's to the bit, on a card as near as the card's own arithmetic repeats itself.
 
-- low-rank adapters only: a full fit's optimiser state is a model's size twice over;
-- no loader processes: each reseeds its own generator, which no point holds;
-- not on MPS: the trainer keeps no generator of it;
-- the same kind of device, precision and packages as the point's computer; the card itself may
-  differ (an RTX PRO 6000 and an A100 both compute in bf16 with TF32).
-
-A fit that may not go on keeps no point and runs as before. Where points lie that this computer
-or this fit cannot go on from, it refuses rather than start afresh over hours of work: asked
-``--afresh``, it starts from its first step. Only the standard library is imported, so the
-forecaster's own environment and the tests read the same rules.
+A fit that may not go on (``resumable``) keeps no point and runs as before. Where points lie that
+this computer or this fit cannot go on from, it refuses rather than start afresh over hours of
+work: asked ``--afresh``, it starts from its first step. Only the standard library is imported,
+so the forecaster's own environment and the tests read the same rules.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -62,13 +57,7 @@ class Computer:
     packages: Mapping[str, str]
 
     def as_mark(self) -> dict[str, object]:
-        return {
-            "device": self.device,
-            "card": self.card,
-            "capability": self.capability,
-            "precision": self.precision,
-            "packages": dict(self.packages),
-        }
+        return asdict(self)
 
     @classmethod
     def of_mark(cls, said: Mapping[str, object]) -> Computer:
@@ -169,10 +158,9 @@ def decided(
     if afresh:
         return fresh("asked afresh")
     found, _ = marks(directory)
-    whole = sorted((m for m in found if complete(directory, m)), key=lambda m: m.step, reverse=True)
-    if not whole:
+    mark = max((m for m in found if complete(directory, m)), key=lambda m: m.step, default=None)
+    if mark is None:
         return fresh(unkept or ("no whole point kept" if found else "no point kept"))
-    mark = whole[0]
     if unkept is not None:
         return refused(f"points lie up to step {mark.step}, and {unkept}")
     try:

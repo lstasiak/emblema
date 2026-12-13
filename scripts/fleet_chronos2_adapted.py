@@ -18,13 +18,16 @@ form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model:
 The forecaster and its adapters are not dependencies of this package, so this runs in its own
 environment and reads nothing of it:
 
-    uv run --isolated --no-project --python 3.12 --with chronos-forecasting==2.3.2 \\
-        --with peft==0.18.1 python -I scripts/fleet_chronos2_adapted.py fit --farm F \\
+    uv run --isolated --no-project --python 3.12 --with PIN... \\
+        python -I scripts/fleet_chronos2_adapted.py fit --farm F \\
         --hourly DIR (--fold N --folds K [--beside NAME DIR] | --other NAME DIR...) \\
         [--draws NAME=1/2 NAME=1/2] [--missions DIR --share 0.5] \\
         --until 2020-01-01 --arm ARM --out FITS/NAME [--rank 8 --steps 2000 ...]
     uv run ... scripts/fleet_chronos2_adapted.py answer --hourly DIR \\
         --cells DIR/answers-<label>.csv --fits FITS/NAME... --out DIR/<arm>-<label>.csv
+
+``PIN...`` is ``--with`` each package ``forecaster_pins.py`` names, torch's included: under any
+other version ``fit`` refuses.
 
 ``fit`` writes the adapters under ``FITS/NAME/checkpoint`` and ``fit.json``, the record of what
 it read; with ``--save-every N`` also every N steps (``checkpoint-<step>``), which under
@@ -216,15 +219,9 @@ def predicting(pipeline: Any, cap: int) -> Predict:  # pragma: no cover - needs 
 
 
 def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
-    import chronos  # type: ignore[import-not-found,unused-ignore]  # ty: ignore[unresolved-import]
+    import chronos  # ty: ignore[unresolved-import]
     import torch  # type: ignore[import-not-found,unused-ignore]
 
-    if arguments.mode == "lora":
-        try:
-            import peft  # type: ignore[import-not-found,unused-ignore]  # ty: ignore[unresolved-import]  # noqa: F401
-        except ImportError as error:
-            # Without it the library falls back to tuning every weight, with a warning only.
-            raise SystemExit("peft is not installed: the fit would tune every weight") from error
     import scripts.fleet_chronos2_fit as driver
 
     refusal = driver.refused(arguments.device)
@@ -284,7 +281,6 @@ def fit(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the 
         # A draw reads at least the context of a cell on its first days.
         min_past=CONTEXT,
         extra={
-            "optim": "adamw_torch_fused",
             "logging_steps": logging_every(arguments.steps, arguments.save_every),
             "lr_scheduler_type": arguments.schedule,
             **saving(arguments.save_every),
