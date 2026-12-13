@@ -252,7 +252,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     parser.add_argument("--batch", type=int, default=32, help="windows handed at once")
     arguments = parser.parse_args(argv)
 
-    import chronos  # type: ignore[import-not-found,unused-ignore]  # ty: ignore[unresolved-import]
+    import chronos  # ty: ignore[unresolved-import]
     import torch  # type: ignore[import-not-found,unused-ignore]
 
     values = load(arguments.hourly, arguments.mission)
