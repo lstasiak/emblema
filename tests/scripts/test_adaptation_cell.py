@@ -87,6 +87,7 @@ def test_the_plan_reads_its_pieces_and_what_each_makes_and_needs(tmp_path: Path)
         ({"fits": ("f1 fit --out @OUT@/fits/f1", "a1 fit --out @OUT@/fits/x")}, "named once"),
         ({"fits": ("f1 fit --mode full --out @OUT@/fits/f1",)}, "tune every weight"),
         ({"fits": ("f1 series --out @OUT@/fits/f1",)}, "neither of"),
+        ({"card_names": ["NVIDIA A100; rm -rf /"]}, "a card is named by"),
     ],
 )
 def test_a_malformed_plan_or_piece_is_refused(
@@ -159,6 +160,7 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
         (MAC, {"per_card": 2}, "does not share a card"),
         (COLAB, {"cards": 2}, "one accelerator"),
         (MAC, {"cards": 2}, "one accelerator"),
+        (MAC, {"card_names": ["NVIDIA A100"]}, "no card to name"),
     ],
 )
 def test_a_plan_a_platform_cannot_run_is_refused(
@@ -214,7 +216,8 @@ exit 0
     "nvidia-smi": """#!/bin/bash
 case "$*" in
   *"-l "*) while true; do echo "50, 1000"; sleep 1; done ;;
-  *) echo "a card, 16000 MiB" ;;
+  *"--query-gpu=name "*) echo "${CARD_NAME:-a card}" ;;
+  *) echo "${CARD_NAME:-a card}, 16000 MiB" ;;
 esac
 """,
     # The clone is the scripts the cell calls: the run's own, and stand-ins for the rest.
@@ -440,6 +443,28 @@ def test_a_torch_that_runs_no_kernel_on_the_card_fits_nothing(tmp_path: Path) ->
 
     assert machine.called() == []
     assert f"torch {TORCH} runs no kernel on this card: nothing is fitted" in said
+
+
+def test_a_card_the_plan_does_not_name_fits_nothing(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["CARD_NAME"] = "NVIDIA L4"
+
+    said = machine.run(card_names=["NVIDIA RTX PRO 6000", "NVIDIA A100"])
+
+    assert machine.called() == []
+    assert "the card NVIDIA L4 is none of NVIDIA RTX PRO 6000, NVIDIA A100: nothing is" in said
+    # Nothing of the forecaster is installed on a card it would not run on.
+    assert "chronos-forecasting" not in machine.trace()
+
+
+def test_a_card_the_plan_names_by_its_start_fits_as_without_the_names(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["CARD_NAME"] = "NVIDIA A100-SXM4-80GB"
+
+    said = machine.run(card_names=["NVIDIA RTX PRO 6000", "NVIDIA A100"])
+
+    assert "nothing is fitted" not in said
+    assert machine.labels() == ["a1", "a2", "f1", "f2"]
 
 
 def test_a_cell_that_ends_early_still_leaves_why(tmp_path: Path) -> None:

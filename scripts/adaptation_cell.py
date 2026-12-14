@@ -35,6 +35,7 @@ The plan:
     answers = "answers.txt"        # the same, run after the fits
     continues = "<digest>"         # optional: the manifest or ledger of the run to go on from
     kept_days = 7                  # optional: how long the store keeps a transient archive
+    card_names = ["NVIDIA A100"]   # optional: the cards it fits on, by the start of their names
 
     uv run scripts/adaptation_cell.py --plan plan.toml --out cell.sh [--platform kaggle|mac]
 """
@@ -71,6 +72,8 @@ from scripts.forecaster_pins import FORECASTER, TORCH  # noqa: E402
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
+# A card's name goes into the cell's shell as a pattern: nothing in it may mean more to the shell.
+CARD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
 # A product leaves out a full model's weights and the optimiser's states; the adapters, a few MB a
 # checkpoint, go to the store, so that a fit can be answered again without being run again. The
 # points a running fit keeps to go on from carry its whole state, each an archive of its own.
@@ -113,6 +116,8 @@ class AdaptationPlan:
         answers: The answers, run after every fit.
         continues: The archive holding the ledger of the run this one goes on from, or nothing.
         kept_days: How long the store keeps a transient archive.
+        card_names: The cards a rented machine may fit on, each by the start of its name, or
+            none where any card will do.
     """
 
     name: str
@@ -124,6 +129,7 @@ class AdaptationPlan:
     answers: tuple[Piece, ...]
     continues: str | None = None
     kept_days: int = KEPT_DAYS
+    card_names: tuple[str, ...] = ()
 
 
 def read_plan(path: Path) -> AdaptationPlan:
@@ -132,8 +138,9 @@ def read_plan(path: Path) -> AdaptationPlan:
     Raises:
         SystemExit: If the commit, a digest or the name is malformed; nothing is fitted; a count
             is under one; a piece is not one a run can keep (``adaptation_pieces.pieces_of``) or
-            runs another command than a fit or an answer; or a fit tunes every weight, whose
-            product without its weights no machine could answer.
+            runs another command than a fit or an answer; a fit tunes every weight, whose
+            product without its weights no machine could answer; or a card is named by more
+            than letters, digits, spaces, dots and dashes.
     """
     plan = tomllib.loads(path.read_text())
     digests = [plan["inputs"], *([plan["continues"]] if "continues" in plan else [])]
@@ -160,6 +167,9 @@ def read_plan(path: Path) -> AdaptationPlan:
     )
     if min(per_card, cards, kept_days) < 1:
         raise SystemExit("a card holds at least one piece, a run at least one card, a day at least")
+    card_names = tuple(plan.get("card_names", ()))
+    if not all(isinstance(n, str) and CARD_NAME.fullmatch(n) for n in card_names):
+        raise SystemExit(f"{list(card_names)}: a card is named by letters, digits, spaces, .-_")
     return AdaptationPlan(
         name=plan["name"],
         commit=plan["commit"],
@@ -170,6 +180,7 @@ def read_plan(path: Path) -> AdaptationPlan:
         answers=answers,
         continues=plan.get("continues"),
         kept_days=kept_days,
+        card_names=card_names,
     )
 
 
@@ -195,13 +206,16 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
     """The cell's text.
 
     Raises:
-        SystemExit: If the plan shares a card where that is not done, or names several cards
-            where the machine has one or where one card is shared by all.
+        SystemExit: If the plan shares a card where that is not done, names several cards
+            where the machine has one or where one card is shared by all, or names the cards
+            of a machine that is not rented.
     """
     if plan.per_card > 1 and not platform.shares_by_mps:
         raise SystemExit(f"{platform.name} does not share a card under MPS: per_card must be 1")
     if plan.cards > 1 and not platform.needs_cards:
         raise SystemExit(f"{platform.name} runs on one accelerator: cards must be 1")
+    if plan.card_names and platform.hosted:
+        raise SystemExit(f"{platform.name} is not rented: it has no card to name")
     start, stop, utilisation = monitors(platform, every=30)
     # On a machine of several cards each piece keeps to one; elsewhere a piece sees what is there.
     cards = plan.cards if platform.needs_cards else 0
@@ -228,7 +242,15 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
         if platform.hosted
         else _INSTALLED.replace("@FORECASTER@", _FORECASTER_LINES)
     )
+    guard = (
+        _CARD.replace("@PATTERNS@", "|".join(f'"{n}"*' for n in plan.card_names)).replace(
+            "@NAMES@", ", ".join(plan.card_names)
+        )
+        if plan.card_names
+        else ""
+    )
     parts = [
+        guard,
         forecaster.replace("@TORCH@", TORCH).replace(
             "@TORCH_INDEX@", TORCH_INDEX.get(platform.name, "")
         ),
@@ -272,6 +294,16 @@ def main(argv: Sequence[str] | None = None, *, head_commit: str | None = None) -
     names = ", ".join(map(str, written))
     print(f"{names}: {len(cell.splitlines())} lines, {len(plan.fits)} fits")
 
+
+# A rented machine may be handed another card than the one asked for, and a fit kept elsewhere
+# goes on on any card of its precision: the plan's cards are held to before anything is installed.
+_CARD = r"""
+CARD=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+case "$CARD" in
+  @PATTERNS@) ;;
+  *) echo "the card $CARD is none of @NAMES@: nothing is fitted"; exit 0 ;;
+esac
+"""
 
 # A rented machine: the forecaster's packages into the image's own Python, and the torch the
 # fits compared ran where the image brings another.
