@@ -2452,3 +2452,27 @@ steps read here; with a fit per farm, the adapter at those steps answers the oth
 **Limitations.** The steps are chosen on the read turbines of the farm read as new, in 2022; the
 held-out reading answers its held-out turbines in 2023 and 2024. Ten dates a farm. The bar
 beside lacks the other farm's trees, so it reads weaker than the held-out reading's bar.
+
+## 2026-12-14 — amended before the run: the transfers' fits go on from their last kept adapter
+
+**Why.** On the step run's card the session takes about 7 hours, not 6 (below), and that card is
+seldom offered. A session cut short, by the platform or by its paid hours running out, would refit
+its fits from their start. A fit can now keep its whole state with each kept adapter and go on
+from the last one when the run is started again, on the step run's card or on an A100, which both
+compute in bf16 with TF32. On an A100, two uninterrupted fits of 3,000 steps and a third killed
+after its first kept adapter and continued agreed to the bit (a test of 2026-12-13). The section
+above holds except where the table below says otherwise.
+
+| | Declared above | Amended |
+|---|---|---|
+| Instrument | the commit that adds the section above; the library's fit | the commit that adds this one. A driver repeats the library's fit, the trainer's settings the same as the library's on the card, and keeps the optimiser, schedule and random generators with each kept adapter. Each fit's start is drawn from its seed; before, each process drew it unrecorded. A loss is logged every 3,200 steps, not 12,800, so the check of the last five logged losses against the first five compares the first and last 16,000 steps, not 64,000 |
+| Machines | about 6 hours (5.5 to 7) and 70 to 85 units, or on an A100 10 to 12 hours and 130 to 160 units; four fits of 720 hours at once untimed | four such fits at once ran at 10.2 to 10.6 steps a second each on that card in Hill of Towie's screen (2026-12-07 above, by its logs): about 7 hours and 84 to 88 units with the answers, the stage ending with its slowest fit. Each session cut short adds about half an hour, about 6 units: the set-up and compiling again, and up to 16,000 steps a fit. On an A100, at 0.52 to 0.56 of the pace, 12 to 13.5 hours and 160 to 180 units |
+| Plausibility | the session on the step run's card or an A100, under the pinned packages | the cell fits nothing on another card. A session whose record names no package, or a torch other than 2.14.1, is one the cell stopped before it fitted: it is left out and counted. Every other session ran on the step run's card or an A100, under the pinned packages; every fit's start was drawn from its seed; the anchors are held to the A100's tolerance where any session ran on one |
+| Tried first | each transfer's fit of seed 1 for 20 steps on the Mac; the reading on stand-ins of four outcomes; eighteen breakages, twenty in an A100's mode | also both transfers' fits of seed 1 on the Mac's processor, killed after a kept adapter and continued through the store, from an empty disk and from the work directory kept: each matched the fit run without a break to the bit, in its adapters, logged losses and record. The reading on a stand-in of three sessions: the step run's card, an L4 the cell stopped at, and an A100. Nineteen breakages, twenty-one in an A100's mode, twenty-three in that of several sessions, each caught |
+
+The rule, the predictions and what the run changes stand.
+
+**Limitations added.** A fit whose sessions ran on both cards runs its later steps in the other
+card's order of sums; its curve is taken to lie within the seeds' spread, as the A100 amendment
+above takes it. The store keeps a kept adapter for seven days: a run not ended by then starts its
+fits again from their first step.
