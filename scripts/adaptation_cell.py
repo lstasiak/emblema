@@ -242,13 +242,9 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
         if platform.hosted
         else _INSTALLED.replace("@FORECASTER@", _FORECASTER_LINES)
     )
-    guard = (
-        _CARD.replace("@PATTERNS@", "|".join(f'"{n}"*' for n in plan.card_names)).replace(
-            "@NAMES@", ", ".join(plan.card_names)
-        )
-        if plan.card_names
-        else ""
-    )
+    # A card a line: a name may be long, and a line of the cell is not.
+    arms = "\n".join(f'  "{name}"*) ;;' for name in plan.card_names)
+    guard = _CARD.replace("@ARMS@", arms) if plan.card_names else ""
     parts = [
         guard,
         forecaster.replace("@TORCH@", TORCH).replace(
@@ -300,8 +296,8 @@ def main(argv: Sequence[str] | None = None, *, head_commit: str | None = None) -
 _CARD = r"""
 CARD=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
 case "$CARD" in
-  @PATTERNS@) ;;
-  *) echo "the card $CARD is none of @NAMES@: nothing is fitted"; exit 0 ;;
+@ARMS@
+  *) echo "the card $CARD is not one the plan names: nothing is fitted"; exit 0 ;;
 esac
 """
 

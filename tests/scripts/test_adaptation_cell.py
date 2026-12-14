@@ -153,6 +153,18 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
     assert "--continues" not in shared
 
 
+def test_the_cards_a_plan_names_keep_the_cells_rules_however_long_their_names(
+    tmp_path: Path,
+) -> None:
+    names = ["NVIDIA RTX PRO 6000 Blackwell Server Edition", "NVIDIA A100"]
+    plan = read_plan(plan_file(tmp_path, card_names=names))
+
+    cell = cell_of(plan, COLAB)
+
+    assert faults_of(cell) == []
+    assert all(f'  "{name}"*) ;;' in cell for name in names)
+
+
 @pytest.mark.parametrize(
     ("platform", "changed", "said"),
     [
@@ -452,7 +464,7 @@ def test_a_card_the_plan_does_not_name_fits_nothing(tmp_path: Path) -> None:
     said = machine.run(card_names=["NVIDIA RTX PRO 6000", "NVIDIA A100"])
 
     assert machine.called() == []
-    assert "the card NVIDIA L4 is none of NVIDIA RTX PRO 6000, NVIDIA A100: nothing is" in said
+    assert "the card NVIDIA L4 is not one the plan names: nothing is fitted" in said
     # Nothing of the forecaster is installed on a card it would not run on.
     assert "chronos-forecasting" not in machine.trace()
 
