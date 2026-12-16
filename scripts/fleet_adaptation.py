@@ -60,8 +60,9 @@ Series = dict[str, Any]
 SPAN = 30 * HOURS_PER_DAY
 # A span reading fewer target hours than one cell's 47 and its hour teaches next to nothing.
 LEAST_READ = 48
-# Fields of arms no longer fitted here, at the values a plain fit wrote: older records keep them.
-RETIRED = {"complete": False, "hybrid": "", "tree_hours": ""}
+# Fields of arms and settings no longer fitted here, at the values a plain fit wrote: older
+# records keep them.
+RETIRED = {"complete": False, "hybrid": "", "tree_hours": "", "compile_mode": "default"}
 # The most times a farm's series are handed over to bring it to its declared share of the draws,
 # and how far from that share the nearest whole numbers of times may leave it.
 MOST_REPEATS = 16
@@ -205,8 +206,6 @@ class FitRecord:
             farms are drawn by their series alike.
         repeats: The times each farm's series were handed to bring it there.
         farm_series: Each farm's series, each counted once.
-        compile_mode: How the compiler was asked to trade compile time for pace; ``default``
-            where it was not asked, as before the mode could be.
         seeded_start: Whether the adapters' start was drawn from ``seed``; before it was, each
             process drew it from a generator of its own, unrecorded, and a fit was not repeatable.
     """
@@ -236,7 +235,6 @@ class FitRecord:
     draws: tuple[tuple[str, str], ...] = ()
     repeats: tuple[tuple[str, int], ...] = ()
     farm_series: tuple[tuple[str, int], ...] = ()
-    compile_mode: str = "default"
     seeded_start: bool = False
 
     def write(self, directory: Path) -> None:
@@ -267,8 +265,8 @@ class FitRecord:
         """The record a fit wrote.
 
         Raises:
-            ValueError: If it names an arm no longer fitted here, whose adapters would
-                otherwise be answered as a plain fit's.
+            ValueError: If it names an arm or setting no longer fitted here, whose adapters
+                would otherwise be answered as a plain fit's.
         """
         data = json.loads((directory / RECORD).read_text())
         for field, plain in RETIRED.items():

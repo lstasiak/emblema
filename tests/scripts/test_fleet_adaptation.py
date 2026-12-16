@@ -231,14 +231,12 @@ def test_a_fits_record_reads_back_as_written(tmp_path: Path) -> None:
     fit.write(tmp_path)
 
     assert FitRecord.read(tmp_path) == fit
-    # A record written before the fits could be compiled, fed by loader workers or compiled in
-    # a mode of the compiler's reads as one that was none of these.
+    # A record written before the fits could be compiled or fed by loader workers reads as one
+    # that was neither.
     kept = (tmp_path / "fit.json").read_text()
-    older = (',\n  "compiled": false,\n  "loader_workers": 0', ',\n  "compile_mode": "default"')
-    assert all(field in kept for field in older)
-    for field in older:
-        kept = kept.replace(field, "")
-    (tmp_path / "fit.json").write_text(kept)
+    older = ',\n  "compiled": false,\n  "loader_workers": 0'
+    assert older in kept
+    (tmp_path / "fit.json").write_text(kept.replace(older, ""))
     assert FitRecord.read(tmp_path) == fit
 
 
@@ -259,7 +257,13 @@ def test_a_fit_has_ended_only_once_it_said_so_after_its_last_save(tmp_path: Path
 
 
 @pytest.mark.parametrize(
-    ("field", "value"), [("complete", True), ("hybrid", "covariate"), ("tree_hours", "{}")]
+    ("field", "value"),
+    [
+        ("complete", True),
+        ("hybrid", "covariate"),
+        ("tree_hours", "{}"),
+        ("compile_mode", "reduce-overhead"),
+    ],
 )
 def test_a_record_of_a_retired_arm_reads_only_at_its_plain_value(
     tmp_path: Path, field: str, value: object
@@ -267,7 +271,7 @@ def test_a_record_of_a_retired_arm_reads_only_at_its_plain_value(
     fit = record()
     fit.write(tmp_path)
     data = json.loads((tmp_path / "fit.json").read_text())
-    plain = {**data, "complete": False, "hybrid": "", "tree_hours": ""}
+    plain = {**data, "complete": False, "hybrid": "", "tree_hours": "", "compile_mode": "default"}
     (tmp_path / "fit.json").write_text(json.dumps(plain))
     assert FitRecord.read(tmp_path) == fit
 
