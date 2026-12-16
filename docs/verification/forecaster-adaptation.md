@@ -2638,10 +2638,9 @@ next commit, which changed only how the cell lays out its check of the card (one
 tier M, validation numbers.
 - One Colab session on an A100 of 40 GB, 2026-12-15 to 16, not cut short: 70 pieces in
   48,467 s (13.5 hours, as amended), the card busy 99.0 %, about 145 units by the balance
-  (10.8 an hour). The four fits ran
-  12.9 hours at 5.5 steps a second each, 0.53 of the 10.2 to 10.6 steps a second four such
-  fits ran at on the RTX PRO 6000. Each kept its
-  whole state at its sixteen kept adapters; none was needed.
+  (10.8 an hour). The four fits ran 12.9 hours at 5.5 steps a second each, 0.53 of the 10.2
+  to 10.6 steps a second four such fits ran at on the RTX PRO 6000. Each kept its whole state
+  at its sixteen kept adapters; none was needed.
 - The reading on the Mac, by the scripts kept with the run's files.
 
 Every check of plausibility held: one session, on an A100 under the pinned packages. Each fit
