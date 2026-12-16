@@ -93,8 +93,7 @@ Last updated 2026-12-16.
   whose recipe was chosen on the cells it is read on, it leads the best classical answer without
   that farm by 44–46 %. On six temperatures that follow load and pitch it still trails the trees:
   on Kelmarsh in what it makes of the forecast hour's conditions, on Penmanshiel for a reason not
-  found. On a corpus near the held-out one it gains to 512,000 steps on these two farms, and the
-  mean of six kept adapters' answers reads 4.6 % below the last two.
+  found. On a corpus near the held-out one it gains to 512,000 steps on these two farms.
   A third farm, of another maker, does not improve the fine-tuning corpus at equal steps. On
   that farm read as new, the forecaster fitted on the other maker's two farms leads its
   zero-shot form by 18 %, so the lead on a new farm carries to the one other maker read. These
