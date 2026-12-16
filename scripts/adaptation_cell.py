@@ -35,6 +35,7 @@ The plan:
     answers = "answers.txt"        # the same, run after the fits
     continues = "<digest>"         # optional: the manifest or ledger of the run to go on from
     kept_days = 7                  # optional: how long the store keeps a transient archive
+    card_names = ["NVIDIA A100"]   # optional: the cards it fits on, by the start of their names
 
     uv run scripts/adaptation_cell.py --plan plan.toml --out cell.sh [--platform kaggle|mac]
 """
@@ -67,24 +68,26 @@ from scripts.cell_parts import (  # noqa: E402
     monitors,
     write_cells,
 )
+from scripts.forecaster_pins import FORECASTER, TORCH  # noqa: E402
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
-# A full model's weights and the optimiser's states stay on the machine; the adapters, a few MB a
-# checkpoint, go to the store, so that a fit can be answered again without being run again.
+# A card's name goes into the cell's shell as a pattern: nothing in it may mean more to the shell.
+CARD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
+# A product leaves out a full model's weights and the optimiser's states; the adapters, a few MB a
+# checkpoint, go to the store, so that a fit can be answered again without being run again. The
+# points a running fit keeps to go on from carry its whole state, each an archive of its own.
 WEIGHTS = ("*/model.safetensors", "*.bin", "*.pt", "*.pth")
-# The forecaster's package and what its fit runs on, at the versions the fits compared with one
-# another ran: the machine's image moves them between sessions otherwise.
-FORECASTER = (
-    "chronos-forecasting==2.3.2",
-    "peft==0.18.1",
-    "transformers==5.23.0",
-    "accelerate==1.16.0",
-)
-# The torch the fits compared ran. A rented machine brings its own, which the cell does not
-# install: under another the cell fits nothing, so that no card-hour is spent on fits a reading
-# would refuse.
-TORCH = "2.14.1"
+# A rented machine whose image brings another torch than the pinned installs it, from
+# the build its card and driver run: CUDA 13.0 on Colab, the build the fits ran, whose Blackwell
+# card no older build has kernels for; CUDA 12.6 on Kaggle, whose driver is built for 12.8 and
+# whose T4 the newer build still serves (the release has no 12.8 build). Under another torch, or
+# one that cannot run a kernel on the card, the cell fits nothing, so that no card-hour is spent
+# on fits a reading would refuse.
+TORCH_INDEX = {
+    "colab": "https://download.pytorch.org/whl/cu130",
+    "kaggle": "https://download.pytorch.org/whl/cu126",
+}
 # Two to a line, so the cell's lines stay within what its lint allows.
 _FORECASTER_LINES = " \\\n    ".join(
     " ".join(FORECASTER[n : n + 2]) for n in range(0, len(FORECASTER), 2)
@@ -113,6 +116,8 @@ class AdaptationPlan:
         answers: The answers, run after every fit.
         continues: The archive holding the ledger of the run this one goes on from, or nothing.
         kept_days: How long the store keeps a transient archive.
+        card_names: The cards a rented machine may fit on, each by the start of its name, or
+            none where any card will do.
     """
 
     name: str
@@ -124,6 +129,7 @@ class AdaptationPlan:
     answers: tuple[Piece, ...]
     continues: str | None = None
     kept_days: int = KEPT_DAYS
+    card_names: tuple[str, ...] = ()
 
 
 def read_plan(path: Path) -> AdaptationPlan:
@@ -132,8 +138,9 @@ def read_plan(path: Path) -> AdaptationPlan:
     Raises:
         SystemExit: If the commit, a digest or the name is malformed; nothing is fitted; a count
             is under one; a piece is not one a run can keep (``adaptation_pieces.pieces_of``) or
-            runs another command than a fit or an answer; or a fit tunes every weight, whose
-            product without its weights no machine could answer.
+            runs another command than a fit or an answer; a fit tunes every weight, whose
+            product without its weights no machine could answer; or a card is named by more
+            than letters, digits, spaces, dots, dashes and underscores.
     """
     plan = tomllib.loads(path.read_text())
     digests = [plan["inputs"], *([plan["continues"]] if "continues" in plan else [])]
@@ -160,6 +167,9 @@ def read_plan(path: Path) -> AdaptationPlan:
     )
     if min(per_card, cards, kept_days) < 1:
         raise SystemExit("a card holds at least one piece, a run at least one card, a day at least")
+    card_names = tuple(plan.get("card_names", ()))
+    if not all(isinstance(n, str) and CARD_NAME.fullmatch(n) for n in card_names):
+        raise SystemExit(f"{list(card_names)}: a card is named by letters, digits, spaces, .-_")
     return AdaptationPlan(
         name=plan["name"],
         commit=plan["commit"],
@@ -170,6 +180,7 @@ def read_plan(path: Path) -> AdaptationPlan:
         answers=answers,
         continues=plan.get("continues"),
         kept_days=kept_days,
+        card_names=card_names,
     )
 
 
@@ -195,13 +206,16 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
     """The cell's text.
 
     Raises:
-        SystemExit: If the plan shares a card where that is not done, or names several cards
-            where the machine has one or where one card is shared by all.
+        SystemExit: If the plan shares a card where that is not done, names several cards
+            where the machine has one or where one card is shared by all, or names the cards
+            of a machine that is not rented.
     """
     if plan.per_card > 1 and not platform.shares_by_mps:
         raise SystemExit(f"{platform.name} does not share a card under MPS: per_card must be 1")
     if plan.cards > 1 and not platform.needs_cards:
         raise SystemExit(f"{platform.name} runs on one accelerator: cards must be 1")
+    if plan.card_names and platform.hosted:
+        raise SystemExit(f"{platform.name} is not rented: it has no card to name")
     start, stop, utilisation = monitors(platform, every=30)
     # On a machine of several cards each piece keeps to one; elsewhere a piece sees what is there.
     cards = plan.cards if platform.needs_cards else 0
@@ -227,9 +241,15 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
         _ISOLATED.replace("@WITH@", _ISOLATED_LINES)
         if platform.hosted
         else _INSTALLED.replace("@FORECASTER@", _FORECASTER_LINES)
+        .replace("@TORCH@", TORCH)
+        .replace("@TORCH_INDEX@", TORCH_INDEX[platform.name])
     )
+    # A card a line: a name may be long, and a line of the cell is not.
+    arms = "\n".join(f'  "{name}"*) ;;' for name in plan.card_names)
+    guard = _CARD.replace("@ARMS@", arms) if plan.card_names else ""
     parts = [
-        forecaster.replace("@TORCH@", TORCH),
+        guard,
+        forecaster,
         _INPUTS.replace("@INPUTS@", plan.inputs).replace("@SCRATCH@", scratch),
         continued,
         heredoc("fits", _written(plan.fits)),
@@ -271,7 +291,19 @@ def main(argv: Sequence[str] | None = None, *, head_commit: str | None = None) -
     print(f"{names}: {len(cell.splitlines())} lines, {len(plan.fits)} fits")
 
 
-# A rented machine: the forecaster's packages into the image's own Python, beside its torch.
+# A rented machine may be handed another card than the one asked for, and a fit kept elsewhere
+# goes on on any card of its precision: the plan's cards are held to before the forecaster or
+# torch is installed.
+_CARD = r"""
+CARD=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+case "$CARD" in
+@ARMS@
+  *) echo "the card $CARD is not one the plan names: nothing is fitted"; exit 0 ;;
+esac
+"""
+
+# A rented machine: the forecaster's packages into the image's own Python, and the torch the
+# fits compared ran where the image brings another.
 _INSTALLED = r"""
 FRUN=
 GOT=no
@@ -283,10 +315,28 @@ done
 if [ "$GOT" != yes ]; then echo "forecaster not installed"; exit 0; fi
 pip list 2>/dev/null | grep -iE '^(torch|transformers|accelerate|peft|chronos|tqdm)' \
   | tee -a $W/machine.txt
+OURS='import sys, torch
+sys.exit(torch.__version__.split("+")[0] != "@TORCH@")'
+if ! python -c "$OURS"; then
+  # The image's vision and audio builds are bound to its torch; nothing here reads them.
+  pip uninstall -q -y torchvision torchaudio torchcodec > /dev/null 2>&1
+  INDEX=@TORCH_INDEX@
+  for attempt in 1 2 3; do
+    if timeout $NET_BLOCKS pip install -q torch==@TORCH@ --index-url $INDEX
+    then break; fi
+    echo "torch install attempt $attempt did not finish"
+  done
+  pip list 2>/dev/null | grep -iE '^torch ' | sed 's/^/installed: /' \
+    | tee -a $W/machine.txt
+fi
 python -c 'import torch; print("capability", torch.cuda.get_device_capability())' \
   | tee -a $W/machine.txt
-if ! python -c 'import sys, torch; sys.exit(torch.__version__.split("+")[0] != "@TORCH@")'
+if ! python -c "$OURS"
 then echo "torch is not @TORCH@: nothing is fitted"; exit 0; fi
+# A build without kernels for the card imports, and fails at the first step.
+RUNS='import torch; print(float((torch.ones(2, device="cuda") * 2).sum()))'
+if ! python -c "$RUNS" > /dev/null
+then echo "torch @TORCH@ runs no kernel on this card: nothing is fitted"; exit 0; fi
 """
 
 # The Mac: an environment of the forecaster's own, apart from the project's, built once.

@@ -14,8 +14,7 @@ import pytest
 
 from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifactStore
 from scripts.adaptation_cell import (
-    FORECASTER,
-    TORCH,
+    TORCH_INDEX,
     WEIGHTS,
     cell_of,
     main,
@@ -24,6 +23,7 @@ from scripts.adaptation_cell import (
 )
 from scripts.cell_parts import COLAB, KAGGLE, MAC, Platform, faults_of
 from scripts.fetch_published import fetch_run
+from scripts.forecaster_pins import FORECASTER, TORCH
 
 REPO = Path(__file__).resolve().parents[2]
 COMMIT = "a" * 40
@@ -87,6 +87,7 @@ def test_the_plan_reads_its_pieces_and_what_each_makes_and_needs(tmp_path: Path)
         ({"fits": ("f1 fit --out @OUT@/fits/f1", "a1 fit --out @OUT@/fits/x")}, "named once"),
         ({"fits": ("f1 fit --mode full --out @OUT@/fits/f1",)}, "tune every weight"),
         ({"fits": ("f1 series --out @OUT@/fits/f1",)}, "neither of"),
+        ({"card_names": ["NVIDIA A100; rm -rf /"]}, "a card is named by"),
     ],
 )
 def test_a_malformed_plan_or_piece_is_refused(
@@ -133,6 +134,7 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
     assert "nvidia-cuda-mps-control -d" not in dealt
     assert "CUTOFF=$(( START + ${SESSION_SECONDS:-37800} ))" in dealt
     assert "W=${CELL_WORK:-/kaggle/working}/run" in dealt
+    assert f"INDEX={TORCH_INDEX['kaggle']}" in dealt
 
     hosted = cell_of(read_plan(plan_file(tmp_path / "c")), MAC)
     assert "--workers 1 --cards 0" in hosted
@@ -149,6 +151,18 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
     assert "--continues" not in shared
 
 
+def test_the_cards_a_plan_names_keep_the_cells_rules_however_long_their_names(
+    tmp_path: Path,
+) -> None:
+    names = ["NVIDIA RTX PRO 6000 Blackwell Server Edition", "NVIDIA A100"]
+    plan = read_plan(plan_file(tmp_path, card_names=names))
+
+    cell = cell_of(plan, COLAB)
+
+    assert faults_of(cell) == []
+    assert all(f'  "{name}"*) ;;' in cell for name in names)
+
+
 @pytest.mark.parametrize(
     ("platform", "changed", "said"),
     [
@@ -156,6 +170,7 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
         (MAC, {"per_card": 2}, "does not share a card"),
         (COLAB, {"cards": 2}, "one accelerator"),
         (MAC, {"cards": 2}, "one accelerator"),
+        (MAC, {"card_names": ["NVIDIA A100"]}, "no card to name"),
     ],
 )
 def test_a_plan_a_platform_cannot_run_is_refused(
@@ -184,7 +199,10 @@ def test_the_cell_is_written_only_at_the_plans_commit(tmp_path: Path) -> None:
 # tests' own, so the run itself and the store's archives are the real ones, on a directory.
 PYTHON = f"""#!/bin/bash
 if [ "$1" = -c ]; then
-  case "$2" in *torch*) [ -z "${{ANOTHER_TORCH:-}}" ]; exit ;; esac
+  case "$2" in
+    *'device="cuda"'*) [ -z "${{NO_KERNEL:-}}" ]; exit ;;
+    *torch*) [ ! -e "${{ANOTHER_TORCH:-/nowhere}}" ]; exit ;;
+  esac
 fi
 [ "$1" = -I ] && shift
 exec {sys.executable} "$@"
@@ -192,7 +210,15 @@ exec {sys.executable} "$@"
 STAND_INS = {
     "python": PYTHON,
     "timeout": '#!/bin/bash\necho "timeout $*" >> "$TRACE"\nshift\nexec "$@"\n',
-    "pip": '#!/bin/bash\n[ "$1" = list ] && echo "torch 2.14.1"\nexit 0\n',
+    # It installs the pinned torch over the image's, unless told that the index refuses it.
+    "pip": """#!/bin/bash
+[ "$1" = list ] && echo "torch 2.14.1"
+case "$*" in
+  *"install -q torch=="*) echo "pip $*" >> "$TRACE"; [ -z "${TORCH_REFUSED:-}" ] || exit 1
+    rm -f "${ANOTHER_TORCH:-/nowhere}" ;;
+esac
+exit 0
+""",
     "hf": "#!/bin/bash\nexit 0\n",
     "nproc": "#!/bin/bash\necho 4\n",
     # It reads its input, as a command that prompts would: the cell's own lines, were they there.
@@ -200,7 +226,8 @@ STAND_INS = {
     "nvidia-smi": """#!/bin/bash
 case "$*" in
   *"-l "*) while true; do echo "50, 1000"; sleep 1; done ;;
-  *) echo "a card, 16000 MiB" ;;
+  *"--query-gpu=name "*) echo "${CARD_NAME:-a card}" ;;
+  *) echo "${CARD_NAME:-a card}, 16000 MiB" ;;
 esac
 """,
     # The clone is the scripts the cell calls: the run's own, and stand-ins for the rest.
@@ -287,7 +314,12 @@ class Rented:
             (stand_ins / "bin" / name).chmod(0o755)
         for name, text in SCRIPTS.items():
             (stand_ins / "scripts" / name).write_text(text)
-        for own in ("__init__.py", "adaptation_run.py", "adaptation_pieces.py"):
+        for own in (
+            "__init__.py",
+            "adaptation_run.py",
+            "adaptation_pieces.py",
+            "adaptation_kept.py",
+        ):
             shutil.copy(REPO / "scripts" / own, stand_ins / "scripts")
         self.environment = {
             **os.environ,
@@ -333,6 +365,10 @@ class Rented:
         if not self.calls.exists():
             return []
         return [json.loads(line) for line in self.calls.read_text().splitlines()]
+
+    def trace(self) -> str:
+        trace = self.tmp / "trace.txt"
+        return trace.read_text() if trace.exists() else ""
 
     def labels(self) -> list[str]:
         return sorted(str(call["label"]) for call in self.called())
@@ -393,11 +429,64 @@ def test_a_machine_taken_away_costs_no_fit_the_store_holds(tmp_path: Path) -> No
     assert (tmp_path / "two/out/run/answers/a1.csv").read_text() == "fit f1; fit f2"
 
 
-def test_a_cell_that_ends_early_still_leaves_why(tmp_path: Path) -> None:
+def test_a_rented_machine_whose_image_brings_another_torch_installs_the_pinned_one(
+    tmp_path: Path,
+) -> None:
     machine = Rented(tmp_path)
-    machine.environment["ANOTHER_TORCH"] = "1"
+    image = tmp_path / "image-torch"
+    image.touch()
+    machine.environment["ANOTHER_TORCH"] = str(image)
 
     said = machine.run()
+
+    assert not image.exists()
+    assert f"pip install -q torch=={TORCH} --index-url {TORCH_INDEX['colab']}" in machine.trace()
+    assert "nothing is fitted" not in said
+    assert machine.labels() == ["a1", "a2", "f1", "f2"]
+
+
+def test_a_torch_that_runs_no_kernel_on_the_card_fits_nothing(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["NO_KERNEL"] = "1"
+
+    said = machine.run()
+
+    assert machine.called() == []
+    assert f"torch {TORCH} runs no kernel on this card: nothing is fitted" in said
+
+
+def test_a_card_the_plan_does_not_name_fits_nothing(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["CARD_NAME"] = "NVIDIA L4"
+
+    said = machine.run(card_names=["NVIDIA RTX PRO 6000", "NVIDIA A100"])
+
+    assert machine.called() == []
+    assert "the card NVIDIA L4 is not one the plan names: nothing is fitted" in said
+    # Nothing of the forecaster is installed on a card it would not run on.
+    assert "chronos-forecasting" not in machine.trace()
+
+
+def test_a_card_the_plan_names_by_its_start_fits_as_without_the_names(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    machine.environment["CARD_NAME"] = "NVIDIA A100-SXM4-80GB"
+
+    said = machine.run(card_names=["NVIDIA RTX PRO 6000", "NVIDIA A100"])
+
+    assert "nothing is fitted" not in said
+    assert machine.labels() == ["a1", "a2", "f1", "f2"]
+
+
+def test_a_cell_that_ends_early_still_leaves_why(tmp_path: Path) -> None:
+    machine = Rented(tmp_path)
+    image = tmp_path / "image-torch"
+    image.touch()
+    machine.environment["ANOTHER_TORCH"] = str(image)
+    machine.environment["TORCH_REFUSED"] = "1"
+
+    said = machine.run()
+
+    assert "torch install attempt 3 did not finish" in said
 
     assert machine.called() == []
     assert "torch is not 2.14.1: nothing is fitted" in said
@@ -439,7 +528,7 @@ def test_on_several_cards_each_piece_keeps_to_one_and_none_starts_past_the_cutof
     assert late.called() == []
     assert "not started: past the cutoff" in said
     # Where a session ends at a set hour, the manifest's attempts are kept short.
-    assert "timeout 300 python scripts/put_archive.py" in (late.tmp / "trace.txt").read_text()
+    assert "timeout 300 python scripts/put_archive.py" in late.trace()
 
 
 def test_the_macs_cell_runs_in_its_own_tree_and_lays_nothing_outside_the_runs_directory(

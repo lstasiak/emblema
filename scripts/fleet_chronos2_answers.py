@@ -282,7 +282,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     # A start has sometimes waited on a lock for half an hour before the model loaded; past
     # this every thread's stack is printed and the process stops, so the caller can run it again.
     faulthandler.dump_traceback_later(STARTUP_SECONDS, exit=True)
-    import chronos  # type: ignore[import-not-found,unused-ignore]  # ty: ignore[unresolved-import]
+    import chronos  # ty: ignore[unresolved-import]
     import torch  # type: ignore[import-not-found,unused-ignore]
 
     turbines = loaded_farm(arguments.hourly)

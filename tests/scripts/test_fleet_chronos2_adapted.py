@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from scripts.fleet_adaptation import SPAN, FitRecord, digest, training_series
-from scripts.fleet_chronos2_adapted import assigned, main, named_as, saving, speeding
+from scripts.fleet_chronos2_adapted import assigned, logging_every, main, named_as, saving, speeding
 from scripts.fleet_hours import CHANNELS, axis_of, hour_of, loaded_farm
 from tests.scripts.test_fleet_adaptation import record
 from tests.support.pinned import patterned
@@ -148,3 +148,10 @@ def test_a_fit_that_cannot_be_built_is_refused_in_words(
 
     with pytest.raises(SystemExit, match=refusal):
         main([*asked, *(str(other) if word == "DIR" else word for word in more)])
+
+
+def test_a_fit_that_keeps_points_logs_its_losses_on_the_steps_its_points_fall_on() -> None:
+    assert logging_every(512000, None) == 25600
+    assert logging_every(512000, 16000) == 3200
+    assert logging_every(64000, 8000) == 1600
+    assert logging_every(10, 4) == 1

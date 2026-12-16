@@ -60,8 +60,9 @@ Series = dict[str, Any]
 SPAN = 30 * HOURS_PER_DAY
 # A span reading fewer target hours than one cell's 47 and its hour teaches next to nothing.
 LEAST_READ = 48
-# Fields of arms no longer fitted here, at the values a plain fit wrote: older records keep them.
-RETIRED = {"complete": False, "hybrid": "", "tree_hours": ""}
+# Fields of arms and settings no longer fitted here, at the values a plain fit wrote: older
+# records keep them.
+RETIRED = {"complete": False, "hybrid": "", "tree_hours": "", "compile_mode": "default"}
 # The most times a farm's series are handed over to bring it to its declared share of the draws,
 # and how far from that share the nearest whole numbers of times may leave it.
 MOST_REPEATS = 16
@@ -168,6 +169,8 @@ def mission_series(values: Floats) -> list[Series]:
 
 # The file a fit writes last.
 ENDED = "fitted"
+# The file a fit's record is written to, beside its adapters.
+RECORD = "fit.json"
 
 
 @dataclass(frozen=True)
@@ -195,7 +198,7 @@ class FitRecord:
         batch: Rows per step, each target and covariate of a series a row: a span of
             seventeen temperatures and six conditions is 23, so 128 draws about six spans.
         save_every: The steps between adapters kept on the way, or 0.
-        seed: Seeds the draws and the adapters' start.
+        seed: Seeds the draws, the dropout and, where ``seeded_start``, the adapters' start.
         compiled: Whether the model was compiled for the card; the same model, run faster.
         loader_workers: Processes drawing the batches beside the trainer's, 0 for none; with any,
             each draws from its own seeded stream, so the draws differ from those of none.
@@ -203,6 +206,8 @@ class FitRecord:
             farms are drawn by their series alike.
         repeats: The times each farm's series were handed to bring it there.
         farm_series: Each farm's series, each counted once.
+        seeded_start: Whether the adapters' start was drawn from ``seed``; before it was, each
+            process drew it from a generator of its own, unrecorded, and a fit was not repeatable.
     """
 
     name: str
@@ -230,9 +235,10 @@ class FitRecord:
     draws: tuple[tuple[str, str], ...] = ()
     repeats: tuple[tuple[str, int], ...] = ()
     farm_series: tuple[tuple[str, int], ...] = ()
+    seeded_start: bool = False
 
     def write(self, directory: Path) -> None:
-        (directory / "fit.json").write_text(json.dumps(asdict(self), indent=2) + "\n")
+        (directory / RECORD).write_text(json.dumps(asdict(self), indent=2) + "\n")
 
     def ended_in(self, directory: Path) -> bool:
         """Whether ``directory`` holds this fit and the fit said it ended.
@@ -243,7 +249,7 @@ class FitRecord:
         Raises:
             ValueError: If the directory holds another fit's record.
         """
-        if not (directory / "fit.json").exists():
+        if not (directory / RECORD).exists():
             return False
         if FitRecord.read(directory) != self:
             raise ValueError(f"{directory} holds another fit")
@@ -259,10 +265,10 @@ class FitRecord:
         """The record a fit wrote.
 
         Raises:
-            ValueError: If it names an arm no longer fitted here, whose adapters would
-                otherwise be answered as a plain fit's.
+            ValueError: If it names an arm or setting no longer fitted here, whose adapters
+                would otherwise be answered as a plain fit's.
         """
-        data = json.loads((directory / "fit.json").read_text())
+        data = json.loads((directory / RECORD).read_text())
         for field, plain in RETIRED.items():
             if data.pop(field, plain) != plain:
                 raise ValueError(f"{directory.name} was fitted with {field}, no longer read here")
