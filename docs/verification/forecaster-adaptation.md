@@ -2476,3 +2476,244 @@ The rule, the predictions and what the run changes stand.
 card's order of sums; its curve is taken to lie within the seeds' spread, as the A100 amendment
 above takes it. The store keeps a kept adapter for seven days: a run not ended by then starts its
 fits again from their first step.
+
+## 2026-12-16 — measured: on the Senvion farms the recipe gains to 512,000 steps, and twice the rate saves none
+
+**Question.** As declared on 2026-12-12 and amended for an A100: on fold 2, how far past 256,000
+steps does the recipe gain, and does twice the rate reach in half the steps what 10⁻⁴ reaches?
+
+**Conditions.** Declared at `ef4a3a9e9`, amended and run at `53477f482`; tier M, validation
+numbers.
+- One Colab session on an A100 of 80 GB, 2026-12-12 to 13: 218 pieces in 79,589 s (22.1 hours,
+  as amended), the card busy 87.6 % of the time, about 289 units at 13.1 an hour. As declared,
+  Kelmarsh's c47 fits ran in the slots Penmanshiel's freed.
+- The reading on the Mac, by the scripts kept with the run's files.
+
+Every check of plausibility held. Each of the eight fits reached its steps with every adapter
+kept, the mean of its last five logged losses under that of its first five (s 0.063 to 0.054;
+c47 0.099 to 0.084 on Penmanshiel and 0.108 to 0.090 on Kelmarsh; the probe 0.110 to 0.095). The
+anchors answered within 0.0001 of the step run's card, no window past 0.001, and every answer
+gave the zero-shot model's cells.
+
+**The steps.** Each arm's answer, the mean of two seeds', against the zero-shot model, by band:
+
+| Arm, farm, rung | 64,000 | 128,000 | 256,000 | 384,000 | 512,000 | 512,000 / 256,000 | Steps |
+|---|---|---|---|---|---|---|---|
+| s, Penmanshiel, from the start | 0.364 | 0.319 | 0.296 | 0.296 | 0.286 | 0.968 | **512,000** |
+| c47, Penmanshiel, from 47 hours | 0.408 | 0.358 | 0.323 | 0.312 | 0.299 | 0.925 | **512,000** |
+| c47, Kelmarsh, from 47 hours | 0.353 | 0.319 | 0.296 | 0.283 | 0.274 | 0.925 | **512,000** |
+
+On every arm the band at 384,000 reads 3.2 to 4.4 % above 512,000's, just past the rule's 3 %.
+
+**Against the bars** (read beside; intervals over the ten dates):
+
+| Arm | 64,000 | 128,000 | 256,000 | 384,000 | 512,000 |
+|---|---|---|---|---|---|
+| s against the bar with history, Penmanshiel | 0.866 | 0.784 | 0.719 | 0.743 | **0.711** [0.621; 0.796] |
+| c47 against the tuned trees, Penmanshiel | 0.994 | 0.877 | 0.793 | 0.760 | **0.730** [0.680; 0.782] |
+| c47 against the tuned trees, Kelmarsh | 0.586 | 0.536 | 0.479 | 0.471 | **0.451** [0.317; 0.581] |
+
+**The probe** (2·10⁻⁴, Penmanshiel's c47; read beside) leads 10⁻⁴ only at 16,000 steps (0.500
+against 0.513 of the zero-shot model) and trails from 32,000 (0.378 against 0.360 at 128,000).
+Its band at 64,000 reads 1.195 of c47's at 128,000: no screen of the rate comes before the
+held-out reading.
+
+**Prediction against outcome.**
+
+| | Prediction | Outcome |
+|---|---|---|
+| s, the band at 512,000 against 256,000 | 0.90 to 1.00 | 0.968 |
+| c47, the same, each farm | 0.92 to 1.01 | 0.925 and 0.925 |
+| s against the bar with history at its steps | 0.55 to 0.85 | 0.711 |
+| c47 against the tuned trees at its steps | Penmanshiel 0.47 to 0.80, Kelmarsh 0.55 to 0.95 | 0.730; 0.451, below |
+| The probe's band at 64,000 against c47's at 128,000 | 0.97 to 1.08 | 1.195, above |
+| The averaged answer against the last, each pair | 0.96 to 1.01 | 0.948, 0.945 and 0.959, below (read with Hill of Towie's pairs, next section) |
+
+**Conclusions.**
+
+1. Every arm gains to 512,000 steps on fold 2; the held-out reading fits s and c47 for 512,000,
+   twice the steps and the cost of 256,000.
+2. s gains slowly: flat from 256,000 to 384,000, then 3.2 % lower at 512,000, just past the
+   3 %. c47 still falls about 7.5 % a doubling at 512,000 on both farms; where it levels is
+   unread.
+3. At 512,000 on Penmanshiel the forecaster reads 0.711 of the bar with history from the start
+   and 0.730 of the tuned trees from 47 hours, both upper edges under 0.80 over dates. Kelmarsh's
+   0.451 rests on one turbine.
+4. Twice the rate learns faster only in its first 16,000 steps; the rate waits for the product's
+   fits.
+5. The session cost about 289 units, above the amendment's 210 to 250, which priced an A100 at
+   about 10 to 11 units an hour where this one cost 13.1.
+
+**Limitations.** As declared: s on one farm, Kelmarsh's c47 on one turbine, the steps and the
+rows from the same cells. The intervals count the dates, not the turbines. The fits summed in an
+A100's order; their curves are taken to lie within the seeds' spread of the step run's card.
+
+## 2026-12-16 — measured: Hill of Towie takes 384,000 steps, and the mean of six adapters' answers is taken
+
+**Question.** As declared on 2026-12-12: how many steps does Hill of Towie take for its row of a
+new turbine within the farm, from the start and from 47 hours? Is the averaged answer taken on
+its five pairs?
+
+**Conditions.** Declared and run at `c1b99cbc7`; tier M, validation numbers.
+- One Colab session on the RTX PRO 6000, 2026-12-13: 133 pieces in 31,416 s (8.7 hours), the
+  card busy 97.8 %, about 105 units. The c47 fits ran 6.9 hours at 20.6 steps a second each.
+  The s fits ran 16.3 beside them and 19.2 once they ended, 8.5 hours in all, which times what
+  the declaration left untimed.
+- The reading on the Mac, with the run of the section above for the averaged answer's five
+  pairs.
+
+Every check of plausibility held. The four fits reached 512,000 steps with every adapter kept,
+their losses falling (s 0.083 to 0.073, c47 0.133 to 0.119). The anchor answered its 64,140
+cells as the screen did, 0.0 apart. No window of the cells fell in hours a record stood still,
+and every answer gave the zero-shot model's cells.
+
+**The steps**, on this farm alone, each arm against the zero-shot model:
+
+| Arm, rung | 64,000 | 128,000 | 256,000 | 384,000 | 512,000 | 512,000 / 256,000 | Steps |
+|---|---|---|---|---|---|---|---|
+| s, from the start | 0.437 | 0.408 | 0.379 | 0.363 | 0.353 | 0.933 | **384,000** |
+| c47, from 47 hours | 0.498 | 0.460 | 0.429 | 0.417 | 0.408 | 0.951 | **384,000** |
+
+The band at 384,000 reads 2.6 and 2.1 % above 512,000's, inside the rule's 3 %.
+
+**Against the bars** (read beside; intervals over the ten dates):
+
+| Arm | 64,000 | 128,000 | 256,000 | 384,000 | 512,000 |
+|---|---|---|---|---|---|
+| s against the bar with history | 0.691 | 0.658 | 0.605 | **0.580** [0.522; 0.641] | 0.567 |
+| c47 against the tuned trees | 0.797 | 0.743 | 0.689 | **0.671** [0.545; 0.801] | 0.657 |
+
+At 384,000 the starts from July 2022 read 1.018 (s) and 1.045 (c47) of those before it.
+
+**The averaged answer**: the mean of six answers against the two seeds' at each arm's steps.
+
+| Pair | Steps | Ratio |
+|---|---|---|
+| Penmanshiel, s | 512,000 | 0.948 |
+| Penmanshiel, c47 | 512,000 | 0.945 |
+| Kelmarsh, c47 | 512,000 | 0.959 |
+| Hill of Towie, s | 384,000 | 0.965 |
+| Hill of Towie, c47 | 384,000 | 0.955 |
+| Jointly | | **0.954** [0.945; 0.963] |
+
+Every pair reads under 1 and the joint upper edge under 1: the averaged answer is **taken**.
+
+**Prediction against outcome.**
+
+| | Prediction | Outcome |
+|---|---|---|
+| Each arm, the band at 512,000 against 256,000 | 0.92 to 1.01 | 0.933 and 0.951 |
+| s against the bar with history at its steps | 0.45 to 0.75 | 0.580 |
+| c47 against the tuned trees at its steps | 0.45 to 0.80 | 0.671 |
+| The second half against the first | s 0.95 to 1.03, c47 1.00 to 1.10 | 1.018 and 1.045 |
+| The averaged answer against the last, each pair | 0.96 to 1.01 | 0.945 to 0.965, four of five below |
+
+**Conclusions.**
+
+1. Hill of Towie gains to 384,000 steps on both arms; the held-out reading fits its row of a new
+   turbine for 384,000.
+2. At 384,000 the forecaster reads 0.580 of the bar with history from the start and 0.671 of the
+   tuned trees from 47 hours, the latter's upper edge at 0.80 over dates.
+3. The starts from July 2022, when the blades began to be replaced, read like those before
+   from the start, and 4.5 % higher from 47 hours, as predicted.
+4. The mean of six adapters' answers reads 4.6 % below the last two over five pairs of three
+   farms, every pair below 1, more than predicted; the held-out reading's answers are that
+   mean, in a form its declaration states for a row fitted far shorter. Likely a kept adapter
+   at a constant rate moves about the curve more at these lengths than at 64,000, and its
+   neighbours average part of that out; the mechanism is not measured.
+5. An s fit runs 18 % faster once the c47 fits beside it end.
+
+**Limitations.** One fold of three turbines, ten dates; the steps and the rows from the same
+cells. The averaged answer was read on fits of 384,000 and 512,000 steps with adapters 16,000
+apart; for a row fitted far shorter, Hill of Towie read as a new farm at 16,000 steps, the
+held-out declaration states its form. The halves split the dates as well as the blades.
+
+## 2026-12-16 — measured: a new farm of the same maker takes 128,000 steps by the rule, and the held-out reading reads 256,000
+
+**Question.** As declared on 2026-12-12 and amended on 2026-12-14: at the cut of 2022, how many
+steps does a fit on one Senvion farm take to answer the other?
+
+**Conditions.** Declared at `5423f1bb4`, amended at `20fee59ed` and run at `7c324f498`, the
+next commit, which changed only how the cell lays out its check of the card (one card a line);
+tier M, validation numbers.
+- One Colab session on an A100 of 40 GB, 2026-12-15 to 16, not cut short: 70 pieces in
+  48,467 s (13.5 hours, as amended), the card busy 99.0 %, about 145 units by the balance
+  (10.8 an hour). The four fits ran
+  12.9 hours at 5.5 steps a second each, 0.53 of the 10.2 to 10.6 steps a second four such
+  fits ran at on the RTX PRO 6000. Each kept its
+  whole state at its sixteen kept adapters; none was needed.
+- The reading on the Mac, by the scripts kept with the run's files.
+
+Every check of plausibility held: one session, on an A100 under the pinned packages. Each fit
+reached 256,000 steps from a start drawn from its seed, its losses falling (the fits answering
+Kelmarsh 0.074 to 0.056, Penmanshiel 0.081 to 0.060). The anchors answered within 0.0001, no
+window past 0.001, and every answer gave the zero-shot model's cells (16,218 on Kelmarsh, 40,358
+on Penmanshiel).
+
+**The steps**, each farm's answer, the mean of two seeds', against the zero-shot model:
+
+| Farm read as new (fitted on) | 64,000 | 128,000 | 256,000 | 256,000 / 128,000 | Steps |
+|---|---|---|---|---|---|
+| Kelmarsh (Penmanshiel's ten turbines) | 0.465 | 0.442 | 0.436 | 0.986 | 128,000 |
+| Penmanshiel (Kelmarsh's four) | 0.418 | 0.412 | 0.401 | 0.974 | 128,000 |
+
+The rule gives the row **128,000** steps. On Penmanshiel the band at 128,000 lies 0.3 % inside
+the 3 %; seed by seed the rule picks 128,000 on Kelmarsh and 64,000 or 128,000 on Penmanshiel,
+never 256,000.
+
+**Against the best answer from the turbine's own hours** (read beside; intervals over the ten
+dates):
+
+| Farm | 64,000 | 128,000 | 256,000 |
+|---|---|---|---|
+| Kelmarsh | 0.393 [0.349; 0.450] | **0.380** [0.338; 0.431] | 0.370 [0.326; 0.428] |
+| Penmanshiel | 0.397 [0.367; 0.428] | **0.403** [0.371; 0.435] | 0.368 [0.340; 0.398] |
+
+At 128,000 the mean of six answers reads 0.953 and 0.937 of the last two, jointly 0.945
+[0.934; 0.956].
+
+**Prediction against outcome.**
+
+| | Prediction | Outcome |
+|---|---|---|
+| Each farm, the band at 256,000 against 128,000 | 0.90 to 1.01: steps 64,000 to 256,000 | 0.986 and 0.974: 128,000 |
+| Each farm against the best answer from its own hours, at the row's steps | Kelmarsh 0.33 to 0.52, Penmanshiel 0.38 to 0.56 | 0.380 and 0.403 |
+
+**Read after the run** (post hoc, on the cells that chose the steps; intervals from the dates
+drawn again within each farm):
+
+| | Ratio |
+|---|---|
+| The band at 256,000 against 128,000, both farms | 0.980 [0.965; 0.993] |
+| The averaged answer ending at 256,000 against that ending at 128,000, both farms | 0.967 [0.951; 0.982] |
+| The fit on the other farm against the fit on the farm's own other turbines (s, two sections above), Penmanshiel's 04 and 13, 471 windows, both at 128,000 | 1.31 [1.24; 1.37] |
+| The same, both at 256,000 | 1.30 [1.21; 1.41] |
+
+Farm by farm the bands read 0.986 [0.968; 1.001] on Kelmarsh and 0.974 [0.952; 0.993] on
+Penmanshiel; each seed on each farm reads the band at 256,000 below that at 128,000.
+
+**The held-out reading reads this row at 256,000.** The rule weighs steps against their cost.
+There, this row's adapter comes from the fit of a whole farm that runs to 512,000 steps for the
+row of a new turbine, so a later adapter costs nothing; 256,000's gain lies beyond the noise
+of the dates over both farms, and every seed shows it. The row's answer is the mean of six of
+224,000 to 256,000, with 128,000's beside: a departure from "What it changes" above, decided
+after the run. 512,000 is unread for a fit on the other farm.
+
+**Conclusions.**
+
+1. Fitted on the other Senvion farm, the forecaster answers a farm best by 128,000 steps under
+   the rule, where at the cut of 2020 it levelled by 40,000 to 56,000: it levels later at the
+   later cut, which reads more series, as a farm's own fits do.
+2. It reads 0.38 and 0.40 of the best answer from the turbine's own hours, a bar without the
+   other farm's trees. Against a bar with them it read 0.53 and 0.57 at the cut of 2020.
+3. From 128,000 to 256,000 its bands gain 1.4 and 2.6 % (2.0 % jointly, beyond the noise of
+   the dates; Kelmarsh's alone not), its averaged answer 3.3 %. The held-out reading takes it,
+   since it costs nothing there.
+4. The mean of six answers reads 5.5 % below the last two, as on the five pairs above.
+5. On two of Penmanshiel's turbines the fit on the other farm trails the fit on the farm's own
+   other turbines by 31 % at equal steps. That fit read twice the series (536 against 276), so
+   what the farm gives and what the amount gives are not separated.
+
+**Limitations.** As declared: ten dates a farm, the steps chosen on the read turbines of the
+farm read as new. The readings after the run are post hoc, on the cells that chose the steps;
+the comparison with the farm's own fit rests on two turbines.
