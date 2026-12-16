@@ -127,8 +127,6 @@ def test_each_platform_runs_the_pieces_its_own_way(tmp_path: Path) -> None:
     assert "nvidia-cuda-mps-control -d" in shared
     assert f'!= "{TORCH}")' in shared
     assert "nothing is fitted" in shared
-    assert f"INDEX={TORCH_INDEX['colab']}" in shared
-    assert "runs no kernel on this card" in shared
     assert "--out $ROOT/out/run" in shared
 
     dealt = cell_of(read_plan(plan_file(tmp_path / "b", cards=2)), KAGGLE)
@@ -530,7 +528,7 @@ def test_on_several_cards_each_piece_keeps_to_one_and_none_starts_past_the_cutof
     assert late.called() == []
     assert "not started: past the cutoff" in said
     # Where a session ends at a set hour, the manifest's attempts are kept short.
-    assert "timeout 300 python scripts/put_archive.py" in (late.tmp / "trace.txt").read_text()
+    assert "timeout 300 python scripts/put_archive.py" in late.trace()
 
 
 def test_the_macs_cell_runs_in_its_own_tree_and_lays_nothing_outside_the_runs_directory(

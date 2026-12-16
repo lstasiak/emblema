@@ -140,7 +140,7 @@ def read_plan(path: Path) -> AdaptationPlan:
             is under one; a piece is not one a run can keep (``adaptation_pieces.pieces_of``) or
             runs another command than a fit or an answer; a fit tunes every weight, whose
             product without its weights no machine could answer; or a card is named by more
-            than letters, digits, spaces, dots and dashes.
+            than letters, digits, spaces, dots, dashes and underscores.
     """
     plan = tomllib.loads(path.read_text())
     digests = [plan["inputs"], *([plan["continues"]] if "continues" in plan else [])]
@@ -241,15 +241,15 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
         _ISOLATED.replace("@WITH@", _ISOLATED_LINES)
         if platform.hosted
         else _INSTALLED.replace("@FORECASTER@", _FORECASTER_LINES)
+        .replace("@TORCH@", TORCH)
+        .replace("@TORCH_INDEX@", TORCH_INDEX[platform.name])
     )
     # A card a line: a name may be long, and a line of the cell is not.
     arms = "\n".join(f'  "{name}"*) ;;' for name in plan.card_names)
     guard = _CARD.replace("@ARMS@", arms) if plan.card_names else ""
     parts = [
         guard,
-        forecaster.replace("@TORCH@", TORCH).replace(
-            "@TORCH_INDEX@", TORCH_INDEX.get(platform.name, "")
-        ),
+        forecaster,
         _INPUTS.replace("@INPUTS@", plan.inputs).replace("@SCRATCH@", scratch),
         continued,
         heredoc("fits", _written(plan.fits)),
@@ -292,7 +292,8 @@ def main(argv: Sequence[str] | None = None, *, head_commit: str | None = None) -
 
 
 # A rented machine may be handed another card than the one asked for, and a fit kept elsewhere
-# goes on on any card of its precision: the plan's cards are held to before anything is installed.
+# goes on on any card of its precision: the plan's cards are held to before the forecaster or
+# torch is installed.
 _CARD = r"""
 CARD=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
 case "$CARD" in
