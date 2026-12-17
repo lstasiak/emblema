@@ -4,13 +4,15 @@ A fit is trained on series in the form the forecaster answers the cells in: per 
 layout's temperatures as the target and its operating conditions as covariates known in the
 forecast hour, as ``fleet_chronos2_answers.nbm_input`` hands them; per mission of the satellite
 telemetry, its channels in groups of at most seventeen as the target alone. Every series ends
-before one cut, the hour the fit's cells start after. Two kinds of fit read a system as new:
+before one cut, the hour the fit's cells start after. Three kinds of fit read a system as new:
 
 - a turbine of a known farm: the farm's other turbines, the turbines of a fold left out, so
   that each fit answers the cells of the turbines it never read; in one arm another farm's
   turbines beside them;
 - a farm: another farm's turbines, in one arm two other farms', and in one arm the missions
-  beside them.
+  beside them;
+- both at once: every turbine loaded of a farm, answering turbines kept from it as new ones and
+  another farm as a new farm, each set of cells in the role it is read in.
 
 A cell is answered from at most the thirty days since its turbine's start, so a history is cut
 into spans of thirty days and the hour after, each a series: a training draw then reads the
@@ -22,7 +24,8 @@ by their series alike unless a share of the draws is declared for each: a farm's
 then handed as many times over as brings its share nearest. A share is of the draws, not of the
 loss: a series weighs in a step by its rows, and a layout of more temperatures has more. Each
 fit's record names what
-it read, and ``refused`` checks a fit against the cells it is asked to answer. Only numpy and
+it read; ``refused`` checks a fit against the cells it is asked to answer, and ``misplaced``
+against the role they are read in. Only numpy and
 the standard library are imported, so the forecaster's own environment builds the same series
 the tests check.
 """
@@ -90,30 +93,47 @@ def scope_of(
     others: Sequence[str] = (),
     beside: str | None = None,
     missions: bool = False,
+    whole: bool = False,
+    answers: Sequence[str] = (),
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The farm's turbines a fit answers, and those it must not read, as ``<farm>/<name>``.
+    """The turbines a fit answers, and those of the farm it must not read, as ``<farm>/<name>``.
 
     A fit reads the farm without fold ``fold`` of ``of``, with the farm ``beside`` as well when
     named, and answers the fold; or it reads the farms ``others`` and nothing of the farm, with
-    the missions when asked, and answers every turbine of the farm.
+    the missions when asked, and answers every turbine of the farm; or it reads the ``whole``
+    farm as loaded and answers the turbines ``answers`` names, none of them loaded: the farm's
+    turbines kept from it, or another farm's. With other farms read, ``answers`` names the
+    farm's turbines answered in place of those loaded, which need not be all it has.
 
     Raises:
-        ValueError: If neither a fold nor another farm is named, or both; if a farm is read
-            beside no fold; if the missions are read beside a fold; if the farm itself is
-            named as another one; or if another farm is named twice.
+        ValueError: If no one of a fold, other farms and the whole farm is named; if a farm is
+            read beside no fold; if the missions are read beside a fold; if the farm itself is
+            named as another one; if another farm is named twice; if the whole farm is read
+            and no turbine or a loaded one is to be answered; or if a fold's answers are named.
     """
     if farm in (*others, beside):
         raise ValueError(f"{farm} is the farm answered, not another one")
     if len(set(others)) != len(others):
         raise ValueError(f"a farm is named twice among {list(others)}")
+    if len(set(answers)) != len(answers):
+        raise ValueError(f"a turbine is named twice among {list(answers)}")
+    if whole:
+        if fold is not None or of is not None or others or beside or missions:
+            raise ValueError("a fit of the whole farm reads the farm alone, with no fold")
+        read = sorted(set(answers).intersection(names))
+        if not answers or read:
+            raise ValueError(f"a fit of the whole farm answers turbines it does not read: {read}")
+        return tuple(answers), ()
     if others:
         if fold is not None or of is not None or beside:
             raise ValueError("a fit reads either a fold's farm or other farms alone, not both")
-        return tuple(names), ()
+        return tuple(answers or names), ()
+    if answers:
+        raise ValueError("a fold's fit answers its fold, no turbines named beside")
     if missions:
         raise ValueError("missions are read beside other farms alone")
     if fold is None or of is None:
-        raise ValueError("name a fold of the farm, or another farm")
+        raise ValueError("name a fold of the farm, another farm, or the whole farm")
     dealt = folds(names, of)
     if not 0 <= fold < of:
         raise ValueError(f"the farm is dealt into folds 0 to {of - 1}, not {fold}")
@@ -440,11 +460,36 @@ def training_series(
     return TrainingSet(series + [pool[n] for n in drawn], tuple(read), own, wanted, counted)
 
 
-def refused(record: FitRecord, cells: Iterable[Key]) -> list[str]:
-    """Why the fit may not answer the cells: any it read, or any starting before its cut."""
-    read = {
-        name for farm, _, name in (t.partition("/") for t in record.turbines) if farm == record.farm
-    }
+ROLES = ("new-turbine", "new-farm")
+
+
+def misplaced(record: FitRecord, farm: str, role: str) -> list[str]:
+    """Why the fit may not answer ``farm``'s cells as ``role`` says they are read.
+
+    A new turbine is answered by a fit on its own farm's other turbines; a new farm by a fit
+    that read nothing of it. A fit of a whole farm serves both, a turbine kept from it and
+    another farm, so which one a set of cells is must be said and held to.
+
+    Raises:
+        ValueError: If ``role`` is none of ``ROLES``.
+    """
+    if role not in ROLES:
+        raise ValueError(f"cells are read as one of {ROLES}, not {role!r}")
+    own = sorted(t for t in record.turbines if t.partition("/")[0] == farm)
+    if role == "new-farm" and own:
+        return [f"{record.name} read {len(own)} turbines of {farm}, which is no new farm to it"]
+    if role == "new-turbine" and (record.farm != farm or not own):
+        return [f"{record.name} is no fit on {farm}'s other turbines"]
+    return []
+
+
+def refused(record: FitRecord, cells: Iterable[Key], farm: str | None = None) -> list[str]:
+    """Why the fit may not answer the cells: any it read, or any starting before its cut.
+
+    The cells are ``farm``'s, the fit's own farm where none is named.
+    """
+    answered = farm or record.farm
+    read = {name for of, _, name in (t.partition("/") for t in record.turbines) if of == answered}
     cut = date.fromisoformat(record.until)
     out = []
     for axis in sorted({k[1] for k in cells}):
