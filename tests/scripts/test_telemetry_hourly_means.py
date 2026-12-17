@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from scripts.telemetry_hourly_means import Hour, hourly_means, system_columns
+from scripts.fleet_held_out import HeldUnreadError
+from scripts.telemetry_hourly_means import Hour, behind_the_door, hourly_means, system_columns
 
 
 def test_each_hour_holds_its_channels_mean_and_count_in_hour_order() -> None:
@@ -58,3 +59,24 @@ def test_a_turbines_columns_are_every_channel_its_farm_shares() -> None:
 
     assert system_columns(channels, "kelmarsh", "1", shared=True) == {2: 0, 9: 1}
     assert system_columns(channels, "kelmarsh", "1") == {}
+
+
+def test_a_farms_turbine_or_months_held_unread_are_written_behind_the_door_alone() -> None:
+    read, held = ["2021-12", "2022-12"], ["2023-02", "2024-12"]
+
+    # A turbine read, before the years held unread, needs no door; a mission never has one.
+    assert behind_the_door("kelmarsh", "1", read, opened_by=None) is False
+    assert behind_the_door("esa_ad_raw", "ESA-Mission1", ["2023-05"], opened_by=None) is False
+    assert behind_the_door("penmanshiel", "05", held, opened_by="abc") is True
+    assert behind_the_door("kelmarsh", "1", held, opened_by="abc") is True
+    with pytest.raises(HeldUnreadError, match="turbine 2 is held unread"):
+        behind_the_door("kelmarsh", "2", read, opened_by=None)
+    with pytest.raises(HeldUnreadError, match="turbine 1 holds months held unread"):
+        behind_the_door("kelmarsh", "1", [*read, "2023-01"], opened_by=None)
+    # Behind the door a directory holds the years held unread and nothing else.
+    with pytest.raises(HeldUnreadError, match="lie in the years held unread alone"):
+        behind_the_door("kelmarsh", "2", [*read, *held], opened_by="abc")
+    with pytest.raises(HeldUnreadError, match="lie in the years held unread alone"):
+        behind_the_door("kelmarsh", "2", [*held, "2025-01"], opened_by="abc")
+    with pytest.raises(HeldUnreadError, match="holds nothing behind the door"):
+        behind_the_door("esa_ad_raw", "ESA-Mission1", read, opened_by="abc")

@@ -29,7 +29,13 @@ their own names, written as ``<kind>-<farm>-N<days>.csv``:
 - ``--folds K``: the new turbine's whole fold left out with it, as ``fleet_adaptation.folds``
   deals the farm (``_folds``);
 - ``--fleet-from DIR``: fitted on the other farm's turbines, every one, instead of the
-  farm's own (``other_farm_`` for ``fleet_``).
+  farm's own (``other_farm_`` for ``fleet_``);
+- ``--farm-from DIR``: fitted on the farm's own turbines as that directory holds them, before
+  ``--fit-until``, where ``--hourly`` holds turbines the trees must not read. The one reading
+  of the turbines held unread is answered so: its directory holds them in the years held unread
+  alone, the farm's read directory the others before those years, and both must be scored by
+  the same statistics (``--units ANSWERED READ``). Such a directory is answered by no trees
+  fitted on itself, and by the trees of normal behaviour alone.
 
 Each farm is published scored by its own statistics, so the same reading in degrees or kilowatts
 is another score on each farm. The other farm's hours, read instead of the farm's or beside them,
@@ -89,9 +95,11 @@ from scripts.fleet_cold_start_cells import (  # noqa: E402
     rows_of_farm,
     scorable,
 )
+from scripts.fleet_held_out import opening_of  # noqa: E402
 from scripts.fleet_history_answers import SUFFIXES, corrected, history_of  # noqa: E402
 from scripts.fleet_history_answers import Fit as Fit  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
+    READ_UNTIL,
     SENVION,
     Layout,
     Turbine,
@@ -102,6 +110,7 @@ from scripts.fleet_hours import (  # noqa: E402
     loaded_farm,
     parsed_axis,
 )
+from scripts.hill_of_towie_hours import statistics_in  # noqa: E402
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
@@ -385,17 +394,8 @@ def stated_scores(statistics: Path, hourly: Path, layout: Layout) -> dict[str, C
     if missing:
         raise ValueError(f"{statistics} scores no {missing}")
     return {
-        channel: ChannelStatistics(
-            count=found["count"],
-            mean=found["mean"],
-            std=found["std"],
-            normalisation=Normalisation.ROBUST,
-            median=found["median"],
-            mad=found["mad"],
-            bound=stated["bound"],
-            floor=stated["floor"],
-        )
-        for channel, found in stated["channels"].items()
+        channel: statistics
+        for channel, statistics in statistics_in(stated).items()
         if channel in layout.channels
     }
 
@@ -492,6 +492,45 @@ def unfit_for(own: Layout, other: Layout, trees: Sequence[str], gaps: bool) -> s
     return None
 
 
+def misread(
+    *,
+    opened: bool,
+    farm_from: bool,
+    fleet_from: bool,
+    folds: bool,
+    fit_until: date | None,
+    trees: Sequence[str],
+) -> str | None:
+    """Why the trees may not be fitted as asked, or None.
+
+    The farm's turbines may be read from a directory of their own, in place of the one
+    answered: before a cut, with no fold and no other farm instead. A directory opened for the
+    one reading of the turbines held unread is answered no other way than by trees of normal
+    behaviour fitted elsewhere, before the years held unread: fitted on the directory itself
+    they would read its other turbines, and by a start's year those turbines' first year.
+    """
+    if farm_from and (fleet_from or folds):
+        return "the farm's own turbines are read from a directory with no fold and no farm instead"
+    if farm_from and fit_until is None:
+        return "the farm's own turbines are read from a directory before a cut: --fit-until"
+    if not opened:
+        return None
+    if not (farm_from or fleet_from):
+        return "opened turbines are answered by trees fitted elsewhere: --farm-from or --fleet-from"
+    if fit_until is None or fit_until > READ_UNTIL:
+        return f"opened turbines are answered by trees fitted before {READ_UNTIL}: --fit-until"
+    if tuple(trees) != ("fleet_nbm_trees",):
+        return "opened turbines are answered by the trees of normal behaviour alone: --trees"
+    return None
+
+
+def scored_apart(
+    own: Mapping[str, ChannelStatistics], other: Mapping[str, ChannelStatistics]
+) -> list[str]:
+    """The channels two directories of one farm score otherwise, or hold apart."""
+    return sorted(c for c in set(own) | set(other) if own.get(c) != other.get(c))
+
+
 def other_farm(
     directory: Path, own: Path, own_units: Path, other_units: Path
 ) -> list[Turbine]:  # pragma: no cover - reads the data
@@ -554,9 +593,16 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument(
         "--fleet-from", type=Path, metavar="DIR", help="the other farm's hourly means"
     )
+    parser.add_argument(
+        "--farm-from", type=Path, metavar="DIR", help="the farm's own turbines the trees read"
+    )
     parser.add_argument("--fleet-beside", type=Path, metavar="DIR", help="read it as well")
     parser.add_argument(
-        "--units", nargs="+", type=Path, metavar="STATISTICS", help="the farm's, then the others'"
+        "--units",
+        nargs="+",
+        type=Path,
+        metavar="STATISTICS",
+        help="the answered directory's, then --farm-from's, --fleet-from's and --fleet-beside's",
     )
     parser.add_argument("--rounds", type=int, default=300)
     parser.add_argument("--rate", type=float, default=0.1)
@@ -580,17 +626,46 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     named = tuned or (bool(arguments.variant) and bool(arguments.fleet_from))
     if named != bool(arguments.variant):
         raise SystemExit("trees tuned or answering otherwise are named by --variant, and no others")
-    varied = (arguments.fit_until, arguments.folds, arguments.fleet_from) != (None, None, None)
+    varied = (arguments.fit_until, arguments.folds, arguments.fleet_from, arguments.farm_from) != (
+        None,
+        None,
+        None,
+        None,
+    )
     if (varied or tuned or arguments.history) and arguments.kind == "trees":
         raise SystemExit("trees read otherwise are written under a --kind of their own")
+    why = misread(
+        opened=opening_of(arguments.hourly) is not None,
+        farm_from=bool(arguments.farm_from),
+        fleet_from=bool(arguments.fleet_from),
+        folds=arguments.folds is not None,
+        fit_until=arguments.fit_until,
+        trees=arguments.trees,
+    )
+    if why:
+        raise SystemExit(why)
 
-    others = [d for d in (arguments.fleet_from, arguments.fleet_beside) if d]
+    apart = [d for d in (arguments.farm_from, arguments.fleet_from, arguments.fleet_beside) if d]
+    others = apart[1:] if arguments.farm_from else apart
     units = arguments.units or []
-    if len(units) != (len(others) + 1 if others else 0):
-        raise SystemExit("the other farms' hours are read in the farm's scores, by --units")
+    if len(units) != (len(apart) + 1 if apart else 0):
+        raise SystemExit("hours of other directories are read in the farm's scores, by --units")
     turbines = loaded_farm(arguments.hourly)
+    own = None
+    if arguments.farm_from:
+        try:
+            own = another_farm(arguments.farm_from, arguments.hourly)
+            layout = farm_layout([*turbines, *own])
+            differing = scored_apart(
+                scores_of(units[0], arguments.hourly, layout),
+                scores_of(units[1], arguments.farm_from, layout),
+            )
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        if differing:
+            raise SystemExit(f"the farm's two directories score {differing[:3]} otherwise")
     read = {}
-    for directory, other_units in zip(others, units[1:], strict=True):
+    for directory, other_units in zip(others, units[len(units) - len(others) :], strict=True):
         try:
             unfit = unfit_for(
                 farm_layout(turbines),
@@ -603,7 +678,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         if unfit:
             raise SystemExit(unfit)
         read[directory] = other_farm(directory, arguments.hourly, units[0], other_units)
-    fleet = read[arguments.fleet_from] if arguments.fleet_from else None
+    fleet = read[arguments.fleet_from] if arguments.fleet_from else own
     left_out = None
     if arguments.folds is not None:
         dealt = folds([t.name for t in turbines], arguments.folds)

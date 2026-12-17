@@ -10,7 +10,17 @@ import numpy as np
 import pytest
 
 from scripts.fleet_adaptation import SPAN, FitRecord, digest, training_series
-from scripts.fleet_chronos2_adapted import assigned, logging_every, main, named_as, saving, speeding
+from scripts.fleet_chronos2_adapted import (
+    assigned,
+    farm_answered,
+    logging_every,
+    main,
+    named_as,
+    read_before,
+    saving,
+    speeding,
+)
+from scripts.fleet_held_out import SIDECAR, HeldUnreadError
 from scripts.fleet_hours import CHANNELS, axis_of, hour_of, loaded_farm
 from tests.scripts.test_fleet_adaptation import record
 from tests.support.pinned import patterned
@@ -33,21 +43,55 @@ def test_each_cell_goes_to_the_one_fit_that_answers_its_turbine() -> None:
         (7, axis_of("07", AFTER), 1),
     ]
 
-    out = assigned(fits, cells)
+    out = assigned(fits, cells, "penmanshiel", "new-turbine")
 
     assert out == {"f0": [cells[0], cells[2]], "f1": [cells[1]]}
 
 
 def test_two_arms_a_turbine_no_fit_answers_or_a_fit_that_read_it_are_refused() -> None:
     cells = [(5, axis_of("01", AFTER), 0)]
+    role = ("penmanshiel", "new-turbine")
     with pytest.raises(ValueError, match="not to one arm"):
-        assigned([fit("f0", ("01",), ()), fit("f1", ("02",), (), arm="b")], cells)
+        assigned([fit("f0", ("01",), ("04",)), fit("f1", ("02",), ("04",), arm="b")], cells, *role)
     with pytest.raises(ValueError, match="0 fits answer turbine 01"):
-        assigned([fit("f0", ("02",), ())], cells)
+        assigned([fit("f0", ("02",), ("04",))], cells, *role)
     with pytest.raises(ValueError, match="2 fits answer turbine 01"):
-        assigned([fit("f0", ("01",), ()), fit("f1", ("01",), ())], cells)
+        assigned([fit("f0", ("01",), ("04",)), fit("f1", ("01",), ("04",))], cells, *role)
     with pytest.raises(ValueError, match="read turbine 01"):
-        assigned([fit("f0", ("01",), ("01",))], cells)
+        assigned([fit("f0", ("01",), ("01",))], cells, *role)
+
+
+def test_a_fit_of_a_whole_farm_answers_its_kept_turbine_and_another_farm_each_in_its_role() -> None:
+    whole = record(
+        name="k-whole",
+        farm="kelmarsh",
+        answers=("2", "6", "05"),
+        turbines=("kelmarsh/1", "kelmarsh/3"),
+    )
+    kept, other = [(5, axis_of("2", AFTER), 0)], [(5, axis_of("05", AFTER), 0)]
+
+    assert assigned([whole], kept, "kelmarsh", "new-turbine") == {"k-whole": kept}
+    assert assigned([whole], other, "penmanshiel", "new-farm") == {"k-whole": other}
+    # The farm's own cells are no new farm's, whatever name the answers are given.
+    with pytest.raises(ValueError, match="read 2 turbines of kelmarsh, which is no new farm"):
+        assigned([whole], kept, "kelmarsh", "new-farm")
+
+
+def test_the_farm_answered_is_the_one_whose_turbines_the_hourly_means_hold(tmp_path: Path) -> None:
+    (tmp_path / "hourly-2.json").write_text('{"corpus": "kelmarsh", "system": "2"}')
+
+    assert farm_answered(tmp_path, "kelmarsh") == "kelmarsh"
+    # Named as another farm, Kelmarsh's cells would pass for a farm new to Kelmarsh's own fit.
+    with pytest.raises(ValueError, match="holds kelmarsh's turbines, not penmanshiel's"):
+        farm_answered(tmp_path, "penmanshiel")
+
+
+def test_a_fit_reads_no_series_from_a_directory_opened_for_the_reading(tmp_path: Path) -> None:
+    assert read_before(tmp_path) == tmp_path
+    (tmp_path / SIDECAR).write_text("{}")
+
+    with pytest.raises(HeldUnreadError, match="no fit reads them"):
+        read_before(tmp_path)
 
 
 def test_adapters_kept_on_the_way_answer_under_a_name_of_their_own_at_a_constant_rate() -> None:
@@ -127,6 +171,39 @@ def test_the_series_of_a_fit_are_printed_with_its_record_and_no_model_is_loaded(
     alike = json.loads(capsys.readouterr().out.rpartition("series ")[0])
     assert (alike["answers"], alike["turbines"]) == (["1"], ["kelmarsh/3"])
     assert (alike["draws"], alike["repeats"], alike["farm_series"]) == ([], [], [])
+
+
+def test_a_fit_of_the_whole_farm_reads_the_series_a_fit_for_another_farm_reads_of_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own = farm_written(tmp_path / "kelmarsh", ("1", "3"), spans=2)
+    other = farm_written(tmp_path / "penmanshiel", ("01", "02"), spans=3)
+    common = ["--until", "2020-01-01", "--arm", "s1", "--out", str(tmp_path / "fits" / "k")]
+
+    main(
+        [
+            *("series", "--farm", "kelmarsh", "--hourly", str(own), *common),
+            *("--whole", "--answers", "2", "6", "01", "02"),
+        ]
+    )
+    whole, _, whole_series = capsys.readouterr().out.rpartition("series ")
+    main(
+        [
+            *("series", "--farm", "penmanshiel", "--hourly", str(other), *common),
+            *("--other", "kelmarsh", str(own), "--answers", "01", "05"),
+        ]
+    )
+    across, _, across_series = capsys.readouterr().out.rpartition("series ")
+
+    # One fit serves both rows: its kept turbines as new ones, the other farm as a new farm.
+    assert whole_series == across_series
+    stated = json.loads(whole)
+    assert stated["answers"] == ["2", "6", "01", "02"]
+    assert stated["turbines"] == ["kelmarsh/1", "kelmarsh/3"] == json.loads(across)["turbines"]
+    # A fit on other farms answers the turbines named, one of them not among those loaded.
+    assert json.loads(across)["answers"] == ["01", "05"]
+    with pytest.raises(SystemExit, match="answers turbines it does not read"):
+        main(["series", "--farm", "kelmarsh", "--hourly", str(own), *common, "--whole"])
 
 
 @pytest.mark.parametrize(

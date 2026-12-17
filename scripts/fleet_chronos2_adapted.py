@@ -4,13 +4,18 @@ r"""The published forecaster fine-tuned for a turbine or a farm read as new, and
 ``fleet_adaptation.py`` builds: the target farm's other turbines (``--fold N --folds K``: the
 fold's turbines are neither read nor answered by any other fit), with another farm's turbines
 beside them (``--beside``), or other farms' turbines alone (``--other``, once a farm), with the
-missions' hourly means beside them in a share of the series (``--missions``). Farms read together
+missions' hourly means beside them in a share of the series (``--missions``), or every turbine
+loaded of the farm (``--whole``), answering the turbines ``--answers`` names, none of them
+loaded: the farm's turbines kept from it, or another farm's. Farms read together
 are drawn by their series alike, or each at a declared share of the draws (``--draws``). Every
 series ends before ``--until``; a draw reads at most ``--context`` hours, by default the thirty
 days of a span. ``series`` takes what ``fit`` takes and loads no model: it prints the record the
 fit would write and a digest of the series it would read.
 ``answer`` hands each cell to the one fit of an arm that may answer it, in the normal-behaviour
-form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model:
+form, on two rungs as ``fleet_chronos2_answers.py`` reads the zero-shot model. The cells are a
+farm's (``--farm``), read as a new turbine's or a new farm's (``--as``): a fit on the farm's
+other turbines answers the first, a fit that read nothing of the farm the second, and a fit of
+a whole farm, which can be either, answers each only in its role:
 
 - ``<arm>_nbm``: the 47 hours before, with the hour's operating conditions known;
 - ``<arm>_nbm_own``: every hour since the start, up to the most the model reads.
@@ -20,11 +25,13 @@ environment and reads nothing of it:
 
     uv run --isolated --no-project --python 3.12 --with PIN... \\
         python -I scripts/fleet_chronos2_adapted.py fit --farm F \\
-        --hourly DIR (--fold N --folds K [--beside NAME DIR] | --other NAME DIR...) \\
+        --hourly DIR (--fold N --folds K [--beside NAME DIR] | --other NAME DIR... \\
+        | --whole --answers TURBINE...) \\
         [--draws NAME=1/2 NAME=1/2] [--missions DIR --share 0.5] \\
         --until 2020-01-01 --arm ARM --out FITS/NAME [--rank 8 --steps 2000 ...]
-    uv run ... scripts/fleet_chronos2_adapted.py answer --hourly DIR \\
-        --cells DIR/answers-<label>.csv --fits FITS/NAME... --out DIR/<arm>-<label>.csv
+    uv run ... scripts/fleet_chronos2_adapted.py answer --hourly DIR --farm F \\
+        --as new-turbine|new-farm --cells DIR/answers-<label>.csv --fits FITS/NAME... \\
+        --out DIR/<arm>-<label>.csv
 
 ``PIN...`` is ``--with`` each package ``forecaster_pins.py`` names, torch's included: under any
 other version ``fit`` refuses.
@@ -73,11 +80,13 @@ from scripts.chronos2_ladder import (  # noqa: E402
     write,
 )
 from scripts.fleet_adaptation import (  # noqa: E402
+    ROLES,
     SPAN,
     FitRecord,
     Series,
     TrainingSet,
     digest,
+    misplaced,
     refused,
     scope_of,
     shares_of,
@@ -90,8 +99,10 @@ from scripts.fleet_chronos2_answers import (  # noqa: E402
     answered,
 )
 from scripts.fleet_chronos2_resume import decided, noted, resumable, stale  # noqa: E402
+from scripts.fleet_held_out import SIDECAR, HeldUnreadError  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
     another_farm,
+    farm_of,
     loaded_farm,
     parsed_axis,
 )
@@ -107,16 +118,51 @@ ADAPTED = (
 )
 
 
-def assigned(records: Sequence[FitRecord], cells: Sequence[Key]) -> dict[str, list[Key]]:
+def read_before(directory: Path) -> Path:
+    """A directory of series a fit reads beside its farms, which holds nothing opened.
+
+    Its loader reads every file it is named, with no word to the door.
+
+    Raises:
+        HeldUnreadError: If the directory holds values opened for the one reading.
+    """
+    if (directory / SIDECAR).exists():
+        raise HeldUnreadError(f"{directory} holds values opened for a reading: no fit reads them")
+    return directory
+
+
+def farm_answered(hourly: Path, named: str) -> str:
+    """The farm whose cells are answered: the one named, whose turbines the hourly means hold.
+
+    A fit's role is judged by the farm named; were the hours another farm's, a fit that read
+    that farm could answer it as a farm new to it.
+
+    Raises:
+        ValueError: If the hourly means are not of one farm, or of another than the one named.
+    """
+    held = farm_of(hourly)
+    if held != named:
+        raise ValueError(f"{hourly} holds {held}'s turbines, not {named}'s")
+    return held
+
+
+def assigned(
+    records: Sequence[FitRecord], cells: Sequence[Key], farm: str, role: str
+) -> dict[str, list[Key]]:
     """Each fit's cells: the one fit of the arm that answers a cell's turbine.
+
+    The cells are ``farm``'s, read as ``role`` says: a new turbine's, or a new farm's.
 
     Raises:
         ValueError: If the fits belong to more than one arm, no fit or two answer a turbine,
-            or a fit may not answer its cells.
+            a fit is none for the farm in that role, or a fit may not answer its cells.
     """
     arms = {r.arm for r in records}
     if len(arms) != 1:
         raise ValueError(f"the fits belong to {sorted(arms)}, not to one arm")
+    astray = [why for r in records for why in misplaced(r, farm, role)]
+    if astray:
+        raise ValueError("; ".join(astray))
     out: dict[str, list[Key]] = {r.name: [] for r in records}
     for key in cells:
         turbine = parsed_axis(key[1])[0]
@@ -124,7 +170,7 @@ def assigned(records: Sequence[FitRecord], cells: Sequence[Key]) -> dict[str, li
         if len(owners) != 1:
             raise ValueError(f"{len(owners)} fits answer turbine {turbine}")
         out[owners[0]].append(key)
-    reasons = [why for r in records for why in refused(r, out[r.name])]
+    reasons = [why for r in records for why in refused(r, out[r.name], farm)]
     if reasons:
         raise ValueError("; ".join(reasons))
     return out
@@ -309,11 +355,13 @@ def read_for(arguments: argparse.Namespace) -> tuple[FitRecord, TrainingSet]:
             others=[name for name, _ in others],
             beside=arguments.beside[0] if arguments.beside else None,
             missions=bool(arguments.missions),
+            whole=arguments.whole,
+            answers=arguments.answers or (),
         )
         farms = {} if others else {arguments.farm: target}
         for name, directory in (*others, *filter(None, [arguments.beside])):
             farms[name] = another_farm(Path(directory), arguments.hourly)
-        missions = {m: load(arguments.missions, m) for m in arguments.mission_names}
+        missions = {m: load(read_before(arguments.missions), m) for m in arguments.mission_names}
         draws = shares_of(arguments.draws or ())
         trained = training_series(
             farms,
@@ -377,8 +425,9 @@ def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs t
     farms = {r.farm for r in records}
     if len(farms) != 1:
         raise SystemExit(f"the fits answer {sorted(farms)}, not one farm")
-    by_fit = assigned(records, cells)
     try:
+        farm = farm_answered(arguments.hourly, arguments.farm)
+        by_fit = assigned(records, cells, farm, arguments.role)
         arm = named_as(records, arguments.checkpoint, arguments.named)
     except ValueError as error:
         raise SystemExit(str(error)) from error
@@ -432,6 +481,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         )
         asked.add_argument("--beside", nargs=2, metavar=("FARM", "DIR"), help="read it as well")
         asked.add_argument(
+            "--whole", action="store_true", help="read every turbine loaded, and answer --answers"
+        )
+        asked.add_argument(
+            "--answers", nargs="+", metavar="TURBINE", help="the turbines answered, none loaded"
+        )
+        asked.add_argument(
             "--draws", nargs="+", metavar="FARM=SHARE", help="each farm's share of the draws"
         )
         asked.add_argument("--missions", type=Path, help="the missions' hourly means")
@@ -465,6 +520,14 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     )
     answering = commands.add_parser("answer")
     answering.add_argument("--hourly", type=Path, required=True)
+    answering.add_argument("--farm", required=True, help="the farm whose cells are answered")
+    answering.add_argument(
+        "--as",
+        dest="role",
+        choices=ROLES,
+        required=True,
+        help="how the cells are read: by a fit on the farm's other turbines, or on other farms",
+    )
     answering.add_argument("--cells", type=Path, required=True, help="fleet_cold_start_cells's")
     answering.add_argument("--fits", type=Path, nargs="+", required=True)
     answering.add_argument("--batch", type=int, default=32, help="windows handed at once")

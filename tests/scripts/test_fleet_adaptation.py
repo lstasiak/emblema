@@ -15,6 +15,7 @@ from scripts.fleet_adaptation import (
     FitRecord,
     digest,
     folds,
+    misplaced,
     mission_series,
     refused,
     repeats_of,
@@ -168,8 +169,11 @@ def test_a_fit_answers_a_fold_it_leaves_out_or_a_farm_it_reads_nothing_of() -> N
             "missions are read beside other",
             lambda: scope_of(farm, names, fold=0, of=2, missions=True),
         ),
-        ("name a fold of the farm, or another farm", lambda: scope_of(farm, names)),
-        ("name a fold of the farm, or another farm", lambda: scope_of(farm, names, fold=0)),
+        ("name a fold of the farm, another farm, or the whole", lambda: scope_of(farm, names)),
+        (
+            "name a fold of the farm, another farm, or the whole",
+            lambda: scope_of(farm, names, fold=0),
+        ),
         ("folds 0 to 1, not 2", lambda: scope_of(farm, names, fold=2, of=2)),
         ("is the farm answered", lambda: scope_of(farm, names, others=(farm,))),
         ("is the farm answered", lambda: scope_of(farm, names, fold=0, of=2, beside=farm)),
@@ -224,6 +228,70 @@ def test_a_fit_refuses_cells_of_turbines_it_read_does_not_answer_or_that_start_b
     # Another farm's turbine of the same name was read: the farm's own was not.
     beside = record(answers=("02",), turbines=("penmanshiel/04", "kelmarsh/02"))
     assert refused(beside, [(1, axis_of("02", after), 0)]) == []
+
+
+def test_a_fit_of_the_whole_farm_answers_named_turbines_it_did_not_load() -> None:
+    names = ["1", "3", "4", "5"]
+
+    # Its own farm's turbines kept from it, and another farm's: nothing of the farm is left out.
+    assert scope_of("kelmarsh", names, whole=True, answers=("2", "6", "05")) == (
+        ("2", "6", "05"),
+        (),
+    )
+    # A fit on other farms answers the turbines named in place of those loaded.
+    assert scope_of("towie", ["T01"], others=("kelmarsh",), answers=("T01", "T02")) == (
+        ("T01", "T02"),
+        (),
+    )
+    for refusal, asked in (
+        ("answers turbines it does not read", lambda: scope_of("k", names, whole=True)),
+        (
+            r"does not read: \['3'\]",
+            lambda: scope_of("k", names, whole=True, answers=("2", "3")),
+        ),
+        (
+            "reads the farm alone",
+            lambda: scope_of("k", names, whole=True, answers=("2",), fold=0, of=2),
+        ),
+        (
+            "reads the farm alone",
+            lambda: scope_of("k", names, whole=True, answers=("2",), others=("p",)),
+        ),
+        ("named twice", lambda: scope_of("k", names, whole=True, answers=("2", "2"))),
+        ("answers its fold", lambda: scope_of("k", names, fold=0, of=2, answers=("2",))),
+    ):
+        with pytest.raises(ValueError, match=refusal):
+            asked()
+
+
+def test_a_fit_serves_a_farms_cells_only_in_the_role_it_can_hold() -> None:
+    whole = record(
+        name="k-whole",
+        farm="kelmarsh",
+        answers=("2", "6", "05", "09"),
+        turbines=("kelmarsh/1", "kelmarsh/3"),
+    )
+    after = date(2020, 3, 1)
+
+    # A turbine kept from it is new to a fit on its farm; another farm is new to it whole.
+    assert misplaced(whole, "kelmarsh", "new-turbine") == []
+    assert misplaced(whole, "penmanshiel", "new-farm") == []
+    (own,) = misplaced(whole, "kelmarsh", "new-farm")
+    assert "read 2 turbines of kelmarsh, which is no new farm" in own
+    (other,) = misplaced(whole, "penmanshiel", "new-turbine")
+    assert "no fit on penmanshiel's other turbines" in other
+    # A fit on other farms, answering a farm it read nothing of, is no fit on that farm.
+    across = record(farm="towie", answers=("T02",), turbines=("kelmarsh/1", "penmanshiel/01"))
+    assert misplaced(across, "towie", "new-farm") == []
+    assert len(misplaced(across, "towie", "new-turbine")) == 1
+    # Nor do the turbines it read of a farm make it that farm's own fit.
+    assert len(misplaced(across, "kelmarsh", "new-turbine")) == 1
+    with pytest.raises(ValueError, match="one of"):
+        misplaced(whole, "kelmarsh", "known")
+    # The cells' farm says which turbines the fit read: its own 3, not another farm's.
+    named = record(farm="kelmarsh", answers=("3",), turbines=("kelmarsh/3", "penmanshiel/04"))
+    assert any("read turbine 3" in r for r in refused(named, [(1, axis_of("3", after), 0)]))
+    assert refused(named, [(1, axis_of("3", after), 0)], "penmanshiel") == []
 
 
 def test_a_fits_record_reads_back_as_written(tmp_path: Path) -> None:

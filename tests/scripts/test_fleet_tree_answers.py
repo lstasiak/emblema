@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -20,6 +20,7 @@ from scripts.fleet_history_answers import SUFFIXES
 from scripts.fleet_hours import (
     CHANNELS,
     CONDITIONS,
+    HELD_UNTIL,
     READ_UNTIL,
     SENVION,
     SIEMENS,
@@ -34,10 +35,12 @@ from scripts.fleet_tree_answers import (
     answered,
     drawn,
     fleet_rows,
+    misread,
     named_as,
     publication_scores,
     rescored,
     rows_of_tree,
+    scored_apart,
     scores_of,
     stated_scores,
     unfit_for,
@@ -173,6 +176,88 @@ def test_trees_from_another_farm_read_none_of_the_new_turbines_farm() -> None:
     assert set(first) == {"fleet_nbm_trees"}
     assert first["fleet_nbm_trees"]
     assert again["fleet_nbm_trees"] == pytest.approx(first["fleet_nbm_trees"])
+
+
+def test_trees_fitted_on_the_farms_read_directory_read_nothing_of_the_opened_turbines() -> None:
+    # The read directory: three turbines before the years held unread. The opened one: two
+    # turbines held unread, in those years alone, on the longer axis.
+    read = farm()
+    cut, start = READ_UNTIL, date(2023, 3, 1)
+    rng = np.random.default_rng(3)
+    opened = []
+    for name in ("2", "6"):
+        values = np.full((hour_of(HELD_UNTIL), len(CHANNELS)), np.nan)
+        span = slice(hour_of(cut), hour_of(start) + 60 * 24)
+        values[span] = rng.normal(size=(span.stop - span.start, len(CHANNELS)))
+        opened.append(Turbine(name, values))
+    read = [Turbine(f"r{t.name}", t.values) for t in read]
+    keys = [
+        (h, axis_of("2", start), c)
+        for h in range(hour_of(start) + 200, hour_of(start) + 230)
+        for c in (0, 10)
+    ]
+    only = ["fleet_nbm_trees"]
+
+    first = answered(opened, keys, mean_of_targets, seed=1, cut=cut, fleet=read, trees=only)
+    moved = [Turbine(t.name, t.values.copy()) for t in opened]
+    moved[1].values[:] += 40.0
+    again = answered(moved, keys, mean_of_targets, seed=1, cut=cut, fleet=read, trees=only)
+    fitted_on_itself = answered(opened, keys, mean_of_targets, seed=1, trees=only)
+
+    # The other opened turbine moves no answer; trees fitted on the opened directory would
+    # read its first year.
+    assert first["fleet_nbm_trees"]
+    assert again["fleet_nbm_trees"] == first["fleet_nbm_trees"]
+    assert fitted_on_itself["fleet_nbm_trees"] != first["fleet_nbm_trees"]
+    assert named_as("fleet_nbm_trees", cut=cut, folds=False, other=False, variant="slow") == (
+        "fleet_nbm_trees_until2023_slow"
+    )
+
+
+def test_opened_turbines_are_answered_only_by_trees_fitted_elsewhere_before_the_years_held() -> (
+    None
+):
+    only = ("fleet_nbm_trees",)
+
+    def asked(
+        *,
+        opened: bool = True,
+        farm_from: bool = True,
+        fleet_from: bool = False,
+        folds: bool = False,
+        fit_until: date | None = READ_UNTIL,
+        trees: Sequence[str] = only,
+    ) -> str | None:
+        return misread(
+            opened=opened,
+            farm_from=farm_from,
+            fleet_from=fleet_from,
+            folds=folds,
+            fit_until=fit_until,
+            trees=trees,
+        )
+
+    assert asked() is None
+    assert asked(farm_from=False, fleet_from=True) is None
+    assert "fitted elsewhere" in str(asked(farm_from=False))
+    assert "before 2023-01-01" in str(asked(fit_until=date(2023, 1, 2)))
+    assert "before 2023-01-01" in str(asked(farm_from=False, fleet_from=True, fit_until=None))
+    assert "normal behaviour alone" in str(asked(trees=tuple(TREES)))
+    assert "no fold and no farm instead" in str(asked(fleet_from=True))
+    assert "no fold and no farm instead" in str(asked(opened=False, folds=True))
+    assert "before a cut" in str(asked(opened=False, fit_until=None))
+    # A directory no door wrote is read as ever.
+    assert asked(opened=False, farm_from=False, fit_until=None, trees=tuple(TREES)) is None
+
+
+def test_two_directories_of_a_farm_are_told_apart_by_their_scores() -> None:
+    wind, power = robust(8.0, 2.0), robust(900.0, 300.0)
+
+    assert scored_apart({"wind": wind, "power": power}, {"power": power, "wind": wind}) == []
+    assert scored_apart({"wind": wind, "power": power}, {"wind": robust(8.0, 2.5)}) == [
+        "power",
+        "wind",
+    ]
 
 
 def test_trees_read_otherwise_answer_under_names_of_their_own() -> None:

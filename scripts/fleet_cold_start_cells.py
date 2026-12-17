@@ -45,7 +45,10 @@ no two starts' first months share a day.
 
 ``--read-from`` and ``--read-until`` name other years for a trial, on which the same rules
 then hold; no cell outside them is written. ``--first-month`` writes days 2, 7 and 14 alone,
-no curve. ``--hourly`` holds ``telemetry_hourly_means.py``'s or ``hill_of_towie_hours.py``'s
+no curve. ``--no-farm`` fits no ridge on the farm's other turbines and leaves their columns
+empty: a directory opened for the one reading of the turbines held unread is read no other way,
+since those ridges would read turbines held unread after the cut the declared answers keep to.
+``--hourly`` holds ``telemetry_hourly_means.py``'s or ``hill_of_towie_hours.py``'s
 ``hourly-<turbine>.npz`` of every turbine of the farm. Writes ``starts-<farm>.csv`` (each start,
 its hour and whether its year is read), and per day N ``context-<farm>-N<days>.csv`` (47 hours
 per cell) and ``answers-<farm>-N<days>.csv`` (the target and the answers here); a cell's axis
@@ -83,6 +86,7 @@ from scripts.cold_start_cells import (  # noqa: E402
     no_learning,
     shown,
 )
+from scripts.fleet_held_out import HeldUnreadError, mark, opening_of  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
     HOURS_PER_DAY,
     ORIGIN,
@@ -463,6 +467,43 @@ def drawn_hours(
     return np.sort(np.random.default_rng(seed).choice(candidates, size=count, replace=False))
 
 
+def cells_from(
+    turbines: Sequence[Turbine],
+    start: date,
+    ends: Mapping[int, int],
+    *,
+    windows: int,
+    seed: int,
+    fleet: FleetFits,
+) -> dict[int, list[Cell]]:
+    """Every turbine's cells from a start, by day; each day runs to its end in ``ends``.
+
+    A day's hours are drawn once for the farm, among those any of its turbines reads, so which
+    hours a turbine is read on follows from which hours the others read; what a cell holds
+    follows from its own turbine alone, and from the farm's fits where ``fleet`` holds any.
+    """
+    begin = hour_of(start)
+    news = [t.before(begin) for t in turbines]
+    scored = [scorable(t.values) for t in news]
+    recent = [latest(t.values) for t in news]
+    out: dict[int, list[Cell]] = {}
+    for day, end in ends.items():
+        hours = drawn_hours(
+            scored,
+            begin + day * HOURS_PER_DAY,
+            begin + end * HOURS_PER_DAY,
+            windows,
+            seed * 1_000_003 + begin + day,
+            len(farm_layout(turbines).targets),
+        )
+        for new, mask, last in zip(news, scored, recent, strict=True):
+            own = own_ridges(new, begin, begin + day * HOURS_PER_DAY, mask, last)
+            out.setdefault(day, []).extend(
+                cells_of(new, axis_of(new.name, start), hours, own, fleet, mask, last)
+            )
+    return out
+
+
 def month_starts(before: int) -> Ints:
     """The hour each calendar month from the origin starts, up to ``before``."""
     out, day = [], ORIGIN
@@ -528,8 +569,13 @@ class FleetFits:
                     )
         return cls(out)
 
+    @classmethod
+    def unread(cls) -> FleetFits:
+        """No ridge of the farm, where a turbine read as new may not read the others."""
+        return cls({})
+
     def fitted(self, new: str, channel: int, name: str) -> Ridge | None:
-        return self.ridges[(new, channel, name)]
+        return self.ridges[(new, channel, name)] if self.ridges else None
 
 
 @dataclass(frozen=True)
@@ -645,6 +691,21 @@ def write_cells(directory: Path, label: str, cells: Sequence[Cell]) -> None:
             )
 
 
+def farm_is_read(hourly: Path, *, no_farm: bool) -> bool:
+    """Whether the farm's ridges are fitted on the directory's turbines.
+
+    Among turbines opened for the one reading of those held unread, a ridge fitted on the
+    others would read turbines held unread in hours after the cut every other answer keeps to;
+    their cells are made without the farm's ridges.
+
+    Raises:
+        HeldUnreadError: If the directory's values were opened and the farm's ridges are asked.
+    """
+    if opening_of(hourly) is not None and not no_farm:
+        raise HeldUnreadError(f"{hourly} holds opened turbines: their cells are made --no-farm")
+    return not no_farm
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads the data
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--farm", required=True)
@@ -660,9 +721,16 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument(
         "--first-month", action="store_true", help="the first month's days alone, no curve"
     )
+    parser.add_argument(
+        "--no-farm", action="store_true", help="no ridge fitted on the farm's other turbines"
+    )
     parser.add_argument("--out", type=Path, required=True)
     arguments = parser.parse_args(argv)
     years = Years(arguments.read_from, arguments.read_until)
+    try:
+        with_farm = farm_is_read(arguments.hourly, no_farm=arguments.no_farm)
+    except HeldUnreadError as refusal:
+        raise SystemExit(str(refusal)) from refusal
 
     turbines = loaded_farm(arguments.hourly)
     names = [t.name for t in turbines]
@@ -680,24 +748,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
             begin = hour_of(start)
             days, ends = days_of(start, years, curve=not arguments.first_month)
             writer.writerow((start.isoformat(), begin, int(len(days) > len(VERDICT_DAYS))))
-            fleet = FleetFits.before(turbines, begin)
-            news = [t.before(begin) for t in turbines]
-            scored = [scorable(t.values) for t in news]
-            recent = [latest(t.values) for t in news]
-            for day in days:
-                hours = drawn_hours(
-                    scored,
-                    begin + day * HOURS_PER_DAY,
-                    begin + ends[day] * HOURS_PER_DAY,
-                    arguments.windows,
-                    arguments.seed * 1_000_003 + begin + day,
-                    len(farm_layout(turbines).targets),
-                )
-                for new, mask, last in zip(news, scored, recent, strict=True):
-                    own = own_ridges(new, begin, begin + day * HOURS_PER_DAY, mask, last)
-                    by_day.setdefault(day, []).extend(
-                        cells_of(new, axis_of(new.name, start), hours, own, fleet, mask, last)
-                    )
+            fleet = FleetFits.before(turbines, begin) if with_farm else FleetFits.unread()
+            made = cells_from(
+                turbines, start, ends, windows=arguments.windows, seed=arguments.seed, fleet=fleet
+            )
+            for day, cells in made.items():
+                by_day.setdefault(day, []).extend(cells)
             print(f"{arguments.farm} {start}: days {list(days)}", flush=True)
     outside = [
         c
@@ -707,6 +763,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     ]
     if outside:
         raise SystemExit(f"{len(outside)} cells lie outside {years.first} to {years.until}")
+    opening = opening_of(arguments.hourly)
+    if opening is not None:
+        # The cells hold the opened turbines' targets: their directory says so before they do.
+        mark(arguments.out, opening)
     for day, cells in sorted(by_day.items()):
         write_cells(arguments.out, f"{arguments.farm}-N{day}", cells)
         print(f"{arguments.farm}-N{day}: {len(cells)} cells")

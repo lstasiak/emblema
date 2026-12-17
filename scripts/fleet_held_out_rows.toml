@@ -1,0 +1,813 @@
+# The one reading of the turbines and years held unread, as
+# scripts/fleet_held_out_reading.py declares it: written by its `rows`, read by
+# scripts/fleet_crossed_reading.py. Changed by hand it no longer matches, and a test
+# says so.
+resamples = 10000
+seed = 1
+alpha = 0.025
+least_gain = 0.8
+repeat_spread = 0.026
+repeats = 2
+
+[[row]]
+name = "a new turbine from the start"
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps", "trees-both-history", "s1_480000", "s1_496000", "s1_512000", "s2_480000", "s2_496000", "s2_512000"]
+of = "s_512000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_both_offset", "fleet_nbm_trees_until2023_both_ridge", "fleet_nbm_trees_until2023_both_boosted"]
+[row.comparison.group.means]
+s_512000_nbm_own = ["s1_480000_nbm_own", "s1_496000_nbm_own", "s1_512000_nbm_own", "s2_480000_nbm_own", "s2_496000_nbm_own", "s2_512000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-both", "s1_480000", "s1_496000", "s1_512000", "s2_480000", "s2_496000", "s2_512000"]
+of = "s_512000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_512000_nbm_own = ["s1_480000_nbm_own", "s1_496000_nbm_own", "s1_512000_nbm_own", "s2_480000_nbm_own", "s2_496000_nbm_own", "s2_512000_nbm_own"]
+
+[[row]]
+name = "a new turbine from 47 hours"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps", "trees-both-history", "c471_480000", "c471_496000", "c471_512000", "c472_480000", "c472_496000", "c472_512000"]
+of = "c47_512000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both"]
+[row.comparison.group.means]
+c47_512000_nbm = ["c471_480000_nbm", "c471_496000_nbm", "c471_512000_nbm", "c472_480000_nbm", "c472_496000_nbm", "c472_512000_nbm"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-both", "c471_480000", "c471_496000", "c471_512000", "c472_480000", "c472_496000", "c472_512000"]
+of = "c47_512000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both"]
+[row.comparison.group.means]
+c47_512000_nbm = ["c471_480000_nbm", "c471_496000_nbm", "c471_512000_nbm", "c472_480000_nbm", "c472_496000_nbm", "c472_512000_nbm"]
+
+[[row]]
+name = "a new farm of the same maker"
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+
+[[row]]
+name = "a farm of another maker read as new"
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from the start"
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "s1_352000", "s1_368000", "s1_384000", "s2_352000", "s2_368000", "s2_384000"]
+of = "s_384000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_384000_nbm_own = ["s1_352000_nbm_own", "s1_368000_nbm_own", "s1_384000_nbm_own", "s2_352000_nbm_own", "s2_368000_nbm_own", "s2_384000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from 47 hours"
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "c471_352000", "c471_368000", "c471_384000", "c472_352000", "c472_368000", "c472_384000"]
+of = "c47_384000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k"]
+[row.comparison.group.means]
+c47_384000_nbm = ["c471_352000_nbm", "c471_368000_nbm", "c471_384000_nbm", "c472_352000_nbm", "c472_368000_nbm", "c472_384000_nbm"]
+
+[[row]]
+name = "a new farm of the same maker, at 128,000 steps, beside"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_96000", "o1_112000", "o1_128000", "o2_96000", "o2_112000", "o2_128000"]
+of = "o_128000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_128000_nbm_own = ["o1_96000_nbm_own", "o1_112000_nbm_own", "o1_128000_nbm_own", "o2_96000_nbm_own", "o2_112000_nbm_own", "o2_128000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_96000", "o1_112000", "o1_128000", "o2_96000", "o2_112000", "o2_128000"]
+of = "o_128000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_128000_nbm_own = ["o1_96000_nbm_own", "o1_112000_nbm_own", "o1_128000_nbm_own", "o2_96000_nbm_own", "o2_112000_nbm_own", "o2_128000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_96000", "o1_112000", "o1_128000", "o2_96000", "o2_112000", "o2_128000"]
+of = "o_128000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_128000_nbm_own = ["o1_96000_nbm_own", "o1_112000_nbm_own", "o1_128000_nbm_own", "o2_96000_nbm_own", "o2_112000_nbm_own", "o2_128000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_96000", "o1_112000", "o1_128000", "o2_96000", "o2_112000", "o2_128000"]
+of = "o_128000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_128000_nbm_own = ["o1_96000_nbm_own", "o1_112000_nbm_own", "o1_128000_nbm_own", "o2_96000_nbm_own", "o2_112000_nbm_own", "o2_128000_nbm_own"]
+
+[[row]]
+name = "a farm of another maker read as new, the mean of six, beside"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_8000", "w1_16000", "w1_24000", "w2_8000", "w2_16000", "w2_24000"]
+of = "w_24000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_24000_nbm_own = ["w1_8000_nbm_own", "w1_16000_nbm_own", "w1_24000_nbm_own", "w2_8000_nbm_own", "w2_16000_nbm_own", "w2_24000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_8000", "w1_16000", "w1_24000", "w2_8000", "w2_16000", "w2_24000"]
+of = "w_24000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_24000_nbm_own = ["w1_8000_nbm_own", "w1_16000_nbm_own", "w1_24000_nbm_own", "w2_8000_nbm_own", "w2_16000_nbm_own", "w2_24000_nbm_own"]
+
+[[row]]
+name = "a new farm of the same maker, the turbines read before"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-known/kelmarsh"
+cells = "data/report/l60c/cells/known"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-known/penmanshiel"
+cells = "data/report/l60c/cells/known"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-known/kelmarsh"
+cells = "data/report/l60c/cells/known"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-known/penmanshiel"
+cells = "data/report/l60c/cells/known"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+
+[[row]]
+name = "a farm of another maker read as new, the turbines read before"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-known/hill_of_towie"
+cells = "data/report/l60c/cells/known"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-known/hill_of_towie"
+cells = "data/report/l60c/cells/known"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine from the start, the starts of 2023"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps", "trees-both-history", "s1_480000", "s1_496000", "s1_512000", "s2_480000", "s2_496000", "s2_512000"]
+of = "s_512000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_both_offset", "fleet_nbm_trees_until2023_both_ridge", "fleet_nbm_trees_until2023_both_boosted"]
+[row.comparison.group.means]
+s_512000_nbm_own = ["s1_480000_nbm_own", "s1_496000_nbm_own", "s1_512000_nbm_own", "s2_480000_nbm_own", "s2_496000_nbm_own", "s2_512000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-both", "s1_480000", "s1_496000", "s1_512000", "s2_480000", "s2_496000", "s2_512000"]
+of = "s_512000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_512000_nbm_own = ["s1_480000_nbm_own", "s1_496000_nbm_own", "s1_512000_nbm_own", "s2_480000_nbm_own", "s2_496000_nbm_own", "s2_512000_nbm_own"]
+
+[[row]]
+name = "a new turbine from 47 hours, the starts of 2023"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps", "trees-both-history", "c471_480000", "c471_496000", "c471_512000", "c472_480000", "c472_496000", "c472_512000"]
+of = "c47_512000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both"]
+[row.comparison.group.means]
+c47_512000_nbm = ["c471_480000_nbm", "c471_496000_nbm", "c471_512000_nbm", "c472_480000_nbm", "c472_496000_nbm", "c472_512000_nbm"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-both", "c471_480000", "c471_496000", "c471_512000", "c472_480000", "c472_496000", "c472_512000"]
+of = "c47_512000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both"]
+[row.comparison.group.means]
+c47_512000_nbm = ["c471_480000_nbm", "c471_496000_nbm", "c471_512000_nbm", "c472_480000_nbm", "c472_496000_nbm", "c472_512000_nbm"]
+
+[[row]]
+name = "a new farm of the same maker, the starts of 2023"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+
+[[row]]
+name = "a farm of another maker read as new, the starts of 2023"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from the start, the starts of 2023"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "s1_352000", "s1_368000", "s1_384000", "s2_352000", "s2_368000", "s2_384000"]
+of = "s_384000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_384000_nbm_own = ["s1_352000_nbm_own", "s1_368000_nbm_own", "s1_384000_nbm_own", "s2_352000_nbm_own", "s2_368000_nbm_own", "s2_384000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from 47 hours, the starts of 2023"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2023"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "c471_352000", "c471_368000", "c471_384000", "c472_352000", "c472_368000", "c472_384000"]
+of = "c47_384000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k"]
+[row.comparison.group.means]
+c47_384000_nbm = ["c471_352000_nbm", "c471_368000_nbm", "c471_384000_nbm", "c472_352000_nbm", "c472_368000_nbm", "c472_384000_nbm"]
+
+[[row]]
+name = "a new turbine from the start, the starts of 2024"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps", "trees-both-history", "s1_480000", "s1_496000", "s1_512000", "s2_480000", "s2_496000", "s2_512000"]
+of = "s_512000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_both_offset", "fleet_nbm_trees_until2023_both_ridge", "fleet_nbm_trees_until2023_both_boosted"]
+[row.comparison.group.means]
+s_512000_nbm_own = ["s1_480000_nbm_own", "s1_496000_nbm_own", "s1_512000_nbm_own", "s2_480000_nbm_own", "s2_496000_nbm_own", "s2_512000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-both", "s1_480000", "s1_496000", "s1_512000", "s2_480000", "s2_496000", "s2_512000"]
+of = "s_512000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_512000_nbm_own = ["s1_480000_nbm_own", "s1_496000_nbm_own", "s1_512000_nbm_own", "s2_480000_nbm_own", "s2_496000_nbm_own", "s2_512000_nbm_own"]
+
+[[row]]
+name = "a new turbine from 47 hours, the starts of 2024"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps", "trees-both-history", "c471_480000", "c471_496000", "c471_512000", "c472_480000", "c472_496000", "c472_512000"]
+of = "c47_512000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both"]
+[row.comparison.group.means]
+c47_512000_nbm = ["c471_480000_nbm", "c471_496000_nbm", "c471_512000_nbm", "c472_480000_nbm", "c472_496000_nbm", "c472_512000_nbm"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-both", "c471_480000", "c471_496000", "c471_512000", "c472_480000", "c472_496000", "c472_512000"]
+of = "c47_512000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_both"]
+[row.comparison.group.means]
+c47_512000_nbm = ["c471_480000_nbm", "c471_496000_nbm", "c471_512000_nbm", "c472_480000_nbm", "c472_496000_nbm", "c472_512000_nbm"]
+
+[[row]]
+name = "a new farm of the same maker, the starts of 2024"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023", "other_farm_nbm_trees_until2023_offset", "other_farm_nbm_trees_until2023_ridge", "other_farm_nbm_trees_until2023_boosted"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "kelmarsh"
+hourly = "data/report/l60c/hourly-held/kelmarsh"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+[[row.comparison.group]]
+farm = "penmanshiel"
+hourly = "data/report/l60c/hourly-held/penmanshiel"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "local", "chronos2", "trees-other-history", "o1_224000", "o1_240000", "o1_256000", "o2_224000", "o2_240000", "o2_256000"]
+of = "o_256000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+o_256000_nbm_own = ["o1_224000_nbm_own", "o1_240000_nbm_own", "o1_256000_nbm_own", "o2_224000_nbm_own", "o2_240000_nbm_own", "o2_256000_nbm_own"]
+
+[[row]]
+name = "a farm of another maker read as new, the starts of 2024"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from the start, the starts of 2024"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "s1_352000", "s1_368000", "s1_384000", "s2_352000", "s2_368000", "s2_384000"]
+of = "s_384000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_384000_nbm_own = ["s1_352000_nbm_own", "s1_368000_nbm_own", "s1_384000_nbm_own", "s2_352000_nbm_own", "s2_368000_nbm_own", "s2_384000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from 47 hours, the starts of 2024"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-2024"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "c471_352000", "c471_368000", "c471_384000", "c472_352000", "c472_368000", "c472_384000"]
+of = "c47_384000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k"]
+[row.comparison.group.means]
+c47_384000_nbm = ["c471_352000_nbm", "c471_368000_nbm", "c471_384000_nbm", "c472_352000_nbm", "c472_368000_nbm", "c472_384000_nbm"]
+
+[[row]]
+name = "a farm of another maker read as new, the starts within the works on a turbine's blades"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from the start, the starts within the works on a turbine's blades"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "s1_352000", "s1_368000", "s1_384000", "s2_352000", "s2_368000", "s2_384000"]
+of = "s_384000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_384000_nbm_own = ["s1_352000_nbm_own", "s1_368000_nbm_own", "s1_384000_nbm_own", "s2_352000_nbm_own", "s2_368000_nbm_own", "s2_384000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from 47 hours, the starts within the works on a turbine's blades"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "c471_352000", "c471_368000", "c471_384000", "c472_352000", "c472_368000", "c472_384000"]
+of = "c47_384000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k"]
+[row.comparison.group.means]
+c47_384000_nbm = ["c471_352000_nbm", "c471_368000_nbm", "c471_384000_nbm", "c472_352000_nbm", "c472_368000_nbm", "c472_384000_nbm"]
+
+[[row]]
+name = "a farm of another maker read as new, the same starts on the turbines whose works had ended"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works-beside"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works-beside"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from the start, the same starts on the turbines whose works had ended"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works-beside"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "s1_352000", "s1_368000", "s1_384000", "s2_352000", "s2_368000", "s2_384000"]
+of = "s_384000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_384000_nbm_own = ["s1_352000_nbm_own", "s1_368000_nbm_own", "s1_384000_nbm_own", "s2_352000_nbm_own", "s2_368000_nbm_own", "s2_384000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from 47 hours, the same starts on the turbines whose works had ended"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-works-beside"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "c471_352000", "c471_368000", "c471_384000", "c472_352000", "c472_368000", "c472_384000"]
+of = "c47_384000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k"]
+[row.comparison.group.means]
+c47_384000_nbm = ["c471_352000_nbm", "c471_368000_nbm", "c471_384000_nbm", "c472_352000_nbm", "c472_368000_nbm", "c472_384000_nbm"]
+
+[[row]]
+name = "a farm of another maker read as new, the starts within the tuning campaign"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from the start, the starts within the tuning campaign"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "s1_352000", "s1_368000", "s1_384000", "s2_352000", "s2_368000", "s2_384000"]
+of = "s_384000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_384000_nbm_own = ["s1_352000_nbm_own", "s1_368000_nbm_own", "s1_384000_nbm_own", "s2_352000_nbm_own", "s2_368000_nbm_own", "s2_384000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from 47 hours, the starts within the tuning campaign"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "c471_352000", "c471_368000", "c471_384000", "c472_352000", "c472_368000", "c472_384000"]
+of = "c47_384000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k"]
+[row.comparison.group.means]
+c47_384000_nbm = ["c471_352000_nbm", "c471_368000_nbm", "c471_384000_nbm", "c472_352000_nbm", "c472_368000_nbm", "c472_384000_nbm"]
+
+[[row]]
+name = "a farm of another maker read as new, the same starts on the turbines out of the tuning campaign"
+verdict = false
+[[row.comparison]]
+name = "against the best answer that reads no turbine of the farm"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign-beside"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["last_hour", "median_of_history", "same_phase", "auto_ets", "auto_arima", "auto_theta", "seasonal_naive", "auto_ets_flat", "auto_arima_flat", "auto_theta_flat", "ridge", "window_ridge", "local_nbm_arx", "nbm_ridge", "other_farm_nbm_trees_until2023_p", "other_farm_nbm_trees_until2023_p_offset", "other_farm_nbm_trees_until2023_p_ridge", "other_farm_nbm_trees_until2023_p_boosted", "other_farm_nbm_trees_until2023_k", "other_farm_nbm_trees_until2023_k_offset", "other_farm_nbm_trees_until2023_k_ridge", "other_farm_nbm_trees_until2023_k_boosted", "other_farm_nbm_trees_until2023_kp", "other_farm_nbm_trees_until2023_kp_offset", "other_farm_nbm_trees_until2023_kp_ridge", "other_farm_nbm_trees_until2023_kp_boosted"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+[[row.comparison]]
+name = "against the zero-shot model"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign-beside"
+kinds = ["answers", "local", "chronos2", "trees-from-p", "trees-from-k", "trees-from-kp", "w1_16000", "w2_16000"]
+of = "w_16000_nbm_own"
+against = ["chronos2_nbm_own"]
+[row.comparison.group.means]
+w_16000_nbm_own = ["w1_16000_nbm_own", "w2_16000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from the start, the same starts on the turbines out of the tuning campaign"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned or with the turbine's history"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign-beside"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "s1_352000", "s1_368000", "s1_384000", "s2_352000", "s2_368000", "s2_384000"]
+of = "s_384000_nbm_own"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k", "fleet_nbm_trees_until2023_offset", "fleet_nbm_trees_until2023_ridge", "fleet_nbm_trees_until2023_boosted", "fleet_nbm_trees_until2023_gaps_offset", "fleet_nbm_trees_until2023_gaps_ridge", "fleet_nbm_trees_until2023_gaps_boosted"]
+[row.comparison.group.means]
+s_384000_nbm_own = ["s1_352000_nbm_own", "s1_368000_nbm_own", "s1_384000_nbm_own", "s2_352000_nbm_own", "s2_368000_nbm_own", "s2_384000_nbm_own"]
+
+[[row]]
+name = "a new turbine of the other maker's farm from 47 hours, the same starts on the turbines out of the tuning campaign"
+verdict = false
+[[row.comparison]]
+name = "against the farm's trees, tuned"
+[[row.comparison.group]]
+farm = "hill_of_towie"
+hourly = "data/report/l60c/hourly-held/hill_of_towie"
+cells = "data/report/l60c/cells/held-campaign-beside"
+kinds = ["answers", "chronos2", "trees-history", "trees-slow", "trees-gaps-history", "trees-beside-p", "trees-beside-k", "c471_352000", "c471_368000", "c471_384000", "c472_352000", "c472_368000", "c472_384000"]
+of = "c47_384000_nbm"
+against = ["fleet_nbm_trees_until2023", "fleet_nbm_trees_until2023_slow", "fleet_nbm_trees_until2023_gaps", "fleet_nbm_trees_until2023_beside_p", "fleet_nbm_trees_until2023_beside_k"]
+[row.comparison.group.means]
+c47_384000_nbm = ["c471_352000_nbm", "c471_368000_nbm", "c471_384000_nbm", "c472_352000_nbm", "c472_368000_nbm", "c472_384000_nbm"]

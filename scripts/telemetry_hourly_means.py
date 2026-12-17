@@ -14,6 +14,10 @@ where every channel of the corpus is each system's, as a farm's turbines share t
     uv run --env-file .env.r2 scripts/telemetry_hourly_means.py --manifest KEY CHECKSUM \\
         --system ESA-Mission2 [--shared-channels] [--frozen UNITS.txt] --out DIR
 
+A wind farm's turbine held unread, and any turbine's hours of the years held unread, are written
+only behind the door of their one reading (``--opened-by COMMIT``, ``fleet_held_out.py``), into
+a directory that then names the declaration and holds those years alone.
+
 Writes ``DIR/hourly-<system>.npz`` (``hours``, the hour since the corpus's origin each row
 starts in; ``channels``, the names; ``means`` per hour and channel, NaN where it read nothing;
 ``counts``) and ``DIR/hourly-<system>.json``: the manifest, the months left out and the
@@ -24,12 +28,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
+
+# Run from anywhere: the sibling script modules live in this directory's package at the root.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.fleet_held_out import HeldUnreadError, mark, opened, record  # noqa: E402
+from scripts.fleet_hours import HELD_UNREAD, HELD_UNTIL, READ_UNTIL  # noqa: E402
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
@@ -106,6 +118,40 @@ def system_columns(
     return {channel_id: column for column, channel_id in enumerate(own)}
 
 
+# The corpora whose turbines and years are held unread for one reading.
+FLEET_FARMS = ("kelmarsh", "penmanshiel")
+
+
+def behind_the_door(
+    corpus: str, system: str, months: Iterable[str], *, opened_by: str | None
+) -> bool:
+    """Whether a system's months are written behind the door of what is held unread.
+
+    ``months`` are the months of the units read, ``YYYY-MM``. Asked before a block is read.
+
+    Raises:
+        HeldUnreadError: If a farm's turbine held unread or a month of the years held unread
+            is asked for with no door; or, behind the door, a month outside those years.
+    """
+    if corpus not in FLEET_FARMS:
+        if opened_by:
+            raise HeldUnreadError(f"{corpus} holds nothing behind the door")
+        return False
+    first, until = READ_UNTIL.isoformat()[:7], HELD_UNTIL.isoformat()[:7]
+    read = sorted(months)
+    if not opened_by:
+        if system in HELD_UNREAD:
+            raise HeldUnreadError(f"{corpus}'s turbine {system} is held unread")
+        if read and read[-1] >= first:
+            raise HeldUnreadError(f"{corpus}'s turbine {system} holds months held unread")
+        return False
+    if not read or read[0] < first or read[-1] >= until:
+        raise HeldUnreadError(
+            f"behind the door {system}'s months lie in the years held unread alone"
+        )
+    return True
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads the store
     from emblema.config.settings import Settings
     from emblema.entrypoints.configured import configured_store
@@ -118,6 +164,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument("--system", "--mission", dest="system", required=True)
     parser.add_argument("--shared-channels", action="store_true")
     parser.add_argument("--frozen", type=Path, help="units never read, one per line")
+    parser.add_argument("--opened-by", metavar="COMMIT", help="the held-out reading's door")
     parser.add_argument("--out", type=Path, required=True)
     arguments = parser.parse_args(argv)
 
@@ -126,7 +173,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     manifest = blocks.manifest_of(
         ArtifactRef(arguments.manifest[0], Checksum.parse(arguments.manifest[1]))
     )
-    block = blocks.block_of(manifest)
     frozen = set(arguments.frozen.read_text().split()) if arguments.frozen is not None else set()
     read = [
         index
@@ -135,6 +181,17 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     ]
     if not read:
         raise SystemExit(f"the publication holds no month of {arguments.system} to read")
+    try:
+        held = behind_the_door(
+            manifest.corpus,
+            arguments.system,
+            (manifest.units[index].partition("/")[2] for index in read),
+            opened_by=arguments.opened_by,
+        )
+        opening = opened(arguments.opened_by) if held else None
+    except HeldUnreadError as refusal:
+        raise SystemExit(str(refusal)) from refusal
+    block = blocks.block_of(manifest)
     columns = system_columns(
         ((c.channel_id, c.corpus, c.channel) for c in manifest.channels),
         manifest.corpus,
@@ -152,6 +209,18 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     )
     names = {c.channel_id: c.channel for c in manifest.channels}
     arguments.out.mkdir(parents=True, exist_ok=True)
+    if opening is not None:
+        mark(arguments.out, opening)
+        record(
+            opening,
+            {
+                "purpose": "hours",
+                "farm": manifest.corpus,
+                "turbine": arguments.system,
+                "months": len(read),
+                "hours": int(hours.size),
+            },
+        )
     np.savez(
         arguments.out / f"hourly-{arguments.system}.npz",
         hours=hours,
