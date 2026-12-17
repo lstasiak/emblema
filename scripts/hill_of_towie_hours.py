@@ -27,6 +27,15 @@ which each turbine's ``hourly-<turbine>.json`` names with its digest; ``values.c
 channel, what was read, what was removed and how the kept readings are scored. A turbine held
 unread shares its files with the others: its rows are dropped by station while they are still
 text, and no archive of a year held unread is opened.
+
+    uv run scripts/hill_of_towie_hours.py hours --root data/raw/hill_of_towie --out DIR \
+        --held unread|read --opened-by COMMIT --statistics FILE DIGEST
+
+``hours --held`` is the one reading of the years held unread, behind its door
+(``fleet_held_out.py``): 2023 and 2024 of the turbines held unread, or of those read, in the
+scores the file of statistics of the reading before holds, which must be the one the digest
+names; nothing is fitted. A turbine held unread is read from 2023 alone, its years before never,
+and no archive from 2025 on is opened. Of the values it writes counts alone.
 """
 
 from __future__ import annotations
@@ -57,7 +66,14 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from emblema.catalog.domain.channels.channel_statistics import ChannelStatistics  # noqa: E402
 from emblema.catalog.domain.channels.normalisation import Normalisation  # noqa: E402
-from scripts.fleet_hours import ORIGIN, READ_UNTIL, SIEMENS, hour_of  # noqa: E402
+from scripts.fleet_held_out import (  # noqa: E402
+    HeldUnreadError,
+    Opening,
+    mark,
+    opened,
+    record,
+)
+from scripts.fleet_hours import HELD_UNTIL, ORIGIN, READ_UNTIL, SIEMENS, hour_of  # noqa: E402
 from scripts.wind_fleet_audit import BOUND, PHYSICAL_RANGES, held_out, write  # noqa: E402
 
 Floats = NDArray[np.float64]
@@ -101,13 +117,41 @@ UNIT_OF = {
 MEMBER = re.compile(r"(?P<table>tbl[A-Za-z]+)_(?P<year>\d{4})_(?P<month>\d{2})\.csv")
 
 
-class HeldUnreadError(ValueError):
-    """A table of a year held unread was asked for."""
-
-
 def held_unread() -> frozenset[str]:
     """The turbines no reading opens: the first half of the farm in the seeded order."""
     return frozenset(held_out(FARM, TURBINES, len(TURBINES) // 2, SEED))
+
+
+@dataclass(frozen=True)
+class Reach:
+    """The turbines and the days a reading of the farm's files takes.
+
+    Invariant: without an opening, turbines not held unread and days before the years held
+    unread; a turbine held unread from those years on alone; no day from their end on.
+    """
+
+    turbines: tuple[str, ...]
+    first: date = ORIGIN
+    until: date = READ_UNTIL
+    opening: Opening | None = None
+
+    def __post_init__(self) -> None:
+        if not ORIGIN <= self.first < self.until:
+            raise ValueError(f"a reading runs from a day to a later one, not {self.first} on")
+        held = sorted(held_unread().intersection(self.turbines))
+        if self.opening is None and (held or self.until > READ_UNTIL):
+            raise HeldUnreadError(
+                f"turbines {held} and days to {self.until} are read behind the door alone"
+            )
+        if held and self.first < READ_UNTIL:
+            raise HeldUnreadError(f"turbines {held} are never read before {READ_UNTIL}")
+        if self.until > HELD_UNTIL:
+            raise HeldUnreadError(f"no day from {HELD_UNTIL} on is read")
+
+    @property
+    def stations(self) -> dict[int, str]:
+        """The stations the reading keeps, with their turbines."""
+        return {station_of(turbine): turbine for turbine in self.turbines}
 
 
 def station_of(turbine: str) -> int:
@@ -311,32 +355,35 @@ def slot_of(day: date) -> int:
     return hour_of(day) * SLOTS_PER_HOUR
 
 
-def stations_read() -> dict[int, str]:
-    """The stations a reading reads, with their turbines: those not held unread."""
+def read_reach() -> Reach:
+    """What a reading takes with no door: the turbines not held unread, before the years held."""
     held = held_unread()
-    return {station_of(turbine): turbine for turbine in TURBINES if turbine not in held}
+    return Reach(tuple(turbine for turbine in TURBINES if turbine not in held))
 
 
-def member_of(table: str, year: int, month: int) -> tuple[str, str]:
+def member_of(table: str, year: int, month: int, reach: Reach) -> tuple[str, str]:
     """The archive a table's month lies in and the file's name there.
 
-    The one way a reading comes to a file, so that none of a year held unread is opened.
+    The one way a reading comes to a file, so that none of a year held unread is opened but
+    by a reach its door gave.
 
     Raises:
-        HeldUnreadError: If the month lies in the years held unread.
+        HeldUnreadError: If the month lies in years the reach does not take.
     """
-    if date(year, month, 1) >= READ_UNTIL:
+    if date(year, month, 1) >= reach.until:
         raise HeldUnreadError(f"{table} of {year}-{month:02d} is held unread")
     return f"{year}.zip", f"{table}_{year}_{month:02d}.csv"
 
 
-def read_month(root: Path, table: str, year: int, month: int) -> tuple[Ints, Ints, Floats] | None:
-    """A table's month for the turbines read: stations, ten-minute slots and the table's channels.
+def read_month(
+    root: Path, table: str, year: int, month: int, reach: Reach
+) -> tuple[Ints, Ints, Floats] | None:
+    """A table's month for the reach's turbines: stations, ten-minute slots, the table's channels.
 
     A row's slot is the ten minutes it starts in, counted from the axis's origin. The rows of a
-    station held unread, and those starting before the origin or in the years held unread, are
-    dropped while every value is still text; only what is left is made a number. ``None`` where
-    the archive holds no such month.
+    station the reach does not take, and those starting outside its days, are dropped while
+    every value is still text; only what is left is made a number. ``None`` where the archive
+    holds no such month.
 
     Raises:
         ValueError: If a stamp is off the ten-minute grid or a station holds an instant twice.
@@ -345,11 +392,12 @@ def read_month(root: Path, table: str, year: int, month: int) -> tuple[Ints, Int
     import pyarrow.compute as pc
     import pyarrow.csv as pcsv
 
-    archive_name, member = member_of(table, year, month)
+    archive_name, member = member_of(table, year, month, reach)
     columns = [channel for channel in SIEMENS.channels if TABLE_OF[channel] == table]
-    read = np.asarray(sorted(stations_read()), dtype=np.int64)
+    read = np.asarray(sorted(reach.stations), dtype=np.int64)
     origin = int(np.datetime64(ORIGIN, "s").astype(np.int64))
-    until = origin + slot_of(READ_UNTIL) * PERIOD_SECONDS
+    first = origin + slot_of(reach.first) * PERIOD_SECONDS
+    until = origin + slot_of(reach.until) * PERIOD_SECONDS
     stations: list[Ints] = []
     starts: list[Ints] = []
     values: list[Floats] = []
@@ -361,7 +409,7 @@ def read_month(root: Path, table: str, year: int, month: int) -> tuple[Ints, Int
                 station = batch.column(STATION).to_numpy(zero_copy_only=False)
                 stamp = batch.column(TIME).to_numpy(zero_copy_only=False).astype("int64")
                 start = stamp - PERIOD_SECONDS
-                kept = np.isin(station, read) & (start >= origin) & (start < until)
+                kept = np.isin(station, read) & (start >= first) & (start < until)
                 if not kept.any():
                     continue
                 rows = batch.filter(pa.array(kept))
@@ -386,11 +434,11 @@ def read_month(root: Path, table: str, year: int, month: int) -> tuple[Ints, Int
     return filed, slots, np.concatenate(values)
 
 
-def assembled(root: Path, workers: int) -> tuple[dict[str, Floats], int]:
-    """Each turbine read as ``[ten-minute slots, channels]``, and the months read.
+def assembled(root: Path, workers: int, reach: Reach) -> tuple[dict[str, Floats], int]:
+    """Each of the reach's turbines as ``[ten-minute slots, channels]``, and the months read.
 
-    The tables are joined by station and slot. The row that ends one month's file starts the
-    next one's; where both hold a channel they must agree.
+    The slots run from the reach's first day. The tables are joined by station and slot. The row
+    that ends one month's file starts the next one's; where both hold a channel they must agree.
 
     Raises:
         ValueError: If two files give one station's slot two values of a channel.
@@ -398,20 +446,26 @@ def assembled(root: Path, workers: int) -> tuple[dict[str, Floats], int]:
     years = sorted(
         int(path.stem)
         for path in root.iterdir()
-        if ARCHIVE.fullmatch(path.name) and ORIGIN.year <= int(path.stem) < READ_UNTIL.year
+        if ARCHIVE.fullmatch(path.name)
+        and reach.first.year <= int(path.stem)
+        and date(int(path.stem), 1, 1) < reach.until
     )
     months = [(table, year, m) for year in years for m in range(1, 13) for table in TABLES_READ]
-    turbines = stations_read()
+    if not months:
+        raise ValueError(f"{root} holds no archive of {reach.first} to {reach.until}")
+    turbines = reach.stations
+    begun = slot_of(reach.first)
     out = {
-        turbine: np.full((slot_of(READ_UNTIL), len(SIEMENS.channels)), np.nan)
+        turbine: np.full((slot_of(reach.until) - begun, len(SIEMENS.channels)), np.nan)
         for turbine in turbines.values()
     }
     read = 0
     with ProcessPoolExecutor(max_workers=workers) as pool:
         tables = zip(*months, strict=True)
-        for (table, year, month), found in zip(
-            months, pool.map(read_month, itertools.repeat(root), *tables), strict=True
-        ):
+        found_months = pool.map(
+            read_month, itertools.repeat(root), *tables, itertools.repeat(reach)
+        )
+        for (table, year, month), found in zip(months, found_months, strict=True):
             if found is None:
                 continue
             read += 1
@@ -419,7 +473,7 @@ def assembled(root: Path, workers: int) -> tuple[dict[str, Floats], int]:
             columns = [i for i, c in enumerate(SIEMENS.channels) if TABLE_OF[c] == table]
             for station, turbine in turbines.items():
                 own = stations == station
-                at = np.ix_(slots[own], columns)
+                at = np.ix_(slots[own] - begun, columns)
                 before, now = out[turbine][at], values[own]
                 both = np.isfinite(before) & np.isfinite(now)
                 if (before[both] != now[both]).any():
@@ -503,16 +557,117 @@ def hourly(scores: Floats) -> tuple[Ints, NDArray[np.float32], NDArray[np.int32]
     return np.flatnonzero(held), means[held].astype(np.float32), counts[held].astype(np.int32)
 
 
-def hours(root: Path, out: Path, workers: int) -> None:
-    """Write the turbines read as hourly means in their channels' scores, and what was read."""
-    every, months = assembled(root, workers)
-    # A turbine with no reading before the years held unread has nothing to be read as.
+def statistics_in(stated: Mapping[str, Any]) -> dict[str, ChannelStatistics]:
+    """Each channel's statistics as a file of statistics states them."""
+    return {
+        channel: ChannelStatistics(
+            count=found["count"],
+            mean=found["mean"],
+            std=found["std"],
+            normalisation=Normalisation.ROBUST,
+            median=found["median"],
+            mad=found["mad"],
+            bound=stated["bound"],
+            floor=stated["floor"],
+        )
+        for channel, found in stated["channels"].items()
+    }
+
+
+def adopted(statistics: Path, digest: str) -> tuple[list[ChannelStatistics], bytes]:
+    """The statistics an earlier reading fitted, in the layout's order, and the file's bytes.
+
+    Raises:
+        ValueError: If the file is not the one the digest names, or scores no channel read.
+    """
+    data = statistics.read_bytes()
+    found = f"sha256:{hashlib.sha256(data).hexdigest()}"
+    if found != digest:
+        raise ValueError(f"{statistics} is {found}, not the {digest} named")
+    scores = statistics_in(json.loads(data))
+    missing = [channel for channel in SIEMENS.channels if channel not in scores]
+    if missing:
+        raise ValueError(f"{statistics} scores no {missing}")
+    return [scores[channel] for channel in SIEMENS.channels], data
+
+
+@dataclass(frozen=True)
+class Tally:
+    """What a reading's values came to, per channel of the layout."""
+
+    kept: Ints
+    bounded: Ints
+    lowest: Floats
+    highest: Floats
+    hours: int
+
+
+def written_turbines(
+    out: Path,
+    readings: Mapping[str, Floats],
+    statistics: Sequence[ChannelStatistics],
+    digest: str,
+    reach: Reach,
+) -> Tally:
+    """Write each turbine's hourly means in its channels' scores, and tell what they came to."""
+    kept = np.zeros(len(SIEMENS.channels), dtype=np.int64)
+    bounded = np.zeros(len(SIEMENS.channels), dtype=np.int64)
+    lowest = np.full(len(SIEMENS.channels), np.inf)
+    highest = np.full(len(SIEMENS.channels), -np.inf)
+    stations = {turbine: station for station, turbine in reach.stations.items()}
+    total = 0
+    for turbine, values in readings.items():
+        scores = scored(values, statistics)
+        kept += np.isfinite(values).sum(axis=0)
+        bounded += (np.abs(scores) >= BOUND).sum(axis=0)
+        lowest = np.fmin(lowest, np.fmin.reduce(values, axis=0))
+        highest = np.fmax(highest, np.fmax.reduce(values, axis=0))
+        held, means, counts = hourly(scores)
+        total += len(held)
+        np.savez(
+            out / f"hourly-{turbine}.npz",
+            hours=held + hour_of(reach.first),
+            channels=np.asarray(SIEMENS.channels),
+            means=means,
+            counts=counts,
+        )
+        (out / f"hourly-{turbine}.json").write_text(
+            json.dumps(
+                {
+                    "statistics": ["statistics.json", digest],
+                    "corpus": "hill_of_towie",
+                    "system": turbine,
+                    "station": stations[turbine],
+                    "hours": len(held),
+                    "channels": len(SIEMENS.channels),
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        print(f"{turbine}: {len(held):,} hours", flush=True)
+    return Tally(kept, bounded, lowest, highest, total)
+
+
+def cleaned_readings(
+    every: Mapping[str, Floats],
+) -> tuple[dict[str, Floats], Ints, Ints]:
+    """The turbines that hold a reading, cleaned, and the readings removed below and above."""
+    # A turbine with no reading in the days read has nothing to be read as.
     readings = {turbine: values for turbine, values in every.items() if np.isfinite(values).any()}
     below = np.zeros(len(SIEMENS.channels), dtype=np.int64)
     above = np.zeros(len(SIEMENS.channels), dtype=np.int64)
     for turbine, values in readings.items():
         readings[turbine], under, over = cleaned(values)
         below, above = below + under, above + over
+    return readings, below, above
+
+
+def hours(root: Path, out: Path, workers: int) -> None:
+    """Write the turbines read as hourly means in their channels' scores, and what was read."""
+    reach = read_reach()
+    every, months = assembled(root, workers, reach)
+    readings, below, above = cleaned_readings(every)
     statistics = fitted(readings)
     out.mkdir(parents=True, exist_ok=True)
     stated = {
@@ -537,59 +692,90 @@ def hours(root: Path, out: Path, workers: int) -> None:
     written = json.dumps(stated, indent=2) + "\n"
     (out / "statistics.json").write_text(written)
     digest = f"sha256:{hashlib.sha256(written.encode()).hexdigest()}"
-    kept = np.zeros(len(SIEMENS.channels), dtype=np.int64)
-    bounded = np.zeros(len(SIEMENS.channels), dtype=np.int64)
-    lowest = np.full(len(SIEMENS.channels), np.inf)
-    highest = np.full(len(SIEMENS.channels), -np.inf)
-    stations = {turbine: station for station, turbine in stations_read().items()}
-    for turbine, values in readings.items():
-        scores = scored(values, statistics)
-        kept += np.isfinite(values).sum(axis=0)
-        bounded += (np.abs(scores) >= BOUND).sum(axis=0)
-        lowest = np.fmin(lowest, np.fmin.reduce(values, axis=0))
-        highest = np.fmax(highest, np.fmax.reduce(values, axis=0))
-        held, means, counts = hourly(scores)
-        np.savez(
-            out / f"hourly-{turbine}.npz",
-            hours=held,
-            channels=np.asarray(SIEMENS.channels),
-            means=means,
-            counts=counts,
-        )
-        (out / f"hourly-{turbine}.json").write_text(
-            json.dumps(
-                {
-                    "statistics": ["statistics.json", digest],
-                    "corpus": "hill_of_towie",
-                    "system": turbine,
-                    "station": stations[turbine],
-                    "hours": len(held),
-                    "channels": len(SIEMENS.channels),
-                },
-                indent=2,
-            )
-            + "\n"
-        )
-        print(f"{turbine}: {len(held):,} hours", flush=True)
+    tally = written_turbines(out, readings, statistics, digest, reach)
     centres = [s.denormalise(0.0) for s in statistics]
     write(
         out / "values.csv",
         [
             {
                 "channel": channel,
-                "readings": int(kept[i] + below[i] + above[i]),
+                "readings": int(tally.kept[i] + below[i] + above[i]),
                 "removed_below": int(below[i]),
                 "removed_above": int(above[i]),
-                "lowest_kept": float(lowest[i]),
-                "highest_kept": float(highest[i]),
+                "lowest_kept": float(tally.lowest[i]),
+                "highest_kept": float(tally.highest[i]),
                 "fitted_on": s.count,
                 "median": s.median,
                 "deviation": s.denormalise(1.0) - centres[i],
                 "standard_deviation": s.std,
-                "at_the_bound": int(bounded[i]),
+                "at_the_bound": int(tally.bounded[i]),
             }
             for i, (channel, s) in enumerate(zip(SIEMENS.channels, statistics, strict=True))
         ],
+    )
+
+
+def adopted_hours(
+    root: Path, out: Path, workers: int, reach: Reach, statistics: Path, digest: str
+) -> Tally:
+    """Write the reach's turbines as hourly means in scores an earlier reading fitted.
+
+    Nothing is fitted: the file of statistics, which must be the one ``digest`` names, is
+    copied beside the hourly means, so that they name the scores they were given. Of the
+    values, ``values.csv`` holds counts alone.
+
+    Raises:
+        ValueError: If the file of statistics is another than the digest names.
+    """
+    scores, data = adopted(statistics, digest)
+    every, _ = assembled(root, workers, reach)
+    readings, below, above = cleaned_readings(every)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "statistics.json").write_bytes(data)
+    tally = written_turbines(out, readings, scores, digest, reach)
+    write(
+        out / "values.csv",
+        [
+            {
+                "channel": channel,
+                "readings": int(tally.kept[i] + below[i] + above[i]),
+                "removed_below": int(below[i]),
+                "removed_above": int(above[i]),
+                "at_the_bound": int(tally.bounded[i]),
+            }
+            for i, channel in enumerate(SIEMENS.channels)
+        ],
+    )
+    return tally
+
+
+def held_hours(
+    root: Path, out: Path, workers: int, *, which: str, opened_by: str, statistics: tuple[str, str]
+) -> None:
+    """The one reading of the years held unread, behind its door, written as ``hours`` writes.
+
+    ``which`` names the turbines: those held ``unread``, or those ``read`` before, whose
+    years held unread a farm read as new is read on beside.
+
+    Raises:
+        HeldUnreadError: If the door does not open for ``opened_by``.
+    """
+    opening = opened(opened_by)
+    held = held_unread()
+    turbines = tuple(t for t in TURBINES if (t in held) == (which == "unread"))
+    reach = Reach(turbines, READ_UNTIL, HELD_UNTIL, opening)
+    # The directory names its declaration before it holds a value.
+    mark(out, opening)
+    tally = adopted_hours(root, out, workers, reach, Path(statistics[0]), statistics[1])
+    record(
+        opening,
+        {
+            "purpose": "hours",
+            "farm": "hill_of_towie",
+            "turbines": len(turbines),
+            "hours": tally.hours,
+            "readings": int(tally.kept.sum()),
+        },
     )
 
 
@@ -605,12 +791,32 @@ def main(argv: Sequence[str] | None = None) -> None:
     reading.add_argument("--root", type=Path, required=True)
     reading.add_argument("--out", type=Path, required=True)
     reading.add_argument("--workers", type=int, default=4)
+    reading.add_argument("--held", choices=("unread", "read"), help="the years held unread, of")
+    reading.add_argument("--opened-by", metavar="COMMIT", help="the declaration's commit on main")
+    reading.add_argument(
+        "--statistics", nargs=2, metavar=("FILE", "DIGEST"), help="the scores adopted"
+    )
     arguments = parser.parse_args(argv)
     if arguments.command == "held":
         print(" ".join(sorted(held_unread())))
         return
-    work = structure if arguments.command == "structure" else hours
-    work(arguments.root, arguments.out, arguments.workers)
+    if arguments.command == "structure":
+        structure(arguments.root, arguments.out, arguments.workers)
+        return
+    behind_the_door = (arguments.held, arguments.opened_by, arguments.statistics)
+    if not any(behind_the_door):
+        hours(arguments.root, arguments.out, arguments.workers)
+        return
+    if not all(behind_the_door):
+        parser.error("--held, --opened-by and --statistics go together")
+    held_hours(
+        arguments.root,
+        arguments.out,
+        arguments.workers,
+        which=arguments.held,
+        opened_by=arguments.opened_by,
+        statistics=tuple(arguments.statistics),
+    )
 
 
 if __name__ == "__main__":

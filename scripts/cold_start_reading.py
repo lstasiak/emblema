@@ -53,6 +53,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.cold_start_cells import LEARNT, NO_LEARNING  # noqa: E402
+from scripts.fleet_held_out import read_for_a_loss  # noqa: E402
 from scripts.history_forecast_reading import (  # noqa: E402
     interval,
     level_of,
@@ -134,13 +135,23 @@ def read_rows(path: Path) -> dict[Key, dict[str, str]]:
         }
 
 
-def joined(mission: str, days: str, files: Sequence[Path]) -> Day:
+def joined(mission: str, days: str, files: Sequence[Path], *, counted: bool = False) -> Day:
     """The cells of the first file with every ``mean_<name>`` column of all of them.
 
+    Cells made of hours opened for the one reading of the turbines held unread hold those
+    turbines' targets: their directory is read here only once that reading is logged, but for
+    a caller that counts what the files hold and reads no loss (``counted``).
+
     Raises:
-        ValueError: If a file holds other cells than the first, or a name twice.
+        ValueError: If the first file holds no cell, a file holds other cells than the first,
+            or a name twice.
+        HeldUnreadError: If the files are such cells and no reading is logged.
     """
+    if not counted:
+        read_for_a_loss(files[0].parent)
     first = read_rows(files[0])
+    if not first:
+        raise ValueError(f"{files[0].name} holds no cell")
     keys = tuple(first)
     answers: dict[str, Floats] = {}
     for path in files:

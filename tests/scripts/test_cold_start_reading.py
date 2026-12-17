@@ -52,6 +52,9 @@ def test_files_of_other_cells_or_an_answer_twice_are_refused(tmp_path: Path) -> 
         joined("M", "7", [answers, other])
     with pytest.raises(ValueError, match="two files"):
         joined("M", "7", [answers, twice])
+    none = write(tmp_path / "none.csv", "window,axis,channel,target_mean,mean_a")
+    with pytest.raises(ValueError, match=r"none\.csv holds no cell"):
+        joined("M", "7", [none, other])
 
 
 def test_the_ratio_is_against_the_bar_led_least_in_every_draw() -> None:

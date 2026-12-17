@@ -7,16 +7,22 @@ import numpy as np
 import pytest
 
 from emblema.catalog.adapters.readers.greenbyte import GreenbyteCorpusReader
+from scripts import fleet_hours
+from scripts.fleet_held_out import HeldUnreadError, mark, opened, opening_of
 from scripts.fleet_hours import (
     CHANNELS,
     HELD_UNREAD,
+    HELD_UNTIL,
     LAYOUTS,
+    READ_UNTIL,
     SENVION,
     SIEMENS,
     Turbine,
     another_farm,
     counterparts,
     farm_layout,
+    farm_of,
+    hour_of,
     layout_of,
     loaded,
     loaded_farm,
@@ -24,6 +30,7 @@ from scripts.fleet_hours import (
 )
 from scripts.hill_of_towie_hours import TURBINES, held_unread
 from scripts.wind_fleet_audit import held_out
+from tests.support.held_out_tree import declared
 from tests.support.layouts import ANOTHER
 
 
@@ -160,6 +167,101 @@ def test_a_turbine_held_unread_is_refused_before_its_file_is_opened(tmp_path: Pa
     with pytest.raises(ValueError, match="held unread"):
         loaded(tmp_path, ["6"])
     assert [t.name for t in loaded(tmp_path, ["07"])] == ["07"]
+
+
+def held(directory: Path, name: str, hours: list[int]) -> None:
+    np.savez(
+        directory / f"hourly-{name}.npz",
+        hours=np.asarray(hours),
+        channels=np.asarray(CHANNELS),
+        means=np.arange(len(hours) * len(CHANNELS), dtype=np.float64).reshape(len(hours), -1),
+        counts=np.ones((len(hours), len(CHANNELS))),
+    )
+
+
+@pytest.fixture
+def opened_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A directory the door of a clone with a merged declaration wrote, loaded through it."""
+    tree, declaration = declared(tmp_path)
+    monkeypatch.setattr(fleet_hours, "opening_of", lambda d: opening_of(d, tree=tree))
+    directory = tree / "data" / "hourly-held"
+    # Unlogged, so nothing is kept for the process: each test's first load meets the door.
+    mark(directory, opened(declaration, tree=tree, logged=False))
+    return directory
+
+
+def test_a_directory_the_door_opened_loads_a_turbine_held_unread_on_the_years_held(
+    opened_directory: Path,
+) -> None:
+    first, end = hour_of(READ_UNTIL), hour_of(HELD_UNTIL)
+    held(opened_directory, "05", [first, first + 1, end - 1])
+
+    (turbine,) = loaded_farm(opened_directory)
+
+    assert turbine.name == "05"
+    assert turbine.values.shape == (end, len(CHANNELS))
+    assert np.isnan(turbine.values[:first]).all()
+    assert np.flatnonzero(np.isfinite(turbine.values).all(axis=1)).tolist() == [
+        first,
+        first + 1,
+        end - 1,
+    ]
+    assert standing(opened_directory, "05").tolist() == []
+
+
+def test_an_opened_directory_holds_nothing_before_the_years_held_or_after_them(
+    opened_directory: Path,
+) -> None:
+    first, end = hour_of(READ_UNTIL), hour_of(HELD_UNTIL)
+    held(opened_directory, "05", [first - 1, first])
+    held(opened_directory, "07", [end - 1, end])
+
+    with pytest.raises(ValueError, match="turbine 05 holds an hour before 2023-01-01"):
+        loaded(opened_directory, ["05"])
+    with pytest.raises(ValueError, match="turbine 07 holds an hour past 2025-01-01"):
+        loaded(opened_directory, ["07"])
+    with pytest.raises(ValueError, match="turbine 05 holds an hour outside the years"):
+        standing(opened_directory, "05")
+
+
+def test_an_opened_directory_does_not_load_where_its_door_stays_closed(
+    opened_directory: Path,
+) -> None:
+    held(opened_directory, "05", [hour_of(READ_UNTIL)])
+    (opened_directory.parents[1] / "scripts" / "untracked.py").write_text("new\n")
+
+    with pytest.raises(HeldUnreadError, match="holds what no commit does"):
+        loaded(opened_directory, ["05"])
+    with pytest.raises(HeldUnreadError, match="holds what no commit does"):
+        standing(opened_directory, "05")
+
+
+def test_the_hours_a_record_stood_still_are_refused_for_a_turbine_held_unread(
+    tmp_path: Path,
+) -> None:
+    np.savez(tmp_path / "hourly-05.npz", hours=np.arange(3), means=np.zeros((3, 1)))
+    np.savez(
+        tmp_path / "hourly-07.npz", hours=np.asarray([hour_of(READ_UNTIL)]), means=np.zeros((1, 1))
+    )
+
+    with pytest.raises(HeldUnreadError, match=r"\['05'\] are held unread"):
+        standing(tmp_path, "05")
+    with pytest.raises(ValueError, match="turbine 07 holds an hour outside the years"):
+        standing(tmp_path, "07")
+
+
+def test_a_directory_names_the_one_farm_its_turbines_are_of(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="names no farm"):
+        farm_of(tmp_path)
+    (tmp_path / "hourly-1.json").write_text('{"corpus": "kelmarsh", "system": "1"}')
+    (tmp_path / "hourly-3.json").write_text('{"corpus": "kelmarsh", "system": "3"}')
+    assert farm_of(tmp_path) == "kelmarsh"
+    (tmp_path / "hourly-01.json").write_text('{"corpus": "penmanshiel"}')
+    with pytest.raises(ValueError, match=r"names \['kelmarsh', 'penmanshiel'\], not one farm"):
+        farm_of(tmp_path)
+    (tmp_path / "hourly-01.json").write_text('{"system": "01"}')
+    with pytest.raises(ValueError, match="not one farm"):
+        farm_of(tmp_path)
 
 
 def test_the_farm_answered_is_refused_as_another_farm_under_any_path(tmp_path: Path) -> None:

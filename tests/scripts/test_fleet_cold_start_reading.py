@@ -59,15 +59,15 @@ def test_a_window_is_one_turbines_hour_and_its_start_is_resampled_whole() -> Non
 def test_the_windows_of_hours_a_record_stood_still_leave_the_day_and_are_counted(
     tmp_path: Path,
 ) -> None:
-    # Turbine 2's record repeats hour 10 at hour 11; turbine 1's reads anew.
-    for turbine, last in (("1", 3.0), ("2", 2.0)):
+    # Turbine 3's record repeats hour 10 at hour 11; turbine 1's reads anew.
+    for turbine, last in (("1", 3.0), ("3", 2.0)):
         means = np.asarray([[1.0], [2.0], [last]], dtype=np.float32)
         np.savez(tmp_path / f"hourly-{turbine}.npz", hours=np.asarray([9, 10, 11]), means=means)
     keys = [
         (11, axis_of("1", EARLY), 0),
-        (11, axis_of("2", EARLY), 0),
-        (11, axis_of("2", EARLY), 1),
-        (10, axis_of("2", EARLY), 0),
+        (11, axis_of("3", EARLY), 0),
+        (11, axis_of("3", EARLY), 1),
+        (10, axis_of("3", EARLY), 0),
     ]
 
     kept, still = without_standing(day(keys, {"a": [1.0, 2.0, 3.0, 4.0]}), tmp_path)

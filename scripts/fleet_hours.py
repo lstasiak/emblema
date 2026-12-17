@@ -6,12 +6,17 @@ normal-behaviour answers also read the operating point, and in a variant the pit
 currents, in the forecast hour. A farm of another maker names its signals otherwise and holds
 other temperatures, so the channels read are a maker's layout, and a turbine carries its own.
 Hours run from midnight UTC of 2016-01-01, the publication's origin, to the end of 2022, the last
-year it holds. Only numpy and the standard library are imported, so the published forecaster's
-own environment reads the turbines as the cells' script does.
+year read: six turbines of the two farms, ten of the third and every hour from 2023 on are held
+unread for one reading. A directory written through that reading's door (``fleet_held_out.py``)
+names the declaration it was opened under; from it the turbines held unread load, on an axis that
+runs to the end of 2024 and holds nothing before 2023. Only numpy and the standard library are
+imported, so the published forecaster's own environment reads the turbines as the cells' script
+does.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -20,6 +25,8 @@ from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
+
+from scripts.fleet_held_out import HeldUnreadError, opening_of
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
@@ -314,6 +321,9 @@ POWER = SENVION.power
 # The publication's time axis starts here and holds no hour from the year it ends.
 ORIGIN = date(2016, 1, 1)
 READ_UNTIL = date(2023, 1, 1)
+# The years held unread end here; what the farms hold of later years stays closed after the one
+# reading too.
+HELD_UNTIL = date(2025, 1, 1)
 HOURS_PER_DAY = 24
 # The turbines held unread for one final reading, as ``wind_fleet_audit.py held`` and
 # ``hill_of_towie_hours.py held`` draw them with seed 1; written out because this module must load
@@ -434,16 +444,16 @@ def farm_layout(turbines: Sequence[Turbine]) -> Layout:
 def loaded(directory: Path, turbines: Sequence[str]) -> list[Turbine]:
     """The turbines' hourly means of their layout's channels, on one axis to the end read.
 
-    A turbine's layout is the one whose channels its file holds.
+    A turbine's layout is the one whose channels its file holds. A directory opened for the
+    one reading of the turbines and years held unread holds those years alone, and its axis
+    runs to their end.
 
     Raises:
-        ValueError: If a turbine is held unread, holds no layout's channels whole or holds an
-            hour past the years read.
+        HeldUnreadError: If a turbine is held unread or the directory's door does not open.
+        ValueError: If a turbine holds no layout's channels whole, or an hour outside the
+            years the directory may hold.
     """
-    held = sorted(HELD_UNREAD.intersection(turbines))
-    if held:
-        raise ValueError(f"turbines {held} are held unread")
-    end = hour_of(READ_UNTIL)
+    first, end = years_of(directory, turbines)
     out = []
     for name in turbines:
         with np.load(directory / f"hourly-{name}.npz") as arrays:
@@ -454,11 +464,33 @@ def loaded(directory: Path, turbines: Sequence[str]) -> list[Turbine]:
         except ValueError as error:
             raise ValueError(f"turbine {name} {error}") from error
         if hours.max() >= end:
-            raise ValueError(f"turbine {name} holds an hour past {READ_UNTIL}")
+            raise ValueError(
+                f"turbine {name} holds an hour past {HELD_UNTIL if first else READ_UNTIL}"
+            )
+        if hours.min() < first:
+            raise ValueError(f"turbine {name} holds an hour before {READ_UNTIL}, among opened ones")
         values = np.full((end, len(layout.channels)), np.nan)
         values[hours] = means[:, [channels.index(c) for c in layout.channels]]
         out.append(Turbine(name, values, layout))
     return out
+
+
+def years_of(directory: Path, turbines: Sequence[str]) -> tuple[int, int]:
+    """The hours a directory's turbines may hold, from the first to before the last.
+
+    The years read, in a directory no door wrote; the years held unread and nothing else, in
+    one opened for their reading.
+
+    Raises:
+        HeldUnreadError: If no door wrote the directory and a turbine is held unread, or the
+            door that wrote it does not open.
+    """
+    if opening_of(directory) is not None:
+        return hour_of(READ_UNTIL), hour_of(HELD_UNTIL)
+    held = sorted(HELD_UNREAD.intersection(turbines))
+    if held:
+        raise HeldUnreadError(f"turbines {held} are held unread")
+    return 0, hour_of(READ_UNTIL)
 
 
 def standing(directory: Path, turbine: str) -> Ints:
@@ -469,9 +501,16 @@ def standing(directory: Path, turbine: str) -> Ints:
     are not. Every channel the turbine ever reads must read in both hours: taken over the
     channels that happen to read, a farm whose slow signals read alone for an hour would lose
     thousands of hours no record stood still in.
+
+    Raises:
+        HeldUnreadError: If the turbine is held unread and no door opened the directory.
+        ValueError: If the record holds an hour outside the years the directory may hold.
     """
+    first, end = years_of(directory, [turbine])
     with np.load(directory / f"hourly-{turbine}.npz") as arrays:
         hours, means = arrays["hours"], arrays["means"]
+    if hours.size and (hours.max() >= end or hours.min() < first):
+        raise ValueError(f"turbine {turbine} holds an hour outside the years its directory may")
     # A channel the turbine never reads repeats nothing, and would hide every hour that stands.
     means = means[:, ~np.isnan(means).all(axis=0)]
     repeats = np.all(means[1:] == means[:-1], axis=1) & (np.diff(hours) == 1)
@@ -489,6 +528,22 @@ def another_farm(directory: Path, own: Path) -> list[Turbine]:
     if directory.resolve() == own.resolve():
         raise ValueError(f"{directory} is the farm answered, not another one")
     return loaded_farm(directory)
+
+
+def farm_of(directory: Path) -> str:
+    """The farm whose turbines ``directory`` holds, as the files beside their means name it.
+
+    Raises:
+        ValueError: If the files name no farm, or more than one.
+    """
+    named = {
+        str(json.loads(path.read_text()).get("corpus", ""))
+        for path in directory.glob("hourly-*.json")
+    }
+    if len(named) != 1 or "" in named:
+        raise ValueError(f"{directory} names {sorted(named) or 'no farm'}, not one farm")
+    (farm,) = named
+    return farm
 
 
 def loaded_farm(directory: Path) -> list[Turbine]:

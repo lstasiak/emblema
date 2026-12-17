@@ -11,7 +11,9 @@ import pytest
 
 from emblema.catalog.domain.channels.channel_statistics import ChannelStatistics
 from emblema.catalog.domain.channels.normalisation import Normalisation
-from scripts.fleet_hours import READ_UNTIL, SIEMENS, hour_of, loaded
+from scripts import fleet_hours, hill_of_towie_hours
+from scripts.fleet_held_out import LOG, SIDECAR, HeldUnreadError, opened, opening_of
+from scripts.fleet_hours import HELD_UNTIL, READ_UNTIL, SIEMENS, hour_of, loaded
 from scripts.hill_of_towie_hours import (
     DESCRIPTION,
     STATION,
@@ -19,21 +21,27 @@ from scripts.hill_of_towie_hours import (
     TABLES_READ,
     TIME,
     TURBINES,
-    HeldUnreadError,
     Member,
+    Reach,
+    adopted,
+    adopted_hours,
     cleaned,
     column_rows,
     counted,
     fitted,
+    held_hours,
     held_unread,
     hours,
+    main,
     member_of,
     members_of,
     read_month,
+    read_reach,
     scored,
     station_of,
     structure,
 )
+from tests.support.held_out_tree import declared, git
 
 FIRST, SECOND, THIRD = 2304510, 2304511, 2304512
 
@@ -239,10 +247,13 @@ def farm_month(year: int, month: int, rows: list[Row]) -> dict[str, str]:
 
 
 def test_a_reading_comes_to_a_file_only_before_the_years_held_unread() -> None:
-    assert member_of("tblSCTurTemp", 2022, 12) == ("2022.zip", "tblSCTurTemp_2022_12.csv")
+    assert member_of("tblSCTurTemp", 2022, 12, read_reach()) == (
+        "2022.zip",
+        "tblSCTurTemp_2022_12.csv",
+    )
     for year, month in ((2023, 1), (2026, 4)):
         with pytest.raises(HeldUnreadError, match="is held unread"):
-            member_of("tblSCTurTemp", year, month)
+            member_of("tblSCTurTemp", year, month, read_reach())
 
 
 def test_a_month_is_read_by_the_start_of_its_ten_minutes_and_what_is_held_is_never_parsed(
@@ -277,8 +288,8 @@ def test_a_month_is_read_by_the_start_of_its_ten_minutes_and_what_is_held_is_nev
         ),
     )
 
-    found = read_month(tmp_path, "tblSCTurTemp", 2022, 12)
-    before = read_month(tmp_path, "tblSCTurTemp", 2016, 1)
+    found = read_month(tmp_path, "tblSCTurTemp", 2022, 12, read_reach())
+    before = read_month(tmp_path, "tblSCTurTemp", 2016, 1, read_reach())
 
     assert found is not None
     assert before is not None
@@ -292,7 +303,7 @@ def test_a_month_is_read_by_the_start_of_its_ten_minutes_and_what_is_held_is_nev
     assert np.nansum(values[1]) == 2.5 * 30
     # The axis's first ten minutes are read; the row before them is not.
     assert (before[1].tolist(), before[2].tolist()) == ([0], [[3.5] * 31])
-    assert read_month(tmp_path, "tblSCTurTemp", 2022, 11) is None
+    assert read_month(tmp_path, "tblSCTurTemp", 2022, 11, read_reach()) is None
 
 
 @pytest.mark.parametrize(
@@ -309,7 +320,7 @@ def test_a_month_off_the_grid_or_holding_an_instant_twice_is_refused(
     archive(tmp_path, 2020, farm_month(2020, 1, rows))
 
     with pytest.raises(ValueError, match=refusal):
-        read_month(tmp_path, "tblSCTurbine", 2020, 1)
+        read_month(tmp_path, "tblSCTurbine", 2020, 1, read_reach())
 
 
 def test_a_reading_that_is_no_number_is_refused_on_a_turbine_read(tmp_path: Path) -> None:
@@ -317,7 +328,7 @@ def test_a_reading_that_is_no_number_is_refused_on_a_turbine_read(tmp_path: Path
     archive(tmp_path, 2020, farm_month(2020, 1, [("2020-01-01 00:10:00", FIRST, "high")]))
 
     with pytest.raises(pyarrow.ArrowInvalid):
-        read_month(tmp_path, "tblSCTurGrid", 2020, 1)
+        read_month(tmp_path, "tblSCTurGrid", 2020, 1, read_reach())
 
 
 def written_farm(root: Path, boundary: str = "20") -> None:
@@ -435,6 +446,177 @@ def test_the_turbines_read_are_written_as_hourly_means_in_scores_fitted_before_2
     assert named == "statistics.json"
     assert digest == f"sha256:{hashlib.sha256((out / named).read_bytes()).hexdigest()}"
     assert (sidecar["system"], sidecar["station"], sidecar["hours"]) == ("T01", FIRST, 2)
+
+
+def digest_of(path: Path) -> str:
+    return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+
+
+def test_hours_scored_by_adopted_statistics_equal_the_reading_that_fitted_them(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("pyarrow")
+    root, out, again = tmp_path / "raw", tmp_path / "out", tmp_path / "again"
+    written_farm(root)
+    hours(root, out, workers=1)
+    reach = Reach(read_reach().turbines, date(2020, 1, 1), READ_UNTIL)
+
+    tally = adopted_hours(
+        root, again, 1, reach, out / "statistics.json", digest_of(out / "statistics.json")
+    )
+
+    # Of the year read again only the first turbine holds an hour, the one the whole reading
+    # gave it, to the bit; the file of statistics is the same file.
+    assert sorted(p.name for p in again.glob("hourly-*.npz")) == ["hourly-T01.npz"]
+    assert (again / "statistics.json").read_bytes() == (out / "statistics.json").read_bytes()
+    with np.load(out / "hourly-T01.npz") as whole, np.load(again / "hourly-T01.npz") as part:
+        later = whole["hours"] >= hour_of(date(2020, 1, 1))
+        assert part["hours"].tolist() == whole["hours"][later].tolist()
+        assert np.array_equal(part["means"], whole["means"][later], equal_nan=True)
+        assert np.array_equal(part["counts"], whole["counts"][later])
+    assert json.loads((again / "hourly-T01.json").read_text())["statistics"] == [
+        "statistics.json",
+        digest_of(out / "statistics.json"),
+    ]
+    assert tally.hours == 1
+    # Of the values counts alone are written.
+    assert (again / "values.csv").read_text().splitlines()[0] == (
+        "channel,readings,removed_below,removed_above,at_the_bound"
+    )
+
+
+def test_statistics_are_adopted_only_from_the_file_the_digest_names(tmp_path: Path) -> None:
+    pytest.importorskip("pyarrow")
+    root, out = tmp_path / "raw", tmp_path / "out"
+    written_farm(root)
+    hours(root, out, workers=1)
+    stated = out / "statistics.json"
+
+    statistics, data = adopted(stated, digest_of(stated))
+
+    wind = statistics[SIEMENS.channels.index("wtc_AcWindSp_mean")]
+    assert (wind.count, wind.median, wind.mad, wind.bound, wind.floor) == (6, 20.0, 10.0, 100, 0.05)
+    assert data == stated.read_bytes()
+    with pytest.raises(ValueError, match="not the sha256:0 named"):
+        adopted(stated, "sha256:0")
+    lacking = json.loads(stated.read_text())
+    del lacking["channels"][HUB]
+    stated.write_text(json.dumps(lacking))
+    with pytest.raises(ValueError, match=f"scores no \\['{HUB}'\\]"):
+        adopted(stated, digest_of(stated))
+
+
+def test_a_reach_takes_a_turbine_or_a_year_held_unread_behind_the_door_alone(
+    tmp_path: Path,
+) -> None:
+    tree, declaration = declared(tmp_path)
+    opening = opened(declaration, tree=tree, logged=False)
+
+    with pytest.raises(HeldUnreadError, match=r"\['T02'\] .* behind the door alone"):
+        Reach(("T01", "T02"))
+    with pytest.raises(HeldUnreadError, match="days to 2025-01-01 are read behind the door"):
+        Reach(("T01",), READ_UNTIL, HELD_UNTIL)
+    with pytest.raises(HeldUnreadError, match=r"\['T02'\] are never read before 2023-01-01"):
+        Reach(("T02",), date(2022, 12, 1), HELD_UNTIL, opening)
+    with pytest.raises(HeldUnreadError, match="no day from 2025-01-01 on is read"):
+        Reach(("T01",), READ_UNTIL, date(2025, 2, 1), opening)
+    with pytest.raises(ValueError, match="runs from a day to a later one"):
+        Reach(("T01",), READ_UNTIL, READ_UNTIL)
+    held = Reach(("T02", "T03"), READ_UNTIL, HELD_UNTIL, opening)
+    assert held.stations == {SECOND: "T02", THIRD: "T03"}
+    assert member_of("tblSCTurTemp", 2024, 12, held) == ("2024.zip", "tblSCTurTemp_2024_12.csv")
+    with pytest.raises(HeldUnreadError, match="2025-01 is held unread"):
+        member_of("tblSCTurTemp", 2025, 1, held)
+
+
+def held_farm(root: Path) -> Path:
+    """A farm whose years held unread hold a turbine read and one held, and its statistics."""
+    root.mkdir()
+    before, fitted_at = root / "before", root / "fitted"
+    written_farm(before)
+    hours(before, fitted_at, workers=1)
+    raw = root / "raw"
+    raw.mkdir()
+    (raw / "2022.zip").write_bytes(b"no archive: opening it fails")
+    archive(
+        raw,
+        2023,
+        farm_month(
+            2023,
+            1,
+            [
+                # The row that ends 2022 starts January's file: it is no hour of 2023.
+                ("2023-01-01 00:00:00", SECOND, "a row of the year before"),
+                ("2023-01-01 00:10:00", SECOND, "20"),
+                ("2023-01-01 00:20:00", SECOND, "40"),
+                ("2023-01-01 01:10:00", FIRST, "30"),
+            ],
+        ),
+    )
+    archive(raw, 2024, farm_month(2024, 12, [("2025-01-01 00:00:00", SECOND, "20")]))
+    (raw / "2025.zip").write_bytes(b"no archive: opening it fails")
+    return fitted_at / "statistics.json"
+
+
+def test_the_years_held_unread_are_read_behind_their_door_in_adopted_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("pyarrow")
+    tree, declaration = declared(tmp_path)
+    monkeypatch.setattr(hill_of_towie_hours, "opened", lambda c: opened(c, tree=tree))
+    monkeypatch.setattr(fleet_hours, "opening_of", lambda d: opening_of(d, tree=tree))
+    statistics = held_farm(tmp_path / "farm")
+    stated = (str(statistics), digest_of(statistics))
+    raw, out = tmp_path / "farm" / "raw", tree / "data" / "hourly-held"
+
+    held_hours(raw, out, 1, which="unread", opened_by=declaration, statistics=stated)
+    held_hours(
+        raw, out.with_name("known"), 1, which="read", opened_by=declaration, statistics=stated
+    )
+
+    first, last = hour_of(READ_UNTIL), hour_of(HELD_UNTIL) - 1
+    assert sorted(p.name for p in out.glob("hourly-*.npz")) == ["hourly-T02.npz"]
+    with np.load(out / "hourly-T02.npz") as arrays:
+        assert arrays["hours"].tolist() == [first, last]
+        wind = SIEMENS.channels.index("wtc_AcWindSp_mean")
+        assert arrays["counts"][:, wind].tolist() == [2, 1]
+    (turbine,) = loaded(out, ["T02"])
+    assert turbine.values.shape[0] == hour_of(HELD_UNTIL)
+    assert np.isfinite(turbine.values[first, wind])
+    assert json.loads((out / SIDECAR).read_text())["declaration"] == declaration
+    assert sorted(p.name for p in out.with_name("known").glob("hourly-*.npz")) == ["hourly-T01.npz"]
+    rows = [json.loads(line) for line in (tree / LOG).read_text().splitlines()]
+    assert [(r["purpose"], r.get("turbines"), r.get("hours")) for r in rows] == [
+        ("opened", None, None),
+        ("hours", 10, 2),
+        ("hours", 11, 1),
+    ]
+    assert "lowest_kept" not in (out / "values.csv").read_text()
+
+
+def test_the_years_held_unread_stay_closed_where_the_door_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("pyarrow")
+    tree, declaration = declared(tmp_path)
+    monkeypatch.setattr(hill_of_towie_hours, "opened", lambda c: opened(c, tree=tree))
+    statistics = held_farm(tmp_path / "farm")
+    out = tree / "data" / "hourly-held"
+    before = git(tree, "rev-parse", f"{declaration}^")
+
+    with pytest.raises(HeldUnreadError, match="holds no"):
+        held_hours(
+            tmp_path / "farm" / "raw",
+            out,
+            1,
+            which="unread",
+            opened_by=before,
+            statistics=(str(statistics), digest_of(statistics)),
+        )
+    assert not out.exists()
+    with pytest.raises(SystemExit):
+        main(["hours", "--root", str(tmp_path), "--out", str(out), "--held", "unread"])
+    assert not out.exists()
 
 
 def test_two_files_that_disagree_on_the_instant_they_share_are_refused(tmp_path: Path) -> None:

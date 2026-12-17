@@ -323,11 +323,11 @@ def test_the_settings_reach_the_bootstrap_and_the_rules(tmp_path: Path) -> None:
 
 
 def test_the_windows_of_hours_a_record_stood_still_are_left_out_and_counted(tmp_path: Path) -> None:
-    written(tmp_path, "farm", {"fit": {"1": 0.1, "2": 0.4}, "trees": {"1": 0.2, "2": 0.2}})
+    written(tmp_path, "farm", {"fit": {"1": 0.1, "3": 0.4}, "trees": {"1": 0.2, "3": 0.2}})
     hourly = tmp_path / "hourly"
     hourly.mkdir()
-    # Turbine 2's record repeats itself at the hour the cells of day 7 read (window 107).
-    for turbine, last in (("1", 3.0), ("2", 2.0)):
+    # Turbine 3's record repeats itself at the hour the cells of day 7 read (window 107).
+    for turbine, last in (("1", 3.0), ("3", 2.0)):
         means = np.asarray([[1.0], [2.0], [last]], dtype=np.float32)
         np.savez(hourly / f"hourly-{turbine}.npz", hours=np.asarray([105, 106, 107]), means=means)
     stated = row(
@@ -336,10 +336,10 @@ def test_the_windows_of_hours_a_record_stood_still_are_left_out_and_counted(tmp_
 
     (read,), units = rows_read(rows_file(tmp_path, stated))
 
-    # One window a start of turbine 2 is gone; turbine 1 keeps every one of its own.
+    # One window a start of turbine 3 is gone; turbine 1 keeps every one of its own.
     assert read["left_out"] == f"farm: {len(STARTS)} windows of hours the record stood still"
     assert read["windows"] == 2 * len(STARTS) * len(VERDICT_DAYS) - len(STARTS)
-    assert [u["turbine"] for u in units] == ["1", "2"]
+    assert [u["turbine"] for u in units] == ["1", "3"]
 
 
 def test_a_family_holds_each_row_to_a_stricter_level_than_the_row_alone(tmp_path: Path) -> None:

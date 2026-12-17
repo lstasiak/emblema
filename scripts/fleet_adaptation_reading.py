@@ -73,11 +73,17 @@ BARS = {
 }
 
 
-def verdict_days(cells: Path, farm: str, kinds: Sequence[str]) -> list[Day]:
+def verdict_days(
+    cells: Path, farm: str, kinds: Sequence[str], *, counted: bool = False
+) -> list[Day]:
     """Each verdict day's cells of the farm, every kind's answers joined.
+
+    ``counted`` is for a caller that counts what the files hold and reads no loss.
 
     Raises:
         ValueError: If a kind's file of a verdict day is missing.
+        HeldUnreadError: If the cells are of turbines opened for their one reading, which the
+            log does not yet hold.
     """
     days = []
     for number in VERDICT_DAYS:
@@ -85,7 +91,7 @@ def verdict_days(cells: Path, farm: str, kinds: Sequence[str]) -> list[Day]:
         missing = [f.name for f in files if not f.exists()]
         if missing:
             raise ValueError(f"{farm}-N{number}: {missing} not written")
-        days.append(joined(farm, str(number), files))
+        days.append(joined(farm, str(number), files, counted=counted))
     return days
 
 
