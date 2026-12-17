@@ -2,15 +2,18 @@
 
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from scripts import fleet_chronos2_answers
 from scripts.chronos2_ladder import CONTEXT
 from scripts.fleet_chronos2_answers import (
     CONCURRENT,
+    DECLARED_RUNGS,
     NBM,
     NBM_CURRENTS,
     NBM_OWN,
@@ -21,8 +24,11 @@ from scripts.fleet_chronos2_answers import (
     nbm_input,
     neighbours_mean,
     rung_input,
+    rungs_read,
 )
+from scripts.fleet_held_out import HeldUnreadError, mark, opened, opening_of
 from scripts.fleet_hours import CHANNELS, CONDITIONS, TARGETS, WINDOW, Turbine, axis_of, hour_of
+from tests.support.held_out_tree import declared
 from tests.support.layouts import ANOTHER
 from tests.support.pinned import digest_of, patterned
 
@@ -243,3 +249,19 @@ def test_turbines_of_another_layout_are_answered_on_the_normal_behaviour_rungs_a
     assert len(seen) == asked
     with pytest.raises(ValueError, match="are not one farm's"):
         answered(cells, [*turbines, turbine("1", 1.0)], echo, median=1, cap=8192, rungs=(NBM,))
+
+
+def test_opened_turbines_are_read_on_the_declared_rungs_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree, declaration = declared(tmp_path)
+    monkeypatch.setattr(fleet_chronos2_answers, "opening_of", lambda d: opening_of(d, tree=tree))
+    held = tree / "data" / "hourly-held"
+    mark(held, opened(declaration, tree=tree, logged=False))
+
+    assert rungs_read(tmp_path, RUNGS) == RUNGS
+    assert rungs_read(held, DECLARED_RUNGS) == (NBM, NBM_OWN)
+    with pytest.raises(HeldUnreadError, match=r"read on .* alone, not on .*neighbours"):
+        rungs_read(held, RUNGS)
+    with pytest.raises(HeldUnreadError, match="chronos2_nbm_currents"):
+        rungs_read(held, (NBM, NBM_CURRENTS))

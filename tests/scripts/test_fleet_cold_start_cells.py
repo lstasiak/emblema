@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from scripts import fleet_cold_start_cells
 from scripts.cold_start_cells import CONTEXT, Mission, Ridge
 from scripts.fleet_cold_start_cells import (
     ANSWERS,
@@ -20,13 +21,16 @@ from scripts.fleet_cold_start_cells import (
     OWN_ROWS,
     READ_FROM,
     SPACING_DAYS,
+    VERDICT_DAYS,
     FleetFits,
     Moments,
     Rows,
     Years,
+    cells_from,
     cells_of,
     days_of,
     drawn_hours,
+    farm_is_read,
     farm_seed,
     filled_rows,
     fitted_from,
@@ -38,6 +42,7 @@ from scripts.fleet_cold_start_cells import (
     scorable,
     systematic_starts,
 )
+from scripts.fleet_held_out import HeldUnreadError, mark, opened, opening_of
 from scripts.fleet_hours import (
     CHANNELS,
     CONDITIONS,
@@ -51,6 +56,7 @@ from scripts.fleet_hours import (
     parsed_axis,
 )
 from scripts.local_forecaster_answers import filled
+from tests.support.held_out_tree import declared
 from tests.support.layouts import ANOTHER
 from tests.support.pinned import digest_of, patterned
 
@@ -244,6 +250,76 @@ def test_every_answer_reads_only_what_was_known_at_the_forecast_hour() -> None:
     assert all(np.isfinite(given[:, ANSWERS.index(n)]).all() for n in FLEET)
     powered = np.isfinite([turbines[0].values[c.window, POWER] for c in cells])
     assert (np.isfinite(given[:, ANSWERS.index(ORACLE)]) == powered).all()
+
+
+def test_cells_made_without_the_farm_read_nothing_of_its_other_turbines() -> None:
+    turbines, fleet = fitted_farm()
+    with_farm = read_as_new(turbines, new=0, day=14, fleet=fleet)
+    moved = [Turbine(t.name, t.values.copy()) for t in turbines]
+    for other in moved[1:]:
+        other.values[:] += 7.0
+
+    cells = read_as_new(turbines, new=0, day=14, fleet=FleetFits.unread())
+    again = read_as_new(moved, new=0, day=14, fleet=FleetFits.unread())
+
+    given, farms = answered(cells), [ANSWERS.index(r.name) for r in FLEET_ROWS]
+    alone = [k for k in range(len(ANSWERS)) if k not in farms]
+    # The farm's columns stay empty; every other answer is the one made beside the farm's.
+    assert np.isnan(given[:, farms]).all()
+    assert np.array_equal(given[:, alone], answered(with_farm)[:, alone], equal_nan=True)
+    assert np.isfinite(given[:, alone]).all(axis=0).sum() >= 4
+    assert np.array_equal(answered(again), given, equal_nan=True)
+    assert [c.target for c in again] == [c.target for c in cells]
+
+
+def test_without_the_farms_fits_a_turbines_cells_follow_from_no_value_of_the_others() -> None:
+    turbines = farm()
+    _, ends = days_of(START, curve=False)
+    moved = [turbines[0], *(Turbine(t.name, t.values + 7.0) for t in turbines[1:])]
+
+    def cells_with(farm_read: list[Turbine], fleet: FleetFits) -> dict[int, list]:
+        return cells_from(farm_read, START, ends, windows=8, seed=1, fleet=fleet)
+
+    made = cells_with(turbines, FleetFits.unread())
+    again = cells_with(moved, FleetFits.unread())
+
+    def of_the_first(cells: list) -> list:
+        return [c for c in cells if c.axis == axis_of(turbines[0].name, START)]
+
+    assert list(made) == list(VERDICT_DAYS)
+    for day in made:
+        mine, theirs = of_the_first(made[day]), of_the_first(again[day])
+        # The others' values, before the start or after it, move no hour, target or answer.
+        assert len(mine) > 8
+        assert [(c.window, c.channel, c.target) for c in mine] == [
+            (c.window, c.channel, c.target) for c in theirs
+        ]
+        assert np.array_equal(answered(mine), answered(theirs), equal_nan=True)
+        assert len(made[day]) > len(mine)
+        # Every hour drawn for the farm is read.
+        assert len({c.window for c in made[day]}) == 8
+    # Which hours are read is the farm's draw: with the farm's fits the same hours, other answers.
+    with_farm = cells_with(turbines, fitted_farm()[1])
+    first_day = VERDICT_DAYS[0]
+    assert [c.window for c in with_farm[first_day]] == [c.window for c in made[first_day]]
+    assert not np.array_equal(
+        answered(with_farm[first_day]), answered(made[first_day]), equal_nan=True
+    )
+
+
+def test_a_directory_of_opened_turbines_makes_its_cells_without_the_farm_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree, declaration = declared(tmp_path)
+    monkeypatch.setattr(fleet_cold_start_cells, "opening_of", lambda d: opening_of(d, tree=tree))
+    held = tree / "data" / "hourly-held"
+    mark(held, opened(declaration, tree=tree, logged=False))
+
+    assert farm_is_read(tmp_path, no_farm=False) is True
+    assert farm_is_read(tmp_path, no_farm=True) is False
+    assert farm_is_read(held, no_farm=True) is False
+    with pytest.raises(HeldUnreadError, match="their cells are made --no-farm"):
+        farm_is_read(held, no_farm=False)
 
 
 def test_the_farms_ridges_for_a_new_turbine_ignore_which_hours_it_read_before_its_start() -> None:

@@ -51,6 +51,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.chronos2_answers import median_index  # noqa: E402
 from scripts.chronos2_ladder import CONTEXT, Input, Predict, before, read_cells, write  # noqa: E402
+from scripts.fleet_held_out import HeldUnreadError, opening_of  # noqa: E402
 from scripts.fleet_hours import (  # noqa: E402
     SENVION,
     TARGETS,
@@ -74,6 +75,9 @@ NBM_CURRENTS = "chronos2_nbm_currents"
 NBM_OWN = "chronos2_nbm_own"
 # The normal-behaviour rungs: the temperatures answered from the conditions known in the hour.
 NBM_RUNGS = (NBM, NBM_CURRENTS, NBM_OWN)
+# The rungs the one reading of the turbines held unread declares: they read the answered
+# turbine alone, where the neighbours' rungs read the directory's other turbines.
+DECLARED_RUNGS = (NBM, NBM_OWN)
 RUNGS = ("chronos2_47", EACH, OWN, NEIGHBOURS, CONCURRENT, NBM, NBM_CURRENTS, NBM_OWN)
 STARTUP_SECONDS = 300
 
@@ -268,6 +272,21 @@ def alone(
     return out
 
 
+def rungs_read(hourly: Path, rungs: Sequence[str]) -> tuple[str, ...]:
+    """The rungs asked for, where the directory's turbines may be read on each.
+
+    Raises:
+        HeldUnreadError: If the directory holds turbines opened for the one reading of those
+            held unread and a rung beyond the declared ones is asked for.
+    """
+    beyond = [rung for rung in rungs if rung not in DECLARED_RUNGS]
+    if beyond and opening_of(hourly) is not None:
+        raise HeldUnreadError(
+            f"{hourly} holds opened turbines, read on {DECLARED_RUNGS} alone, not on {beyond}"
+        )
+    return tuple(rungs)
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs the model
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--hourly", type=Path, required=True, help="the farm's hourly means")
@@ -278,6 +297,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
     parser.add_argument("--batch", type=int, default=32, help="windows handed at once")
     parser.add_argument("--rungs", nargs="+", choices=RUNGS, default=RUNGS)
     arguments = parser.parse_args(argv)
+    try:
+        rungs = rungs_read(arguments.hourly, arguments.rungs)
+    except HeldUnreadError as refusal:
+        raise SystemExit(str(refusal)) from refusal
 
     # A start has sometimes waited on a lock for half an hour before the model loaded; past
     # this every thread's stack is printed and the process stops, so the caller can run it again.
@@ -307,7 +330,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs
         median_index(pipeline.quantiles),
         cap=cap,
         batch=arguments.batch,
-        rungs=arguments.rungs,
+        rungs=rungs,
         say=lambda text: print(text, file=sys.stderr, flush=True),
     )
     arguments.out.parent.mkdir(parents=True, exist_ok=True)
