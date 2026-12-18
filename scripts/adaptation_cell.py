@@ -2,14 +2,17 @@
 
 The cell is a start-up and one process. The start-up has the plan's commit — cloned and installed
 on a rented machine, checked to be the tree's own on the Mac — and fetches the inputs, the hourly
-means and the cells, which no publication holds, as one transient archive ``put_archive.py``
+means and the cells, which no publication holds, as the transient archives ``put_archive.py``
 wrote, and the forecaster's weights once, under a limit; no piece's process then needs the
-network. The process is ``adaptation_run.py``: it runs the plan's pieces, the
-fits and then the answers, several at once, puts each piece's product in the artifact store as
-it ends and keeps a ledger of where each is. Where the cell's work directory outlives the
-machine (Colab's mounted drive, the Mac) a machine taken away mid-run costs the pieces then
-running and no other: the cell run again runs what the ledger does not show as published. Where
-it does not (Kaggle, whose session must end by itself to keep its output) the run names its
+network. The archives are laid in the plan's order into one directory: a run that goes on with
+the answers' cells, made after the fits, lays them beside the fits' inputs, and the fits stand,
+since a piece is known by the inputs it names (``adaptation_pieces.py``). The process is
+``adaptation_run.py``: it runs the plan's pieces, the fits and then the answers, several at
+once, puts each piece's product in the artifact store as it ends and keeps a ledger of where
+each is. Where the cell's work directory outlives the machine (Colab's mounted drive, the Mac) a
+machine taken away mid-run costs the pieces then running and no other: the cell run again runs
+what the ledger does not show as published. Where it does not (Kaggle, whose session must end
+by itself to keep its output) the run names its
 ledger in the store each time a piece is published, and a plan goes on from it with
 ``continues``.
 
@@ -28,7 +31,7 @@ The plan:
 
     name = "emblema-adaptation"    # the directory of the run's record
     commit = "<40 hex>"            # the tree the pieces run at, on the remote
-    inputs = "<digest>"            # put_archive.py's archive of the inputs
+    inputs = "<digest>"            # put_archive.py's archive of the inputs, or several in a list
     per_card = 3                   # pieces sharing a card (Colab, under CUDA MPS)
     cards = 2                      # optional: the cards the pieces are dealt over (Kaggle)
     fits = "fits.txt"              # one piece a line
@@ -41,6 +44,7 @@ The plan:
 """
 
 import argparse
+import hashlib
 import re
 import subprocess
 import sys
@@ -109,7 +113,7 @@ class AdaptationPlan:
     Attributes:
         name: The directory the cell keeps its record in.
         commit: The commit the pieces run at.
-        inputs: The digest of the inputs' archive.
+        inputs: The digests of the inputs' archives, laid in this order.
         per_card: How many pieces share a card at once.
         cards: The cards the pieces are dealt over.
         fits: The fits, in the order they are started.
@@ -122,7 +126,7 @@ class AdaptationPlan:
 
     name: str
     commit: str
-    inputs: str
+    inputs: tuple[str, ...]
     per_card: int
     cards: int
     fits: tuple[Piece, ...]
@@ -136,18 +140,27 @@ def read_plan(path: Path) -> AdaptationPlan:
     """The plan at ``path``, its files read relative to it.
 
     Raises:
-        SystemExit: If the commit, a digest or the name is malformed; nothing is fitted; a count
-            is under one; a piece is not one a run can keep (``adaptation_pieces.pieces_of``) or
-            runs another command than a fit or an answer; a fit tunes every weight, whose
-            product without its weights no machine could answer; or a card is named by more
-            than letters, digits, spaces, dots, dashes and underscores.
+        SystemExit: If the commit, a digest or the name is malformed; no archive of inputs is
+            named, or one is named twice; nothing is fitted; a count is under one; a piece is
+            not one a run can keep (``adaptation_pieces.pieces_of``) or runs another command
+            than a fit or an answer; a fit tunes every weight, whose product without its
+            weights no machine could answer; or a card is named by more than letters, digits,
+            spaces, dots, dashes and underscores.
     """
     plan = tomllib.loads(path.read_text())
-    digests = [plan["inputs"], *([plan["continues"]] if "continues" in plan else [])]
-    if COMMIT.fullmatch(plan["commit"]) is None or any(
-        DIGEST.fullmatch(digest) is None for digest in digests
+    given = plan["inputs"]
+    inputs = (given,) if isinstance(given, str) else given
+    if not isinstance(inputs, tuple | list) or not all(isinstance(d, str) for d in inputs):
+        raise SystemExit("the plan names its inputs by a digest, or by a list of digests")
+    inputs = tuple(inputs)
+    digests = [*inputs, *([plan["continues"]] if "continues" in plan else [])]
+    if (
+        COMMIT.fullmatch(plan["commit"]) is None
+        or not inputs
+        or len(set(inputs)) != len(inputs)
+        or any(DIGEST.fullmatch(digest) is None for digest in digests)
     ):
-        raise SystemExit("the plan names a commit by its 40 hex and an archive by its digest")
+        raise SystemExit("the plan names a commit by its 40 hex, each archive once by its digest")
     if LABEL.fullmatch(plan["name"]) is None:
         raise SystemExit(f"{plan['name']!r} is no plain directory name")
     fits = pieces_of((path.parent / plan["fits"]).read_text())
@@ -173,7 +186,7 @@ def read_plan(path: Path) -> AdaptationPlan:
     return AdaptationPlan(
         name=plan["name"],
         commit=plan["commit"],
-        inputs=plan["inputs"],
+        inputs=inputs,
         per_card=per_card,
         cards=cards,
         fits=fits,
@@ -200,6 +213,13 @@ def _written(pieces: Sequence[Piece]) -> list[str]:
         for piece in pieces
         for line in wrapped(" ".join((piece.label, piece.kind, *piece.arguments)))
     ]
+
+
+def place_of(inputs: Sequence[str]) -> str:
+    """The directory the inputs are laid in: one archive's digest, or a digest of several."""
+    if len(inputs) == 1:
+        return inputs[0]
+    return hashlib.sha256(" ".join(inputs).encode()).hexdigest()
 
 
 def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
@@ -250,7 +270,9 @@ def cell_of(plan: AdaptationPlan, platform: Platform = COLAB) -> str:
     parts = [
         guard,
         forecaster,
-        _INPUTS.replace("@INPUTS@", plan.inputs).replace("@SCRATCH@", scratch),
+        _INPUTS.replace("@INPUTS@", "".join(f"\n{digest}" for digest in plan.inputs))
+        .replace("@PLACE@", place_of(plan.inputs))
+        .replace("@SCRATCH@", scratch),
         continued,
         heredoc("fits", _written(plan.fits)),
         heredoc("answers", _written(plan.answers)),
@@ -355,16 +377,38 @@ tee -a $W/machine.txt < $T/forecaster.txt
 """
 
 _INPUTS = r"""
-I=@SCRATCH@/inputs/@INPUTS@
-INPUTS=@INPUTS@
+I=@SCRATCH@/inputs/@PLACE@
+ARCHIVES="@INPUTS@
+"
+# The archives are laid in the plan's order, a later one over an earlier one, into a
+# directory of their own that then takes the inputs' place whole: no file left by
+# another run is read as an input, and a run still alive meets old inputs or new ones.
+NEW=$I.new.$$
+OLD=$I.old.$$
+rm -rf "$NEW"
 GOT=no
+LAID=0
 for attempt in 1 2 3; do
-  if timeout $NET_BLOCKS python scripts/fetch_published.py archive $INPUTS $I \
-    2>> $W/inputs.log
-  then GOT=yes; break; fi
+  # An attempt goes on from the first archive not laid whole.
+  GOT=yes
+  N=0
+  for A in $ARCHIVES; do
+    N=$((N + 1))
+    if [ $N -le $LAID ]; then continue; fi
+    if ! timeout $NET_BLOCKS python scripts/fetch_published.py archive $A $NEW \
+      2>> $W/inputs.log
+    then GOT=no; break; fi
+    LAID=$N
+  done
+  if [ "$GOT" = yes ]; then break; fi
   echo "inputs attempt $attempt did not finish (see inputs.log)"
 done
-if [ "$GOT" != yes ]; then tail -3 $W/inputs.log; echo "inputs not fetched"; exit 0; fi
+if [ "$GOT" != yes ]; then
+  rm -rf "$NEW"; tail -3 $W/inputs.log; echo "inputs not fetched"; exit 0
+fi
+if [ -e "$I" ]; then mv "$I" "$OLD"; fi
+mv "$NEW" "$I"
+rm -rf "$OLD"
 GOT=no
 for attempt in 1 2 3; do
   if timeout $NET $FRUN hf download amazon/chronos-2 > /dev/null; then GOT=yes; break; fi
@@ -394,7 +438,7 @@ export TQDM_MININTERVAL=60 TQDM_MAXINTERVAL=60
 @MONITOR@
 # The products on the machine's own disk, one run's apart from another's.
 python scripts/adaptation_run.py --name @NAME@ --commit $C --platform @PLATFORM@ \
-  --work $W --out @SCRATCH@/out/@NAME@ --inputs $I --reads $INPUTS \
+  --work $W --out @SCRATCH@/out/@NAME@ --inputs $I --archives $ARCHIVES \
   --stage $W/fits.txt --stage $W/answers.txt \
   --command "$FRUN python -I scripts/fleet_chronos2_adapted.py" \
   --device @DEVICE@ --workers @WORKERS@ --cards @CARDS@ \
