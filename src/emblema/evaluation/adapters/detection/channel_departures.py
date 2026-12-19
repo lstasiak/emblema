@@ -33,8 +33,9 @@ class ChannelDepartures:
     history's median over its scaled median absolute deviation, the largest over the five
     values, and over the spans when the spans depart; the spread is floored at a tenth of the
     channel's spread over the fitting side, so a quantised channel whose recent windows happen
-    to agree does not read a step of one count as an event. A channel absent from the window,
-    or with fewer than half its history holding a reading, departs nought.
+    to agree does not read a step of one count as an event; the count is floored in its own
+    unit (``floor_of``). A channel absent from the window, or with fewer than half its history
+    holding a reading, departs nought.
 
     The history is drawn from the windows handed in and nothing else, so it never reaches a
     window its caller did not read. Windows of several units are one history, as the months of
@@ -53,6 +54,8 @@ class ChannelDepartures:
 
     DEVIATION_PER_MAD: ClassVar[float] = 1.4826
     FLOOR_SHARE: ClassVar[float] = 0.1
+    # One floor of the readings count: this ratio between a window's readings and its history's.
+    READINGS_RATIO: ClassVar[float] = 1.1
     VALUES: ClassVar[int] = 5
     # Chunks bound the memory of the history gathered at once, a sixth as many windows when
     # each brings its spans.
@@ -193,16 +196,27 @@ class ChannelDepartures:
         return held
 
     def floor_over(self, fitting: Indices) -> Floats:
-        """``[channels, 5]``: the least spread of a history, from the fitting windows' summaries.
+        """``[channels, 5]``: the least spread of a history, from the fitting windows' summaries."""
+        return self.floor_of(self.summaries[fitting])
 
-        A channel and value without spread on the fitting side takes the share of the median
-        spread over those that have one; where none has, one.
+    @classmethod
+    def floor_of(cls, summaries: Floats) -> Floats:
+        """``[channels, 5]``: the least spread of a history, from the fitting side's summaries.
+
+        A value summary's floor is a tenth of its spread over the summaries; one without spread
+        takes a tenth of the median spread of the value summaries that have one, over every
+        channel, and one where none has. The count is floored in its own unit, a ratio of
+        ``READINGS_RATIO`` between a window's readings and its history's either way, and lends
+        the values none: how a publication scales the values changes no departure of the count.
         """
+        values = summaries[..., : cls.VALUES - 1]
         with np.errstate(invalid="ignore"):
-            spread = np.nan_to_num(self._spread(self.summaries[fitting], axis=0), nan=0.0)
+            spread = np.nan_to_num(cls._spread(values, axis=0), nan=0.0)
         above = spread[spread > 0.0]
-        typical = float(np.median(above)) if len(above) else 1.0 / self.FLOOR_SHARE
-        floor: Floats = self.FLOOR_SHARE * np.where(spread > 0.0, spread, typical)
+        typical = float(np.median(above)) if len(above) else 1.0 / cls.FLOOR_SHARE
+        floor = np.empty((summaries.shape[1], cls.VALUES))
+        floor[:, : cls.VALUES - 1] = cls.FLOOR_SHARE * np.where(spread > 0.0, spread, typical)
+        floor[:, cls.VALUES - 1] = np.log(cls.READINGS_RATIO)
         return floor
 
     def of(self, indices: Indices, floor: Floats) -> Floats:

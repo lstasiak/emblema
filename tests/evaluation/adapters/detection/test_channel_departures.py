@@ -74,13 +74,18 @@ def laid(summaries: np.ndarray) -> ChannelDepartures:
     )
 
 
-def test_the_floor_is_a_share_of_each_channels_spread_or_of_the_typical_one() -> None:
-    summaries = np.full((5, 2, 5), np.nan)
-    summaries[:, 0, 0] = [1.0, 2.0, 3.0, 4.0, 5.0]
+def test_a_value_is_floored_at_a_tenth_of_its_spread_and_the_count_in_its_own_unit() -> None:
+    summaries = np.full((6, 2, 5), np.nan)
+    # Channel 0's first value is held in five windows of six, its spread over those alone.
+    summaries[:5, 0, 0] = [1.0, 2.0, 3.0, 4.0, 5.0]
     summaries[:, 1, 0] = 7.0
-    summaries[:, 0, 1] = [0.0, 10.0, 20.0, 30.0, 40.0]
+    summaries[:, 0, 1] = [0.0, 10.0, 20.0, 30.0, 40.0, 20.0]
+    # The count spreads widely on one channel and not on the other: either way it is floored in
+    # its own unit, and lends the values none.
+    summaries[:, 0, 4] = np.log1p(40.0)
+    summaries[:, 1, 4] = np.log1p([40.0, 400.0, 4e3, 4e4, 4e5, 4e6])
 
-    floor = laid(summaries).floor_over(np.arange(5))
+    floor = laid(summaries).floor_over(np.arange(6))
 
     mad_a, mad_b = 1.4826 * 1.0, 1.4826 * 10.0
     typical = np.median([mad_a, mad_b])
@@ -88,7 +93,85 @@ def test_the_floor_is_a_share_of_each_channels_spread_or_of_the_typical_one() ->
     assert floor[0, 1] == pytest.approx(0.1 * mad_b)
     assert floor[1, 0] == pytest.approx(0.1 * typical)
     assert floor[1, 1] == pytest.approx(0.1 * typical)
-    assert laid(np.full((3, 1, 5), 2.0)).floor_over(np.arange(3)).tolist() == [[1.0] * 5]
+    np.testing.assert_allclose(floor[:, 4], [np.log1p(0.1)] * 2)
+    constant = laid(np.full((3, 1, 5), 2.0)).floor_over(np.arange(3))
+    np.testing.assert_allclose(constant, [[1.0] * 4 + [np.log1p(0.1)]])
+
+
+def random_cells(
+    rng: np.random.Generator, windows: int, channels: int, *, counts: bool
+) -> np.ndarray:
+    """Cells of several channels whose every value spreads and whose every span is held: forty
+    readings a span throughout, or forty over the fitting windows and a varying count after,
+    as regular sampling that later drops readings."""
+    out = np.zeros((windows, channels, BINS, F))
+    held = np.ones((windows, channels, BINS), dtype=bool)
+    level = rng.normal(0.0, 1.0, (windows, channels, BINS))
+    readings = np.full(held.shape, 40)
+    if counts:
+        readings[FITTING:] = rng.integers(10, 60, readings[FITTING:].shape)
+    out[..., PRESENCE] = held
+    out[..., LOG_COUNT] = np.where(held, np.log1p(readings), 0.0)
+    out[..., MEAN_AT] = level
+    out[..., MIN_AT] = level - rng.random(level.shape)
+    out[..., MAX_AT] = level + rng.random(level.shape)
+    out[..., LAST_AT] = level
+    return np.where(held[..., None], out, 0.0)
+
+
+FITTING = 40
+
+
+@pytest.mark.parametrize(
+    "counts", [False, True], ids=["values-alone", "count-steady-then-dropping"]
+)
+@pytest.mark.parametrize("departure", list(DepartureCells))
+def test_departures_do_not_depend_on_how_a_publication_scales_channels_whose_values_spread(
+    departure: DepartureCells, counts: bool
+) -> None:
+    rng = np.random.default_rng(50)
+    cells = random_cells(rng, 60, 4, counts=counts)
+    a, b = np.array([0.05, 1.0, 37.0, 3.0]), np.array([-5.0, 0.0, 2.5, 100.0])
+    moved = cells.copy()
+    for value in (MEAN_AT, MIN_AT, MAX_AT, LAST_AT):
+        moved[..., value] = np.where(
+            cells[..., PRESENCE] > 0, cells[..., value] * a[:, None] + b[:, None], 0.0
+        )
+
+    def scored(laid_cells: np.ndarray) -> np.ndarray:
+        departures = ChannelDepartures.laid(
+            ChannelHistory(span=6, departure=departure),
+            [laid_cells],
+            ends_at=[float(h) for h in range(60)],
+            units=["m"] * 60,
+            window_length=1.0,
+        )
+        return departures.of(np.arange(60), departures.floor_over(np.arange(FITTING)))
+
+    plain = scored(cells)
+    # With the readings held at forty the values alone depart, so the map is put to them; with
+    # the count steady over the fitting windows, its floor is its own and not the values'.
+    assert (plain > 0.0).mean() > 0.5
+    np.testing.assert_allclose(scored(moved), plain, rtol=1e-9, atol=1e-12)
+
+
+def test_half_the_readings_lost_departs_by_log_two_over_log_one_point_one_at_any_density() -> None:
+    def lost_half(readings: int) -> float:
+        cells = hourly_cells([1.0] * 8, readings=readings)
+        cells[7, 0, :, LOG_COUNT] = np.log1p(readings // 2)
+        departures = ChannelDepartures.laid(
+            ChannelHistory(span=4),
+            [cells],
+            ends_at=[float(h) for h in range(8)],
+            units=["m"] * 8,
+            window_length=1.0,
+        )
+        return float(departures.of(np.array([7]), departures.floor_over(np.arange(7)))[0, 0])
+
+    sparse, dense = lost_half(40), lost_half(176)
+    # Half the readings is about log 2 below the history, over a floor of log 1.1: about 7.
+    assert sparse == pytest.approx(dense, rel=0.02)
+    assert sparse == pytest.approx(np.log(2.0) / np.log1p(0.1), rel=0.03)
 
 
 def test_a_departure_is_the_distance_from_the_recent_median_over_the_floored_spread() -> None:
@@ -138,10 +221,11 @@ def test_every_window_departs_from_the_windows_before_it_over_the_fitting_floor(
     floor = departures.floor_over(np.arange(5))
     found = departures.of(np.arange(8), floor)
 
-    # Nothing varies over the fitting windows, so the floor is the share of one; the last
-    # window reads windows 4 and 6, window 5 being empty, and every value of it lies three
-    # above theirs. Window 1 has one earlier window of the two it needs; window 5 is empty.
-    assert floor.tolist() == [[1.0] * 5]
+    # No value varies over the fitting windows, so each is floored at the share of one and the
+    # count in its own unit; the last window reads windows 4 and 6, window 5 being empty, and
+    # every value of it lies three above theirs. Window 1 has one earlier window of the two it
+    # needs; window 5 is empty.
+    np.testing.assert_allclose(floor, [[1.0] * 4 + [np.log1p(0.1)]])
     assert departures.before[7].tolist() == [6, 5, 4]
     assert departures.before[1].tolist() == [0, -1, -1]
     assert found[:, 0].tolist() == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0]

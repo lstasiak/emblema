@@ -48,6 +48,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from emblema.catalog.adapters.readers.esa_ad_raw import ORIGIN_SECONDS
+from emblema.evaluation.adapters.detection.channel_departures import ChannelDepartures
 from emblema.evaluation.domain.labels.anomaly_scheme import AnomalyScheme
 from emblema.evaluation.domain.scoring.anomaly_ranking import AnomalyRanking
 from emblema.evaluation.domain.scoring.window_prediction import WindowPrediction
@@ -121,10 +122,6 @@ _MEAN, _MIN, _MAX, _LAST = (
     _FEATURES.index(name) for name in ("mean", "minimum", "maximum", "last")
 )
 _PRESENCE, _LOG_COUNT = BinnedTokens.PRESENCE, BinnedTokens.LOG_COUNT
-# A channel's local spread is floored at this share of its spread over the fitting side, so a
-# quantised channel whose recent hours happen to agree cannot read a step of one count as an
-# event; the same share floors the standardisation of the package's detectors.
-FLOOR_SHARE = 0.1
 DEVIATION_PER_MAD = 1.4826
 # A seedless cell is recorded under this seed, and read against every seed of a seeded control.
 NO_SEED = 0
@@ -226,19 +223,6 @@ def spread_of(values: Floats, axis: int) -> Floats:
     """The scaled median absolute deviation along ``axis``, missing values left out."""
     centre = nanmedian(values, axis=axis, keepdims=True)
     return DEVIATION_PER_MAD * nanmedian(np.abs(values - centre), axis=axis)
-
-
-def global_floor(summaries: Floats) -> Floats:
-    """``[rows, 5]``: the least local spread, a share of the channel's spread on the fitting side.
-
-    A channel without spread on the fitting side takes the share of the median spread over the
-    channels and summaries that have one; where none has, one.
-    """
-    with np.errstate(invalid="ignore"):
-        spread = np.nan_to_num(spread_of(summaries, axis=0), nan=0.0)
-    above = spread[spread > 0.0]
-    typical = float(np.median(above)) if len(above) else 1.0 / FLOOR_SHARE
-    return FLOOR_SHARE * np.where(spread > 0.0, spread, typical)
 
 
 def context_statistics(
@@ -345,7 +329,7 @@ class Departures:
         return ~np.isnan(self.summaries()[..., 0])
 
     def floor(self, fit: Sequence[int]) -> Floats:
-        return global_floor(self.summaries()[np.asarray(fit, dtype=np.int64)])
+        return ChannelDepartures.floor_of(self.summaries()[np.asarray(fit, dtype=np.int64)])
 
     def statistics(self, arm: Arm) -> tuple[Floats, Floats, NDArray[np.int64]]:
         """The context's median, spread and count under ``arm`` for every window; kept.

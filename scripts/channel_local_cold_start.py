@@ -40,6 +40,7 @@ from numpy.typing import NDArray
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from emblema.evaluation.adapters.detection.channel_departures import ChannelDepartures  # noqa: E402
 from emblema.evaluation.adapters.detection.robust_scale import RobustScale  # noqa: E402
 from emblema.evaluation.adapters.detection.score_alarm import ScoreAlarm  # noqa: E402
 from scripts.reporting import table  # noqa: E402
@@ -50,7 +51,6 @@ from scripts.telemetry_channel_local_report import (  # noqa: E402
     arms_of,
     bin_values,
     departures_from,
-    global_floor,
     window_scores,
 )
 from scripts.telemetry_context_report import REFIT, read_truncated  # noqa: E402
@@ -196,7 +196,7 @@ class Departures:
 
     def floor(self, fit: Ints) -> Floats:
         """The least spread of a channel's history, from the fitting windows given."""
-        return global_floor(np.asarray(self.summaries()[fit]))
+        return ChannelDepartures.floor_of(np.asarray(self.summaries()[fit]))
 
     def of(self, arm: Arm, floor: Floats, indices: Ints) -> Floats:
         """``[len(indices), rows]``: each channel's departure under ``arm`` and ``floor``."""

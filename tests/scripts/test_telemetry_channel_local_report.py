@@ -20,7 +20,6 @@ from scripts.telemetry_channel_local_report import (
     CELLS,
     COMBINED,
     DECLARED,
-    FLOOR_SHARE,
     LARGEST,
     LOCAL,
     MAX,
@@ -45,7 +44,6 @@ from scripts.telemetry_channel_local_report import (
     corrected,
     event_annotations,
     found_mask,
-    global_floor,
     hour_summaries,
     largest_departures,
     local_deviations,
@@ -140,23 +138,6 @@ def test_the_bins_values_are_missing_where_the_bin_holds_nothing() -> None:
     assert values.shape == (1, 1, 2, 5)
     np.testing.assert_allclose(values[0, 0, 0], [1.0, 0.0, 2.0, 1.5, np.log1p(3.0)])
     assert np.isnan(values[0, 0, 1]).all()
-
-
-def test_the_floor_is_a_share_of_each_channels_spread_or_of_the_typical_one() -> None:
-    summaries = np.full((5, 2, 5), np.nan)
-    summaries[:, 0, 0] = [1.0, 2.0, 3.0, 4.0, 5.0]
-    summaries[:, 1, 0] = 7.0
-    summaries[:, 0, 1] = [0.0, 10.0, 20.0, 30.0, 40.0]
-
-    floor = global_floor(summaries)
-
-    mad_a, mad_b = 1.4826 * 1.0, 1.4826 * 10.0
-    typical = np.median([mad_a, mad_b])
-    assert floor[0, 0] == pytest.approx(FLOOR_SHARE * mad_a)
-    assert floor[0, 1] == pytest.approx(FLOOR_SHARE * mad_b)
-    assert floor[1, 0] == pytest.approx(FLOOR_SHARE * typical)
-    assert floor[1, 1] == pytest.approx(FLOOR_SHARE * typical)
-    assert global_floor(np.full((3, 1, 5), 2.0)).tolist() == [[1.0] * 5]
 
 
 def test_a_departure_is_the_distance_from_the_recent_median_over_the_floored_spread() -> None:
