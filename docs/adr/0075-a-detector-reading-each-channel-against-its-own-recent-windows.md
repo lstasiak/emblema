@@ -70,3 +70,7 @@ needs the hours before each window as well.
 - A window's history is limited to the windows the campaign hands in. On the scored side, those
   are only the windows that are scored, so an hour after a downlink gap reads less history than
   it would from the whole block. The report had the same limit.
+
+## 2026-12-19
+
+The readings count's floor is replaced by ADR-0088: the count departs in its own unit.
