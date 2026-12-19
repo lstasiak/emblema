@@ -398,3 +398,48 @@ the farm's model and the share of an event's rows not read, by this instrument.
 - The area is farm C's. Farm A's six faults and seven quiet excerpts read 0.36 to 0.62 over the four model detectors, farm
   B's four and four 0.63 to 0.69.
 - What a detector reads apart from stops was looked at only after the labels.
+
+## 2026-12-19 — declared before the run: how a value summary without spread is floored, read on the same read half
+
+**Question.** The departures floor a value summary without spread over the fitted hours at a
+tenth of the typical spread of every channel's values. On these turbines up to 12 % of value
+summaries lack spread, and their departures then move with how the other channels are scaled:
+scored by the standard score in place of the robust one, farm C's top 1 % of fitted hours keeps
+0.03 to 0.42 of its hours. Floored from the channel's own readings, do the departures still rank
+the faults as they did?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Instrument | `scripts/care_detection_reading.py read` as `36134d852` holds it, unchanged; the twelve departures' scores of the reading above (`data/report/l62c/run2`), today's rule, which this commit scores to the same bits (two excerpts checked) |
+| Candidates | scored by `data/report/l50/care/scores.py` (sha256 `1f7451e8…`) with the rules of `data/report/l50/blind/care_options.py` (sha256 `a7786ae1…`), added to each excerpt's score file as the families `channel_local_steps` and `channel_local_borrow`; the behaviour files linked unchanged |
+| Steps | a value summary without spread takes a tenth of the median spread of its own channel's values that have one; where none has, the smallest step between two readings the channel took (its least, largest and last); a channel that took one reading departs nothing in its values |
+| Borrow | as steps, but a channel that took one reading borrows today's typical spread |
+| Data | the 51 ranked excerpts of the 19 read turbines; the 17 turbines held unread are refused by the module and stay unread |
+| Commands | `scores.py --out DIR --jobs 4`; `care_detection_reading.py read --scores DIR --out DIR/read --pair channel_local/max-bins-6h channel_local_steps/max-bins-6h --pair channel_local_steps/max-bins-6h channel_local_borrow/max-bins-6h` |
+| Tried first | three excerpts, the reading run with the labels shuffled inside each farm, printing only the tables' sizes |
+| Already seen | today's rule on these labels (above); both candidates on 15 of these excerpts' fitted hours, no label: against today's, farm C's top 1 % of fitted hours keeps 0.00 to 0.05 |
+
+**The rule.** It decides how the package floors a value summary without spread before the next
+detector is read on the turbines held unread.
+
+| What is read | Then |
+| --- | --- |
+| Steps' family best more than 0.10 below today's (0.680) and the named pair favours today's with chance under 0.05 | steps is not taken; the cause is found before any change |
+| Borrow's family best more than 0.10 above steps' and the named pair favours borrow with chance under 0.05 | borrow is taken, and a detector of a constant channel's change is queued |
+| Anything else | steps is taken |
+
+**Power.** On 48 excerpts each departure reads within an approximate interval of about ±0.18.
+This reading rules out a large loss only. A smaller difference cannot be seen, and then the floor
+is chosen for not depending on how other channels are scaled, which the fitted hours show.
+
+**Beside.** Each candidate arm's area against today's same arm, per farm, and the benchmark's
+score at the declared alarms.
+
+**What it changes.** The package's floor of a value summary without spread, and with it the
+departures that the next detector on the held turbines is compared with.
+
+**Limitations.** These labels were read before, so the numbers are validation numbers. The
+families fitted on a turbine's first days keep today's rule. The steps rule was shaped on the
+fitted hours of 15 of these excerpts, without labels.
