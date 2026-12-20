@@ -78,3 +78,8 @@ about seven floors, at any density.
   benchmark up to 12 % do, and there the departures still depend on how the other channels are
   scaled. How such a summary is floored is measured on the benchmark's read turbines before it
   is decided.
+
+## 2026-12-20
+
+The last consequence is decided by ADR-0089: a value summary without spread is floored in its own
+channel's unit.

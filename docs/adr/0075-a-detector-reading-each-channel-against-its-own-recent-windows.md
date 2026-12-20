@@ -74,3 +74,7 @@ needs the hours before each window as well.
 ## 2026-12-19
 
 The readings count's floor is replaced by ADR-0088: the count departs in its own unit.
+
+## 2026-12-20
+
+A value summary without spread is floored in its own channel's unit by ADR-0089.
