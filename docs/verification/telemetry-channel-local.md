@@ -1179,3 +1179,74 @@ in this telemetry is the forecast.
 **Limitations.** The hour's mean alone. One forecaster, zero-shot, one hour ahead. The 61
 validation events resolve about ten events, so a gain of a few events is neither seen nor ruled
 out.
+
+## 2026-12-20 — declared before the run: the departure bar read anew under today's instrument
+
+**Question.** Since the bar was last read (2026-11-12), the instrument changed twice. The cells
+put a reading stored a hair before a bin's edge in the bin it opens (ADR-0082, 2026-11-18). The
+readings count departs in its own unit and a value without spread in its own channel's (ADR-0088,
+ADR-0089). Read anew on the robust publication, does the best of the twelve departure arms still
+find 32.4 of the first mission's 61 validation events beyond chance, and what least gain does the
+registered formula give? Beside: do the count's departures find events?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Code | the floors of `a9978c9de`; the run on a clean tree at the commit that registers this declaration. `family` and the report's refit are unchanged since 2026-11-12 but for the floor, which the report takes from the package |
+| Data | the first mission's task over the robust publication `durable/sha256/490c1547…` (task `60bbbcf4…`), the cells laid on 2026-12-18 (184 s): 102,412 windows loaded, 61,324 on the fitting side, 41,088 scored on the validation months, 1,704 of them not read |
+| Bar | each arm in a directory of its own, max and mean of `hour` and `bins` over 6, 24 and 72 hours, the hour summaries computed once and linked; `family --resamples 10000` over the twelve, 1,000 rotations (`data/report/l50/esa/arms.sh` `6f6c0e77`, `arm.sh` `1967dcc4`, `read.sh` `1a3ba4ee`) |
+| Beside | the same twelve arms with the readings count out of the departure, its floor infinite in the report's process alone (`count_free.py` `ed8eab90`), read by the same `family` |
+| Check | the bar's arm as the package fits it: campaign `telemetry-mission1-robust-local`, `channel_local@channels=mean,departure=bins,reference=unit,span=24`, against the report's `mean`, `bins-24h`, rank by rank within each month (`campaign.sh` `5459457b`, `check.sh` `43d2b886`) |
+| Machine | the Mac (M1 Pro), CPU, four arms at once, the control's states on MPS; about an hour with the check |
+
+**The rule** in force since 2026-11-11: a candidate's excess, the events found at 1 % of normal
+windows flagged less those found with every month's scores turned, against the best of the
+twelve arms in each draw of months, 97.5 %. From this reading the least gain, 3.08 times the
+median over the arms of the spread of each arm less the best of the others, is recomputed and
+takes the value it gives, rounded to 0.1, whether lower or higher. Readings already made stand.
+
+**Already seen.** The twelve arms on both publications under the earlier instrument (2026-11-11
+and 2026-11-12). On the fitting side alone, no label: the count's rules against one another
+(`telemetry-input.md`, 2026-12-19) and the two bin rules (below). Answers of four arms under the
+earlier floors (2026-12-19) and of every arm under each bin rule (2026-12-20, as trials) were
+written for those analyses and not read.
+
+**Trial and the fitting side.** On this tree before its commit, `hour-6h` under the package's
+floor took 80 s with the summaries computed; `bins-6h` and `hour-6h` with the count out took
+143 s and 72 s with them linked. The value floors of all 48 rows holding a reading equal the
+earlier rule's, so the floor of the values changes nothing here; the count's floor is log 1.1 =
+0.0953, against 0.0960. On `hour-6h` with the count out, no window departs further and 0.12 % of
+channel windows depart less. `read.sh` ran whole on copies of the trial's answers turned inside
+each month, and every arm read near nothing, as turned answers must. Laid again by the plain
+floor of a bin (`plain_bins.py` `50519c28`), the fitting side's cells differ in 0.023 % of the
+channel bins held. Under today's floors every arm keeps 0.998 to 1.000 of its top 1 % windows
+across the two bin rules, Spearman's coefficient at least 0.9997 (`bins_effect.py` `2937c63a`).
+
+**Prediction.** The count's floor moves by −0.7 % and the bin rule leaves each arm's top 1 %
+nearly whole. On 2026-11-12 a move of the count's floor by −16 % (0.114 to 0.096) moved ten arms
+by less than one event, `mean`, `bins-72h` by −4.7 and `max`, `bins-24h` by +1.1. So every arm
+lies within one event of its 2026-11-12 reading, the bar is `mean`, `bins-24h` at 32.4 ± 0.5, and
+the least gain rounds to 10.6 ± 0.3. Beside, the count out changed 14 to 31 % of the top 1 %
+windows of three arms on the fitting side, so its arms may move by several events either way.
+
+**What the reading changes.**
+
+| Read | Then |
+| --- | --- |
+| The bar and the least gain as predicted | they stand under today's instrument; the package's detector is read against these answers |
+| The least gain rounds to another value | the register takes that value in the commit of the measured section |
+| Another arm leads | the package is checked on that arm before any candidate is read against it |
+| An arm moves by more than one event | it is read on the cells of the earlier bin rule, already written and unread, to split the move between the two changes, and its top 1 % by the summary that carries it, before the note |
+| A count-free arm finds more beyond chance than the bar by at least the least gain | the count leaves the detector only after a declared reading of its own; nothing changes on this one |
+| The bar moves by more than 0.5 events | the forecaster's envelope and its fusion with the 24-hour bins' departures (2026-11-19) are read again against it, descriptively |
+| The check fails the threshold of ADR-0075 (Spearman at least 0.9999 in every month, the report's top 1 % held whole) | the package's detector is not read against this bar until the cause is found |
+
+**Power.** The draws of months and the rotations take the same seeds as on 2026-11-12, so an
+arm's move is the instrument's and the rotations' sampling, not the months'. The arms' spreads
+against the best of the others, 1.5 to 4.1 events, set how far a candidate must lead.
+
+**Limitations.** The bar is read on the months it is used on, as the rule accepts. The taught
+cells and controls each run computes are not read. The count-free arms and the run scripts live
+outside the repository, named by their digests. The cold-start curves were measured under the
+earlier instrument and are not read again here.
