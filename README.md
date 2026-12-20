@@ -178,7 +178,7 @@
 | src/emblema/evaluation/adapters/candidates/patch\_model\_catalogue.py                     |       46 |        3 |        8 |        0 |     94% |105, 110-111 |
 | src/emblema/evaluation/adapters/candidates/routed\_candidate\_catalogue.py                |       19 |        0 |        2 |        0 |    100% |           |
 | src/emblema/evaluation/adapters/candidates/routed\_candidate\_provider.py                 |       23 |        2 |        2 |        0 |     92% |     48-49 |
-| src/emblema/evaluation/adapters/detection/channel\_departures.py                          |      134 |        0 |       22 |        1 |     99% | 162-\>156 |
+| src/emblema/evaluation/adapters/detection/channel\_departures.py                          |      147 |        0 |       24 |        1 |     99% | 164-\>158 |
 | src/emblema/evaluation/adapters/detection/channel\_error\_scales.py                       |       36 |        0 |       10 |        0 |    100% |           |
 | src/emblema/evaluation/adapters/detection/channel\_errors.py                              |       20 |        0 |        2 |        0 |    100% |           |
 | src/emblema/evaluation/adapters/detection/channel\_local\_detection\_runtime.py           |       66 |        0 |       14 |        0 |    100% |           |
@@ -740,7 +740,7 @@
 | src/emblema/shared/ports/id\_generator.py                                                 |        3 |        0 |        0 |        0 |    100% |           |
 | src/emblema/shared/ports/identity\_provider.py                                            |        4 |        0 |        0 |        0 |    100% |           |
 | src/emblema/shared/ports/job\_queue.py                                                    |        4 |        0 |        0 |        0 |    100% |           |
-| **TOTAL**                                                                                 | **23453** |  **185** | **4854** |  **123** | **99%** |           |
+| **TOTAL**                                                                                 | **23466** |  **185** | **4856** |  **123** | **99%** |           |
 
 133 empty files skipped.
 
