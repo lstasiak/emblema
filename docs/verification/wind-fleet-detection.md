@@ -398,3 +398,139 @@ the farm's model and the share of an event's rows not read, by this instrument.
 - The area is farm C's. Farm A's six faults and seven quiet excerpts read 0.36 to 0.62 over the four model detectors, farm
   B's four and four 0.63 to 0.69.
 - What a detector reads apart from stops was looked at only after the labels.
+
+## 2026-12-19 — declared before the run: how a value summary without spread is floored, read on the same read half
+
+**Question.** The departures floor a value summary without spread over the fitted hours at a
+tenth of the typical spread of every channel's values. On these turbines up to 12 % of value
+summaries lack spread, and their departures then move with how the other channels are scaled:
+scored by the standard score in place of the robust one, farm C's top 1 % of fitted hours keeps
+0.03 to 0.42 of its hours. Floored from the channel's own readings, do the departures still rank
+the faults as they did?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Instrument | `scripts/care_detection_reading.py read` as `36134d852` holds it, unchanged; the twelve departures' scores of the reading above (`data/report/l62c/run2`), today's rule, which this commit scores to the same bits (two excerpts checked) |
+| Candidates | scored by `data/report/l50/care/scores.py` (sha256 `1f7451e8…`) with the rules of `data/report/l50/blind/care_options.py` (sha256 `a7786ae1…`), added to each excerpt's score file as the families `channel_local_steps` and `channel_local_borrow`; the behaviour files linked unchanged |
+| Steps | a value summary without spread takes a tenth of the median spread of its own channel's values that have one; where none has, the smallest step between two readings the channel took (its least, largest and last); a channel that took one reading departs nothing in its values |
+| Borrow | as steps, but a channel that took one reading borrows today's typical spread |
+| Data | the 51 ranked excerpts of the 19 read turbines; the 17 turbines held unread are refused by the module and stay unread |
+| Commands | `scores.py --out DIR --jobs 4`; `care_detection_reading.py read --scores DIR --out DIR/read --pair channel_local/max-bins-6h channel_local_steps/max-bins-6h --pair channel_local_steps/max-bins-6h channel_local_borrow/max-bins-6h` |
+| Tried first | three excerpts, the reading run with the labels shuffled inside each farm, printing only the tables' sizes |
+| Already seen | today's rule on these labels (above); both candidates on 15 of these excerpts' fitted hours, no label: against today's, farm C's top 1 % of fitted hours keeps 0.00 to 0.05 |
+
+**The rule.** It decides how the package floors a value summary without spread before the next
+detector is read on the turbines held unread.
+
+| What is read | Then |
+| --- | --- |
+| Steps' family best more than 0.10 below today's (0.680) and the named pair favours today's with chance under 0.05 | steps is not taken; the cause is found before any change |
+| Borrow's family best more than 0.10 above steps' and the named pair favours borrow with chance under 0.05 | borrow is taken, and a detector of a constant channel's change is queued |
+| Anything else | steps is taken |
+
+**Power.** On 48 excerpts each departure reads within an approximate interval of about ±0.18.
+This reading rules out a large loss only. A smaller difference cannot be seen, and then the floor
+is chosen for not depending on how other channels are scaled, which the fitted hours show.
+
+**Beside.** Each candidate arm's area against today's same arm, per farm, and the benchmark's
+score at the declared alarms.
+
+**What it changes.** The package's floor of a value summary without spread, and with it the
+departures that the next detector on the held turbines is compared with.
+
+**Limitations.** These labels were read before, so the numbers are validation numbers. The
+families fitted on a turbine's first days keep today's rule. The steps rule was shaped on the
+fitted hours of 15 of these excerpts, without labels.
+
+## 2026-12-20 — measured: a value summary without spread floored from its channel's own readings
+
+**Question.** As declared above: floored from the channel's own readings, do the departures still
+rank the faults as they did?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Code | `4d8fa8d9b`; the reading's instrument unchanged since `36134d852` |
+| Machine | Mac (M1 Pro), CPU, four processes: scoring 3 h 50 min, reading 132 s |
+| Data | 52 excerpts of the 19 read turbines, 51 ranked; every departure read 48, the same three faults of farm C left out as before |
+| Commands | as declared, with `--root data/raw/care/CARE_To_Compare` |
+| Checks | today's rule read 0.6795, the earlier reading's figure. Every area of the 36 arms, overall and per farm, was recomputed from `excerpts.csv` by separate code and is equal. The pair's chance over all 2¹⁹ swaps of the 19 turbines is 0.469. The declaration's 0.03 to 0.42 are farm C's medians over the fitted year and over 30 days; the ranges are 0.00 to 0.26 and 0.00 to 1.00 |
+
+**The declared reading.**
+
+| Family | Best detector | Area | Chance, labels shuffled |
+| --- | --- | --- | --- |
+| Today's rule | `max-bins-6h` | 0.680 | 0.18 |
+| Steps | `max-bins-6h` | 0.727 | 0.052 |
+| Borrow | `max-bins-6h` | 0.727 | 0.052 |
+
+| Pair | Difference | Chance |
+| --- | --- | --- |
+| Today's rule less steps, `max-bins-6h` | −0.047 | 0.48 |
+| Steps less borrow, `max-bins-6h` | 0.000 | 1.0 |
+
+Steps' best is not below today's, and borrow's is not above steps'. **Steps is taken.**
+
+Borrow and steps score every hour of every excerpt to the same bits, 624 series of 624. The two
+differ only for a channel that took one reading over the fitted year. Farm C holds one to six
+such channels in 29 of its 30 excerpts, and none of them takes another reading afterwards, so
+both floors leave them departing nothing. Farms A and B hold none.
+
+**Beside.**
+
+| Arm | Today's rule | Steps | Follows the unread share, today's | Steps' |
+| --- | --- | --- | --- | --- |
+| `max-bins-6h` | 0.680 | 0.727 | −0.07 | +0.09 |
+| `max-bins-24h` | 0.618 | 0.686 | +0.17 | +0.34 |
+| `max-bins-72h` | 0.577 | 0.543 | +0.04 | +0.17 |
+| `max-window-6h` | 0.643 | 0.684 | −0.05 | +0.23 |
+| `max-window-24h` | 0.449 | 0.615 | +0.05 | +0.30 |
+| `max-window-72h` | 0.560 | 0.521 | −0.07 | +0.09 |
+| `mean-bins-6h` | 0.645 | 0.684 | −0.07 | +0.07 |
+| `mean-bins-24h` | 0.573 | 0.654 | +0.07 | +0.16 |
+| `mean-bins-72h` | 0.632 | 0.568 | +0.03 | +0.20 |
+| `mean-window-6h` | 0.660 | 0.645 | −0.04 | +0.14 |
+| `mean-window-24h` | 0.449 | 0.590 | +0.20 | +0.29 |
+| `mean-window-72h` | 0.620 | 0.556 | +0.12 | +0.12 |
+
+| `max-bins-6h` | Farm A | Farm B | Farm C | Farms B and C | Every hour | Peak | Last week | Unreadable lowest | With excerpt 87 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Today's rule | 0.714 | 0.625 | 0.676 | 0.672 | 0.677 | 0.536 | 0.606 | 0.569 | 0.685 |
+| Steps | 0.571 | 0.625 | 0.773 | 0.760 | 0.614 | 0.502 | 0.596 | 0.603 | 0.731 |
+
+| Benchmark's score, best of the family | 0.5 % | 1 % | 2 % | 5 % | 10 % |
+| --- | --- | --- | --- | --- | --- |
+| Today's rule | 0.441 | 0.467 | 0.484 | 0.541 | 0.550 |
+| Steps | 0.457 | 0.479 | 0.490 | 0.523 | 0.540 |
+| Normal behaviour, the farm's model | 0.539 | 0.558 | 0.575 | 0.597 | 0.584 |
+
+Each area recomputed from `excerpts.csv` reproduces the reading. The unread-share correlations
+match to within the four decimals that file rounds the share to.
+
+**Conclusions.**
+
+- Steps is taken. It ranks the faults no worse overall. The named pair cannot tell the two
+  rules apart (chance 0.469 over every swap), and the declaration rules out a large loss only.
+- The overall gain is farm C's, where value summaries lack spread (12 arms' mean +0.059). Farm A
+  falls on 10 arms of 12 (mean −0.075) and farm B stays (−0.005). Farm A's grid frequency rests
+  at 50.0 Hz in 98.4 to 98.6 % of its readings and moves in steps of 0.1 Hz. Under the rule
+  before each step departed about 80 floors and carried the hour's largest departure in 8 to 9 %
+  of hours, none of the top 1 %; steps floors it at the step. Fault events hold such a step in 12 % of their hours, quiet ones in 10 %.
+- Steps reads higher on the 6- and 24-hour arms and lower on the 72-hour arms (7 of 12 up, mean
+  +0.031). Beside the farms it reads lower by every hour (−0.064), by peak (−0.034) and by last
+  week (−0.009); no view moves by more than 0.10. The benchmark's score does not separate the
+  rules, and both stay below normal behaviour at every alarm.
+- Under steps every arm follows the share of an event's rows not read more closely (12 of 12).
+  With the unreadable events ranked lowest steps still reads 0.603 against 0.569.
+- No channel of one reading over the fitted year moves later, so this reading cannot see how
+  such a channel should depart. Fitted on a turbine's first 7, 30 or 90 days, 180 of 279, 116 of
+  217 and 70 of 171 such channels take another reading later. Under steps their values depart
+  nothing in the families fitted on those days.
+
+**Limitations.** These labels were read before, so the numbers are validation numbers. Steps was
+shaped on the fitted hours of 15 of these excerpts, without labels. The families fitted on a
+turbine's first days were not scored again. On 48 excerpts a difference smaller than about 0.18
+cannot be seen.

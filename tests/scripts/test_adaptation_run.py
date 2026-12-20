@@ -716,11 +716,19 @@ def test_no_piece_is_started_past_the_cutoff_and_a_running_one_is_stopped(
 
 
 def alive(pid: int) -> bool:
+    """Whether the process still runs; one that ended but is not yet reaped (a zombie) does not.
+
+    Where no init reaps orphans, as in a container whose first process is pytest, an ended
+    process keeps its entry, and signalling it alone would read it as alive.
+    """
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    return True
+    state = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
+    ).stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 def test_a_stop_ends_the_pieces_running_with_all_they_started_and_starts_no_other(
