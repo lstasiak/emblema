@@ -31,11 +31,10 @@ class ChannelDepartures:
     each the window ending nearest that instant, within half a length, so a window published a
     few seconds off the others still takes its place. The departure is the distance from the
     history's median over its scaled median absolute deviation, the largest over the five
-    values, and over the spans when the spans depart; the spread is floored at a tenth of the
-    channel's spread over the fitting side, so a quantised channel whose recent windows happen
-    to agree does not read a step of one count as an event; the count is floored in its own
-    unit (``floor_of``). A channel absent from the window, or with fewer than half its history
-    holding a reading, departs nought.
+    values, and over the spans when the spans depart; the spread is floored in the channel's own
+    unit over the fitting side (``floor_of``), so a quantised channel whose recent windows happen
+    to agree does not read a step of one count as an event. A channel absent from the window, or
+    with fewer than half its history holding a reading, departs nought.
 
     The history is drawn from the windows handed in and nothing else, so it never reaches a
     window its caller did not read. Windows of several units are one history, as the months of
@@ -203,21 +202,32 @@ class ChannelDepartures:
     def floor_of(cls, summaries: Floats) -> Floats:
         """``[channels, 5]``: the least spread of a history, from the fitting side's summaries.
 
-        A value summary's floor is a tenth of its spread over the summaries; one without spread
-        takes a tenth of the median spread of the value summaries that have one, over every
-        channel, and one where none has. The count is floored in its own unit, a ratio of
-        ``READINGS_RATIO`` between a window's readings and its history's either way, and lends
-        the values none: how a publication scales the values changes no departure of the count.
+        Every floor is in its own channel's unit, so how a publication scales one channel moves
+        no other channel's departures. A value summary's floor is a tenth of its spread over the
+        summaries; one without spread takes a tenth of the median spread of its channel's value
+        summaries that have one. Where none has, the floor is the smallest step between two
+        readings the channel took, its least, largest and last, which are readings as the mean
+        is not; a channel that took one reading, or none, has no step: its values' floor is
+        infinite and they depart nothing. The count is floored at a ratio of ``READINGS_RATIO``
+        between a window's readings and its history's.
         """
         values = summaries[..., : cls.VALUES - 1]
         with np.errstate(invalid="ignore"):
             spread = np.nan_to_num(cls._spread(values, axis=0), nan=0.0)
-        above = spread[spread > 0.0]
-        typical = float(np.median(above)) if len(above) else 1.0 / cls.FLOOR_SHARE
+        spreading = spread > 0.0
+        own = cls.FLOOR_SHARE * cls._median(np.where(spreading, spread, np.nan), axis=1)
+        for channel in np.flatnonzero(~spreading.any(axis=1)):
+            own[channel] = cls._step(values[:, channel, 1:])
         floor = np.empty((summaries.shape[1], cls.VALUES))
-        floor[:, : cls.VALUES - 1] = cls.FLOOR_SHARE * np.where(spread > 0.0, spread, typical)
+        floor[:, : cls.VALUES - 1] = np.where(spreading, cls.FLOOR_SHARE * spread, own[:, None])
         floor[:, cls.VALUES - 1] = np.log(cls.READINGS_RATIO)
         return floor
+
+    @staticmethod
+    def _step(readings: Floats) -> float:
+        """The smallest gap between two distinct readings; infinite where fewer than two are."""
+        distinct = np.unique(readings[~np.isnan(readings)])
+        return float(np.diff(distinct).min()) if len(distinct) > 1 else np.inf
 
     def of(self, indices: Indices, floor: Floats) -> Floats:
         """``[len(indices), channels]``: each channel's departure from its history."""

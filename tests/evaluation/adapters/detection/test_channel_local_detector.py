@@ -60,13 +60,16 @@ def test_a_detector_read_against_units_needs_the_units_of_what_it_scores() -> No
 
 
 def test_the_kept_detector_reads_back_as_itself() -> None:
+    # The last channel took one reading on the fitting side, so its values depart nothing.
+    floor = FLOOR.copy()
+    floor[2, :4] = np.inf
     detector = ChannelLocalDetector.fitted_on(
         DEPARTURES,
         PRESENT,
         history=ChannelHistory(
             span=24, departure=DepartureCells.BINS, channels=ChannelReduction.MEAN
         ),
-        floor=FLOOR,
+        floor=floor,
         contamination=0.25,
         units=["a", "a", "b", "b"],
     )
@@ -75,7 +78,7 @@ def test_the_kept_detector_reads_back_as_itself() -> None:
     back = ChannelLocalDetector.from_bytes(kept.content)
 
     assert kept.format == ChannelLocalDetector.FORMAT
-    np.testing.assert_array_equal(back.floor, FLOOR)
+    np.testing.assert_array_equal(back.floor, floor)
     assert (back.history, back.alarm) == (detector.history, detector.alarm)
 
 

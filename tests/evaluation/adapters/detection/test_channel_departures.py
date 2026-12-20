@@ -74,28 +74,36 @@ def laid(summaries: np.ndarray) -> ChannelDepartures:
     )
 
 
-def test_a_value_is_floored_at_a_tenth_of_its_spread_and_the_count_in_its_own_unit() -> None:
-    summaries = np.full((6, 2, 5), np.nan)
-    # Channel 0's first value is held in five windows of six, its spread over those alone.
+def test_a_value_is_floored_in_its_own_channels_unit_and_the_count_in_its_own() -> None:
+    summaries = np.full((6, 5, 5), np.nan)
+    # Channel 0's mean, held in five windows of six, its least and its largest value spread; its
+    # last does not, and takes a tenth of the median of the channel's own three spreads, not of
+    # every channel's.
     summaries[:5, 0, 0] = [1.0, 2.0, 3.0, 4.0, 5.0]
-    summaries[:, 1, 0] = 7.0
     summaries[:, 0, 1] = [0.0, 10.0, 20.0, 30.0, 40.0, 20.0]
-    # The count spreads widely on one channel and not on the other: either way it is floored in
-    # its own unit, and lends the values none.
-    summaries[:, 0, 4] = np.log1p(40.0)
-    summaries[:, 1, 4] = np.log1p([40.0, 400.0, 4e3, 4e4, 4e5, 4e6])
+    summaries[:, 0, 2] = [0.0, 100.0, 200.0, 300.0, 400.0, 200.0]
+    summaries[:, 0, 3] = 50.0
+    summaries[:, 4, :4] = [[0.0], [1e3], [2e3], [3e3], [4e3], [2e3]]
+    # Channel 1, absent from the first window, rests at 7 in three of the five it holds, so no
+    # value spreads: its readings step by a quarter at least, while its mean, which is no
+    # reading, comes within a tenth of the rest.
+    summaries[1:, 1, 1:4] = [[7.0], [7.0], [7.0], [7.25], [8.0]]
+    summaries[1:, 1, 0] = [7.0, 7.0, 7.0, 7.1, 7.5]
+    # Channel 2 took one reading throughout and channel 3 none: neither has a step.
+    summaries[:, 2, :4] = 2.0
+    # The count spreads widely on one channel and not on the others: either way it is floored
+    # in its own unit.
+    summaries[:, [0, 2, 4], 4] = np.log1p(40.0)
+    summaries[1:, 1, 4] = np.log1p([40.0, 400.0, 4e3, 4e4, 4e5])
 
     floor = laid(summaries).floor_over(np.arange(6))
 
-    mad_a, mad_b = 1.4826 * 1.0, 1.4826 * 10.0
-    typical = np.median([mad_a, mad_b])
-    assert floor[0, 0] == pytest.approx(0.1 * mad_a)
-    assert floor[0, 1] == pytest.approx(0.1 * mad_b)
-    assert floor[1, 0] == pytest.approx(0.1 * typical)
-    assert floor[1, 1] == pytest.approx(0.1 * typical)
-    np.testing.assert_allclose(floor[:, 4], [np.log1p(0.1)] * 2)
-    constant = laid(np.full((3, 1, 5), 2.0)).floor_over(np.arange(3))
-    np.testing.assert_allclose(constant, [[1.0] * 4 + [np.log1p(0.1)]])
+    mean, least, largest = 1.4826 * np.array([1.0, 10.0, 100.0])
+    np.testing.assert_allclose(floor[0, :4], [0.1 * mean, 0.1 * least, 0.1 * largest, 0.1 * least])
+    np.testing.assert_allclose(floor[4, :4], [0.1 * 1.4826e3] * 4)
+    np.testing.assert_allclose(floor[1, :4], [0.25] * 4)
+    assert np.isinf(floor[2:4, :4]).all()
+    np.testing.assert_allclose(floor[:, 4], [np.log1p(0.1)] * 5)
 
 
 def random_cells(
@@ -119,6 +127,32 @@ def random_cells(
     return np.where(held[..., None], out, 0.0)
 
 
+def resting_cells(rng: np.random.Generator, windows: int, *, counts: bool) -> np.ndarray:
+    """Three channels with values that do not spread over the fitting windows, held and counted
+    as ``random_cells`` holds and counts its own: one rests at nought, one span of every third
+    window a step of one or two above; one keeps one reading, and another after window 50; one
+    spreads but for its largest value, held at a bound until window 50 and above it after."""
+    values = np.zeros((windows, 3, BINS, 4))
+    for window in range(0, windows, 3):
+        values[window, 0, window % BINS] = 1.0 + window % 2
+    values[:, 1] = np.where(np.arange(windows) < 50, 3.0, 5.0)[:, None, None]
+    level = rng.normal(0.0, 1.0, (windows, BINS))
+    values[:, 2] = level[..., None]
+    values[:, 2, :, 1] = level - rng.random(level.shape)
+    values[:, 2, :, 2] = np.where(
+        np.arange(windows)[:, None] < 50, 3.0, 3.0 + rng.random(level.shape)
+    )
+    readings = np.full((windows, 3, BINS), 40)
+    if counts:
+        readings[FITTING:] = rng.integers(10, 60, readings[FITTING:].shape)
+    out = np.zeros((windows, 3, BINS, F))
+    out[..., PRESENCE] = 1.0
+    out[..., LOG_COUNT] = np.log1p(readings)
+    for at, value in enumerate((MEAN_AT, MIN_AT, MAX_AT, LAST_AT)):
+        out[..., value] = values[..., at]
+    return out
+
+
 FITTING = 40
 
 
@@ -126,12 +160,15 @@ FITTING = 40
     "counts", [False, True], ids=["values-alone", "count-steady-then-dropping"]
 )
 @pytest.mark.parametrize("departure", list(DepartureCells))
-def test_departures_do_not_depend_on_how_a_publication_scales_channels_whose_values_spread(
+def test_departures_do_not_depend_on_how_a_publication_scales_any_channel(
     departure: DepartureCells, counts: bool
 ) -> None:
     rng = np.random.default_rng(50)
-    cells = random_cells(rng, 60, 4, counts=counts)
-    a, b = np.array([0.05, 1.0, 37.0, 3.0]), np.array([-5.0, 0.0, 2.5, 100.0])
+    cells = np.concatenate(
+        [random_cells(rng, 60, 4, counts=counts), resting_cells(rng, 60, counts=counts)], axis=1
+    )
+    a = np.array([0.05, 1.0, 37.0, 3.0, 250.0, 0.01, 4.0])
+    b = np.array([-5.0, 0.0, 2.5, 100.0, -40.0, 7.0, -1.0])
     moved = cells.copy()
     for value in (MEAN_AT, MIN_AT, MAX_AT, LAST_AT):
         moved[..., value] = np.where(
@@ -149,10 +186,32 @@ def test_departures_do_not_depend_on_how_a_publication_scales_channels_whose_val
         return departures.of(np.arange(60), departures.floor_over(np.arange(FITTING)))
 
     plain = scored(cells)
-    # With the readings held at forty the values alone depart, so the map is put to them; with
+    # With the readings held at forty the values alone depart, so the map is put to them: the
+    # spreading channels' in most windows, the resting channel's over its own step in some; with
     # the count steady over the fitting windows, its floor is its own and not the values'.
-    assert (plain > 0.0).mean() > 0.5
+    assert (plain[:, :4] > 0.0).mean() > 0.5
+    assert (plain[:, 4] > 0.0).any()
     np.testing.assert_allclose(scored(moved), plain, rtol=1e-9, atol=1e-12)
+
+
+def test_a_channel_of_one_reading_on_the_fitting_side_departs_in_its_count_alone() -> None:
+    # A channel without a step on the fitting side has no unit its values could depart in: a
+    # move to another reading departs nought, half its readings lost departs as any count does.
+    cells = np.zeros((10, 1, BINS, F))
+    for hour, (value, readings) in enumerate([(2.0, 4)] * 8 + [(9.0, 4), (9.0, 2)]):
+        cells[hour, 0] = cell([(value, value, value, value, readings)] * BINS)
+    departures = ChannelDepartures.laid(
+        ChannelHistory(span=4),
+        [cells],
+        ends_at=[float(h) for h in range(10)],
+        units=["m"] * 10,
+        window_length=1.0,
+    )
+
+    found = departures.of(np.arange(10), departures.floor_over(np.arange(8)))
+
+    assert found[:9, 0].tolist() == [0.0] * 9
+    assert found[9, 0] == pytest.approx(np.log(25.0 / 13.0) / np.log(1.1))
 
 
 def test_half_the_readings_lost_departs_by_log_two_over_log_one_point_one_at_any_density() -> None:
@@ -221,14 +280,14 @@ def test_every_window_departs_from_the_windows_before_it_over_the_fitting_floor(
     floor = departures.floor_over(np.arange(5))
     found = departures.of(np.arange(8), floor)
 
-    # No value varies over the fitting windows, so each is floored at the share of one and the
-    # count in its own unit; the last window reads windows 4 and 6, window 5 being empty, and
-    # every value of it lies three above theirs. Window 1 has one earlier window of the two it
-    # needs; window 5 is empty.
-    np.testing.assert_allclose(floor, [[1.0] * 4 + [np.log1p(0.1)]])
+    # No value varies over the fitting windows, so each is floored at the step the channel's
+    # readings take, a half, and the count in its own unit; the last window reads windows 4 and 6,
+    # window 5 being empty, and every value of it lies three above theirs, six steps. Window 1
+    # has one earlier window of the two it needs; window 5 is empty.
+    np.testing.assert_allclose(floor, [[0.5] * 4 + [np.log1p(0.1)]])
     assert departures.before[7].tolist() == [6, 5, 4]
     assert departures.before[1].tolist() == [0, -1, -1]
-    assert found[:, 0].tolist() == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0]
+    assert found[:, 0].tolist() == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 6.0]
     assert departures.present(np.arange(8))[:, 0].tolist() == [v is not None for v in values]
 
 
