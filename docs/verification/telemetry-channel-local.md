@@ -1250,3 +1250,63 @@ against the best of the others, 1.5 to 4.1 events, set how far a candidate must 
 cells and controls each run computes are not read. The count-free arms and the run scripts live
 outside the repository, named by their digests. The cold-start curves were measured under the
 earlier instrument and are not read again here.
+
+## 2026-12-20 — measured: under today's instrument the bar stands at 32.4 events and its least gain at 10.6; without the readings count the 72-hour arms find more and the bar fewer
+
+**Question.** As declared above: under today's instrument, does the best of the twelve departure
+arms still find 32.4 of the 61 validation events beyond chance, what least gain does the formula
+give, and do the count's departures find events?
+
+**Conditions.** Run on a clean tree at `816b22e65`, the register's commit after the declaration
+`3878e50b9`, on the Mac (M1 Pro), CPU, on 2026-12-20: the 24 arm runs four at once in 1,599 s,
+`read.sh` in 40 s. Each arm's answers equal, to the byte, the trial's taken on the same code.
+Campaign `06ea9695…` (786 s, peak memory 15 GB) for the check. A second computation of every
+arm's excess, by separate code and another seed of the rotations, agrees within 0.17 events, the
+rotations' sampling.
+
+**The twelve arms** (events of 61 found beyond chance at 1 % of normal windows; the earlier
+readings from `data/report/l32b6/telemetry/bars-*`):
+
+| Arm | Today | 2026-11-12, robust | Standard | Count out | SD against the best of the rest |
+| --- | --- | --- | --- | --- | --- |
+| `max`, `hour-6h` | 22.5 | 22.5 | 22.4 | 22.4 | 3.44 |
+| `mean`, `hour-6h` | 27.2 | 27.2 | 27.1 | 20.3 | 2.58 |
+| `max`, `hour-24h` | 19.9 | 19.9 | 20.1 | 20.5 | 3.82 |
+| `mean`, `hour-24h` | 30.4 | 30.4 | 30.4 | 26.7 | 2.64 |
+| `max`, `hour-72h` | 16.9 | 16.9 | 16.6 | 18.0 | 3.79 |
+| `mean`, `hour-72h` | 14.7 | 14.7 | 14.6 | 26.8 | 3.45 |
+| `max`, `bins-6h` | 15.2 | 15.2 | 15.2 | 16.8 | 3.63 |
+| `mean`, `bins-6h` | 26.8 | 26.7 | 25.8 | 23.2 | 2.06 |
+| `max`, `bins-24h` | 29.0 | 29.0 | 27.9 | 22.8 | 1.49 |
+| `mean`, `bins-24h` | **32.4** | 32.4 | 32.4 | 28.3 | 2.16 |
+| `max`, `bins-72h` | 17.2 | 17.2 | 16.6 | 26.9 | 3.79 |
+| `mean`, `bins-72h` | 4.7 | 4.7 | 9.4 | 27.8 | 4.09 |
+
+No arm moved by more than 0.03 events from 2026-11-12. The bar is `mean`, `bins-24h` at 32.40
+(32.39 before). The least gain is 10.632 (10.633 before): **10.6**, unchanged. Without the
+count the best arm is the same one at 28.3, 4.1 events lower.
+
+**The check.** The package's detector, fitted by the campaign, ranks the report's 41,088 windows
+of `mean`, `bins-24h` with Spearman's coefficient 1.00000 in each of the 56 months, and holds the
+report's top 1 % whole. The answers differ by up to 0.066, the level of each side's alarm.
+
+**Conclusions.**
+
+- The bar and its least gain stand under today's instrument: 32.4 events beyond chance, 10.6.
+  The rule of a bin's edge and the floors in each summary's own unit move no arm by more than
+  0.03 events on this publication, within the prediction.
+- The product's detector, the package's, reads this bar's windows exactly as the report does, so
+  candidates are read against these answers.
+- The count's departures find events over 6 and 24 hours: without them the bar finds 4.1 fewer,
+  `max`, `bins-24h` 6.2 fewer and `mean`, `hour-6h` 6.9 fewer. Over 72 hours they crowd out the
+  values': without them `mean`, `bins-72h` finds 27.8 instead of 4.7 and `mean`, `hour-72h` 26.8
+  instead of 14.7. No arm without the count passes the bar, so the detector keeps the count, as
+  declared.
+- `mean`, `bins-72h` finds 9.4 with the count floored at 0.114 (the standard publication), 4.7 at
+  0.096 and at log 1.1, and 27.8 without the count: the tighter the count's floor, the more it
+  crowds out the 72-hour mean. The fall of 2026-11-12 was the count's.
+
+**Limitations.** The bar is read on the months it is used on, as the rule accepts. The arms
+without the count are read beside, with no interval. Every value summary spreads on this
+publication's fitting side, so the floor of a value without spread is not tested here. Why the
+count crowds out the 72-hour mean is not read.
