@@ -534,3 +534,84 @@ match to within the four decimals that file rounds the share to.
 shaped on the fitted hours of 15 of these excerpts, without labels. The families fitted on a
 turbine's first days were not scored again. On 48 excerpts a difference smaller than about 0.18
 cannot be seen.
+
+## 2026-12-22 — declared before the run: a published forecaster's residuals as a detector, piloted on the read half
+
+**Question.** Used as a model of normal behaviour, does a published forecaster (Chronos-2,
+zero-shot) give residuals that rank the read half's faults as the farm's trees do, and if not,
+is its forecast error the reason? The answer decides whether the reading on the turbines held
+unread needs the forecaster fine-tuned on these farms. Which of the turbine's own hours it reads
+is chosen first, on rises laid into fitted years that hold no fault. The pilot carries no claim.
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Instrument | `scripts/care_detection_reading.py read`, unchanged since `36134d852` |
+| Forecaster | Chronos-2 2.3.2 (`amazon/chronos-2`), zero-shot, its median, fp32 on the Mac's accelerator (`scripts/care_chronos2_answers.py`). Each hour is a call whose horizon ends at the hour: the model reads a horizon's known conditions both ways in time |
+| What it reads | Every row's hourly means, whatever the status; the operating conditions as covariates over the context and, known, through the hour. Scored are the whole hours of normal operation, as for the trees. A temperature needs 24 of its 47 hours known; farm C's 74 go in three chunks with every condition |
+| Variants | `hour`: hours h−47 to h−1 (the fleet's form); `day`, `week`: h−71 to h−25 and h−215 to h−169, the conditions known from then on |
+| Stops | A forecaster handed a stop answers the hours after it worse: on three excerpts' fitted hours `day` scores 1.6 to 2.3 times its later level 25 to 71 hours after a stop in farm B and 1.1 to 1.4 in farm C, the trees 0.9 to 1.1; after idling as much; in farm A neither. An hour whose input, context and horizon, holds a stop is therefore not scored and enters no scale, history or error. A stop is six hours of the rotor under a tenth of its fitted hours' 99th percentile, or unrecorded: known from the forecaster's own input in every farm |
+| Trees | `scripts/care_normal_behaviour_scores.py --answers`: the run read on 2026-11-23, reproduced to the bit on all 52 excerpts |
+| Departures | `scripts/care_departure_scores.py` under today's floor: each excerpt's twelve `channel_local` statistics equal those read on 2026-12-20 |
+| Data | the 52 excerpts of the 19 read turbines, 51 ranked; the module refuses the 17 held unread |
+
+**The known truth, which chooses the variant.**
+
+| | |
+| --- | --- |
+| Excerpts | six labelled without a fault, no hour of a sibling's fault in the fitted year, two a farm in the seeded order (A-14, A-25, B-83, B-86, C-58, C-93); the labels only choose them |
+| Left in | a variant that reads half the hours of the fitted years the trees read. `hour` reads 0.60, `day` 0.50 and `week` 0.21, so `week` is not answered. The level first set, 0.9, left none in |
+| Rise | linear over 7, 15 or 30 days (the benchmark's lead-ups run 2 to 66), in one temperature at a time, two an excerpt, laid into what is read and scored. It ends 30 days or more before the fitted year does, whole weeks back, where `day` reads the most of the 30-day rise (0.26 to 0.81 of its hours), 180 days of reference kept. Sizes a/2, a and 2a robust deviations of the farm's trees' residual, a the smallest of 1 to 32 by doubling that lifts the trees by 0.25: a = 2, medians 1.4, 2.8 and 5.7 °C |
+| Statistic | the reading's own on the risen temperature's residual, in the deviations of the hours before the rise, against their blocks; a lift is it less the same span's without the rise |
+| Calibrated | on the trees alone: lifts 0.12, 0.44 and 0.51; without a rise they read 0.48. Over every temperature the largest lifts 0.34 and the mean 0.23 only at 16 deviations, one rise fading among 24 to 74, so those forms stand beside |
+| Tried first | every variant on B-86, the checks alone printed, among them the share of a rise each kept (0.03, 0.22, 0.73); `hour` and `day` on A-14 and C-58 for the stops; the reading with the farm's trees in the forecaster's place, labels shuffled; the path from plan to choice on a synthetic excerpt, in the tests. Set after them: the stops' hours, the level of hours read, where a rise ends, the choice on common cells, the deciding pair and P7b |
+
+| Checks | If one fails |
+| --- | --- |
+| P1 the trees keep the whole rise; P3 their spans without a rise read 0.25 to 0.75 on average, at most a fifth at 1.0; P4 their lift rises with the size, the middle size's at least 0.2; P6 at least 95 % of the errors finite | the test is void: the cause is found, the test run again, nothing that chooses written |
+| P2 a variant reads half the trees' hours of the spans and gives half the rises a statistic; P3 as the trees'; P5 it keeps −0.2 to 1.2 of a rise on average | the variant leaves the choice, named |
+
+**The rule of choice.** Both variants are set beside one another on the cells, hour by
+temperature, that they and the trees all answer off the stops `day`'s input holds, and on the
+rises all three give a statistic. `hour` is chosen unless `day`'s mean lift by excerpt leads it by
+0.05 or more and leads in five of the six excerpts; an excerpt where either gives none counts
+against `day`. Neither left in: the pilot stops. Each variant's lifts on its own hours, the trees' on
+the same, the share of a rise kept and a stop's echo left are reported.
+
+**The pilot reading.**
+
+| | |
+| --- | --- |
+| Families added | `chronos2_<W>/{max,mean}`, as the trees' family, and `trees_fleet_as_read/{max,mean}`, the farm's trees beside it: both scored on the cells, hour by temperature, that both answer off the stops; `chronos2_<W>_departures` and `_daily` (each residual against its own 5, 23 or 71 hours before; each day's mean residual, of 18 hours or more, against the 7, 14 or 28 days before); the same of the farm's trees' residuals (`trees_fleet_*`); `channel_local_temperatures` |
+| Deciding pair | `chronos2_<W>/mean` against `trees_fleet_as_read/mean`: the same cells, so they differ in their residuals alone. An area on fewer hours is no area on every hour: a fault's event is longer, the statistic rises with an event's length, and on placebo events of the events' lengths the farm's trees read 0.61 on every hour and 0.76 on the hours `hour` reads (0.56 and 0.60 at one length) |
+| Beside | `chronos2_<W>/mean` against `normal_behaviour_fleet/mean` (0.731 [0.561; 0.870] on every hour) and `normal_behaviour/max`; `chronos2_<W>_departures/max-window-6h` against `trees_fleet_departures/max-window-6h` and `channel_local_temperatures/max-window-6h`; the share of the event not read, 0.798; the hours read beside the trees'; an excerpt left out, named with its label |
+| Error | per temperature, the mean absolute error about each model's median (a constant offset scores nothing) over the fitted hours read that every model answers, no sibling's fault hours. The forecaster's over the farm's trees': geometric means over temperatures, excerpts and turbines, a 95 % interval over turbines drawn within each farm. Worse: above 1.10, the interval above 1; better: below 0.90, the interval below 1; else comparable |
+| Before reading | P7b, on five placebo events of each ranked excerpt's event length in its fitted year, none over a sibling's fault: the statistic of `chronos2_<W>/mean` and `chronos2_<W>_departures/max-window-6h` follows the share of their rows the instrument does not read at no more than 0.2 by rank (the trees and the departures: 0.07 or less), and the deciding pair differs by no more than chance (0.05, the turbines' detectors swapped). A failure stops the reading until its cause is found |
+
+**What it changes.** "Below" and "above" are the deciding pair's difference beyond 0.10 with
+chance under 0.05; "stops" is `chronos2_<W>/mean` following the share not read by 0.1 more than
+`trees_fleet_as_read/mean` does.
+
+| Deciding pair | Error over the trees' | Then |
+| --- | --- | --- |
+| below | worse | the forecaster is fine-tuned before the held-out reading: first the fleet's adapters on these farms, inference only; adapters fitted on the 19 read turbines only if those do not close the error |
+| below | comparable or better | the error is not the cause: no fine-tuning; the held-out reading goes without the forecaster or in another form |
+| neither, or above with stops | worse | the held-out reading declares the zero-shot forecaster, fine-tuning beside it if its cost is taken |
+| neither, or above with stops | comparable or better | the held-out reading declares the zero-shot forecaster, no fine-tuning |
+| above, no stops | any | the zero-shot forecaster is declared, no fine-tuning |
+
+The residuals' departures join the held-out reading unless below `channel_local_temperatures`.
+
+**Prediction.** On the hours read of 336 fitted hours of one excerpt `hour` misses 0.34 of what
+the farm's trees miss and `day` 1.20: better if `hour` is chosen, worse if `day`. The deciding
+pair: neither below nor above. Which variant is chosen is not predicted.
+
+**Power.** On 48 excerpts an area reads within about ±0.18; below or above needs a large gap. No
+least gain is registered, so nothing read closes a direction.
+
+**Limitations.** These labels were read before: every number is a validation number. The rises
+are linear, in one temperature; the choice reads one temperature, the pair the mean over all. The
+stop's echo was measured on three excerpts and its level, a tenth, set from them. A turbine out
+of normal operation with its rotor turning is no stop. Whether the forecaster's pretraining held
+this benchmark is not known.
