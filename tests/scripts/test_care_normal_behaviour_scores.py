@@ -15,6 +15,7 @@ from scripts.care_normal_behaviour_scores import (
     Hourly,
     answers_of,
     behaviour_scores,
+    context_of,
     deviations,
     explained,
     fleet_answers,
@@ -24,8 +25,11 @@ from scripts.care_normal_behaviour_scores import (
     others_of,
     reduced,
     ridge_fit,
+    scale_of,
+    temperature_answers,
 )
 from tests.scripts.test_care_excerpts import excerpt
+from tests.support.pinned import digest_of, patterned
 
 HOURS, FITTED = 24 * 7 * 14, 24 * 7 * 12
 
@@ -240,6 +244,70 @@ def test_a_temperature_that_leaves_its_answer_scores_high_in_the_scored_window()
     for family in (FAMILY, FLEET):
         series = scores[f"{family}/max"]
         assert np.median(series[FITTED + 24 :]) > 5 * np.median(series[:FITTED])
+
+
+def test_a_forecasters_context_reads_a_stopped_hour_the_model_leaves_out() -> None:
+    values = 10.0 + np.arange(6 * 4 * 3, dtype=np.float64).reshape(6 * 4, 3)
+    status = np.zeros(6 * 4, dtype=np.int64)
+    status[6:9] = 4
+    read = excerpt(values, fitted_rows=6 * 3, event_rows=(6 * 3, 6 * 4 - 1), status=status)
+    sensors = Sensors(
+        channels=read.columns, temperatures=read.columns[2:], conditions=read.columns[:2]
+    )
+    hours = Hours.of(read)
+
+    context = context_of(read, hours, sensors)
+
+    # The temperatures first, then the conditions, as a forecaster is handed its targets.
+    assert context.shape == (4, 3)
+    assert context[1].tolist() == pytest.approx(values[6:12][:, [2, 0, 1]].mean(axis=0))
+    assert np.isnan(Hourly.of(read, hours, sensors).targets[1]).all()
+
+
+def test_a_temperature_with_no_fitted_residual_has_no_scale() -> None:
+    residuals = np.r_[np.full(10, np.nan), 1.0, 2.0]
+
+    scale = scale_of(residuals, fitted=12)
+
+    assert scale_of(residuals, fitted=10) is None
+    assert scale is not None
+    assert scale[0] == 1.5
+    assert scale[1] == pytest.approx(0.5 * 1.4826)
+
+
+def test_the_scores_are_the_deviations_from_the_answers_kept() -> None:
+    read, other = hourly(), hourly(3)
+
+    answered = temperature_answers(read, [other], ridge_fit, seed=1)
+    scores, _ = behaviour_scores(read, [other], ridge_fit, seed=1)
+
+    assert answered.fleet is not None
+    for family, answers in ((FAMILY, answered.own), (FLEET, answered.fleet)):
+        far = np.column_stack(
+            [deviations(answers[:, t], read.targets[:, t], FITTED) for t in range(2)]
+        )
+        assert np.array_equal(reduced(far)["max"], scores[f"{family}/max"], equal_nan=True)
+
+
+def median_fit(
+    rows: np.ndarray, targets: np.ndarray, seed: int
+) -> Callable[[np.ndarray], np.ndarray]:
+    """A model standing in whose answer no processor rounds apart: the fitted targets' median."""
+    level = float(np.median(targets))
+    return lambda new: np.full(len(new), level)
+
+
+def test_the_scores_and_shares_hold_to_the_bit() -> None:
+    def laid(shift: int) -> Hourly:
+        values = patterned(HOURS + shift, 5)[shift:]
+        return Hourly(features=values[:, :3], targets=values[:, 3:], fitted=FITTED)
+
+    scores, shares = behaviour_scores(laid(0), [laid(7)], median_fit, seed=1)
+
+    parts = [part for name in sorted(scores) for part in (name, scores[name])]
+    assert digest_of(*parts, shares) == (
+        "8f654b1c629c6a873fde0c9405ee42ff42ce72716336f9ea81af6b4a1db09843"
+    )
 
 
 def test_an_excerpt_alone_in_its_farm_has_no_farms_model() -> None:
