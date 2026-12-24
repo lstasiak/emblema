@@ -682,3 +682,128 @@ summed height of the rise, on the rise's hours.
   the declaration's statement that a stop is known from the forecaster's own input.
 - The answer files record the hours file, the variant, the commit and the rises they answer.
   They do not record the model, the library version or the batch size; the command sets these.
+
+## 2026-12-23 — declared before the run: a forecaster input without the temperature's recent hours
+
+**Question.** If the forecaster does not receive the temperature's recent hours, does it detect
+a slow rise? It must pass the lift thresholds that the test sets for the tree model, and beat a
+ridge regression fitted on the same hours. The answer decides whether the pilot reads the
+faults with this input or closes.
+
+**Terms.** The detection statistic, the lift, the common cells and the tree model are those of
+the section above.
+
+| Term | Meaning |
+| --- | --- |
+| Form | What the forecaster receives. `hour` and `day` include the temperature's recent hours; `reference-<K>`, declared here, does not |
+| Stretch | The K hours of a temperature that the forecaster receives as history |
+| Year | In this test, the hours before an excerpt's longest rise begins. The hours of the rises stand for the hours after a fitted year |
+
+**Conditions.** M1 Pro, MPS, fp32; Chronos-2 2.3.2 (`amazon/chronos-2`), zero-shot, batch 32;
+the commit of this section, clean tree; validation numbers. Stage 0 runs `scripts/care_known_truth.py plan --skip 2
+--per-farm 1 --reference-days 90`, then `scripts/care_chronos2_answers.py ramps` for each form
+and `scripts/care_known_truth.py read --screen`. Stage 1 runs `ramps` and `read` on the rises of
+2026-12-22.
+
+**The form** `reference-<K>` (`scripts/care_chronos2_answers.py`).
+
+| | |
+| --- | --- |
+| Call | One call per hour h, with a forecast horizon of one step |
+| Temperatures | The scored temperatures over a stretch of K hours, then the 24 hours before h marked as missing; the library masks them and takes level and scale from the stretch. The hours between are not given |
+| Conditions | Hourly means of all rows over the stretch and the 24 hours, and the known value in hour h |
+| Segments | Hours that share one stretch. The hours after the year form one segment, 30 days here; the year is cut backwards from its end into segments of the same length |
+| Position of the stretch | It ends one week before its segment starts, moved back by up to 23 hours to the hour of day at which the 24 missing hours start. This puts an hour inside the year and an hour after it at the same distance from their stretches |
+| Answer rule | A temperature is answered if at least 84 hours of its stretch are scored, that is, whole hours of normal operation |
+| Stops | An hour is not scored if its last 24 hours contain a stop. On the 52 excerpts this keeps 0.78 of the fitted hours that the tree model scores (`hour`: 0.67) |
+
+A rise that starts where the year ends is in none of the inputs, so the residual keeps all of
+it, as the tree model's does. A fault that grew before the stretch ended is treated as normal;
+the early-rise report measures this.
+
+**Controls**, scored on the common cells for comparison; a control cannot be chosen. The ridge
+is also a candidate for the classical detector of the reading on the held-out turbines: its
+lift and its early-rise share are reported next to the tree model's and decide nothing here.
+
+| Control | Model |
+| --- | --- |
+| `ridge_<K>` | A ridge regression on the tree model's inputs, fitted on each segment's stretch: the cheapest model of what the form receives |
+| `median_<K>` | The median of the stretch. It uses no conditions |
+| `copy_1h` | The temperature of the previous hour. It follows a rise |
+
+**Stage 0 chooses the stretch.**
+
+| | |
+| --- | --- |
+| Excerpts | Three excerpts labelled without a fault, the next of each farm in the seeded order after the six: A-92, B-74, C-64. The labels only choose them |
+| Rises | 90 days of year and 54 rises: 3 excerpts × 2 temperatures × 3 lengths × 3 sizes, the middle size calibrated on these excerpts at 2 deviations in a trial of `plan` |
+| Forms | `reference-168`, `reference-720`, and `reference-168-unaligned`, whose stretch ends exactly one week before the segment |
+| Reading | As in stage 1, with `read --screen`: layout checks are reported and do not stop the run, three excerpts being too few to judge a layout. The rule below is applied to `screen.csv` |
+| Forms that advance | `reference-168` advances to stage 1. If the unaligned form leads it by 0.05 in mean lift per excerpt, every form advances unaligned instead. `reference-720` advances as well if it leads `reference-168` by 0.05 |
+
+**Stage 1 reads the six excerpts.**
+
+| Kind | Check | Rule |
+| --- | --- | --- |
+| Test, on the tree model | P1, P3, P4, P6 | As on 2026-12-22 |
+| Layout | P2 | The form scores at least half the tree model's hours and yields a statistic for at least half the rises |
+| Layout | P3 | Its statistic without a rise averages 0.25 to 0.75, and at most a fifth of the rises' spans reach 1.0 |
+| Layout | P8 | On the common cells that average is within 0.5/√excerpts of the tree model's, 0.20 for six |
+| Floor | F1 | The lift does not fall as the rise grows, the largest size is lifted more than the smallest, and the middle size by at least 0.2. These are the thresholds of P4, on the common cells, with equal lifts allowed |
+| Floor | F2 | The form's mean lift per excerpt exceeds its ridge's by at least 0.05 on average, and in at least five of the six excerpts |
+
+A failed test check voids the test. A failed layout check points to the layout, not the
+forecaster: we fix the cause and rerun, and the script writes nothing that could influence the
+choice. A form that fails the floor is not chosen. P5 of 2026-12-22, the share of a rise left in
+the residual, is dropped: for this form it is 1 by construction.
+
+Among the forms that pass the floor, the shorter stretch is chosen unless the longer leads it
+by 0.05 on average and in at least five of the six excerpts. If no form passes, none is chosen.
+
+The early rise is reported and is not part of the floor. Each temperature's 30-day rise of the
+middle size is moved back so that it is half grown where the year ends. The reading reports,
+for the tree model, each form and its ridge and median (refitted on the stretch that holds the
+rise), the share of it left in the residual over the next 15 days and the statistic of those
+days with and without it.
+
+**What each outcome changes.**
+
+| Outcome | Next step |
+| --- | --- |
+| Stage 0: no form's mean lift exceeds both its ridge's and its median's | Stage 1 is not run. We decide the next step before any further run; closing the pilot is the likely one |
+| A layout check fails | Fix and rerun. No result |
+| A form passes the floor | We propose a pilot reading with this form under a new declaration, with the deciding pair of 2026-12-22. The error is reported next to `copy_1h` and decides nothing |
+| F1 passes, F2 fails | The forecaster adds nothing to a ridge on the same hours. The pilot closes; the reading on the held-out turbines has no zero-shot forecaster |
+| F1 fails | The pilot closes: in the forms tested, the zero-shot forecaster is not a usable model of normal behaviour for slow faults. The reading on the held-out turbines uses the tree model. A forecaster is added only if it is fine-tuned on an input without the temperature's recent hours |
+
+**Trials before this declaration.**
+
+- Tests on a synthetic excerpt run the whole path to the choice: a stand-in model that follows
+  a non-linear dependence on a condition is chosen, one that ignores the conditions is not.
+  Another test moves every input value in turn; an hour's input changes only where the form
+  allows.
+- The bound of P8 was simulated on synthetic excerpts, six per draw. A stand-in that answers
+  all hours alike exceeded 0.20 in 1 of 24 draws (0.10 in 8); one that answers the hours after
+  the year half a deviation too low, in 23 of 24.
+- With the forecaster on one excerpt, the answers were written and the checks read in trial
+  mode: 0.10 to 0.11 ms per variate token, answers within 3e-5 °C between batch sizes.
+- On 96 fitted hours of A-92 the mean absolute error over 24 temperatures was 12.0 °C for
+  `reference-168`, 12.5 for the stretch median, 2.7 for the ridge, 4.4 for the tree model and
+  2.2 for `hour`. A stretch of 2,048 hours gave 8.1 at nine times the cost and is not tested
+  further. A stretch of 720 hours gave no answer while the rule required half the stretch to be
+  scored, the turbine being in normal operation for 43 % of it: the rule became 84 hours.
+
+**Prediction.** From those 96 hours: in stage 0 no form's mean lift exceeds its ridge's, so
+stage 1 is not run. The form's error is 1.5 to 3.5 times the tree model's, and the ridge's is
+below the form's in every excerpt. `copy_1h` has 0.4 to 0.6 of the tree model's error (0.49
+measured on the six excerpts) and a lift below 0.05 (`hour`: 0.007).
+
+**Limitations.**
+
+- Stage 0 uses three excerpts and 90 days, so a 30-day rise is compared with three blocks. It
+  selects forms or stops and supports no other claim.
+- Six excerpts do not test the floor's margins for significance: the test screens a form and
+  does not estimate how well it detects.
+- A stretch of a week or a month covers part of one season. Longer stretches and a fine-tuned
+  forecaster are not tested. The ridge and the median use the unaligned stretch.
+- The rises are linear and affect one temperature. The early rise has one shape.
