@@ -480,9 +480,7 @@ def answers_for(
         return stand_in(
             np.load(arguments.trees / f"answers-{label}.npz")["fleet"], arguments.stand_in
         )
-    wanted = Provenance(
-        file_digest(hourly_path), VARIANTS[arguments.variant], arguments.commit, dirty=False
-    )
+    wanted = Provenance(file_digest(hourly_path), arguments.variant, arguments.commit, dirty=False)
     answers: Floats = kept(arguments.chronos / answers_name(arguments.variant, label), wanted)[
         "answers"
     ]

@@ -10,26 +10,33 @@ rise laid over them would be read by a sliver.
 Each model's residual of the risen temperature is scored as the reading scores the trees' — how
 far it lies from its answer, in the deviations of the year before the rise — and the rise is read
 by the reading's own statistic against the blocks of the year before it; the reading's forms over
-every temperature, the largest and the mean, stand beside, where one temperature's rise fades. A
-model whose answers follow the temperatures it is handed takes up part of the rise; the farm's
-trees, which never read a temperature, take up none. A forecaster's hour whose input holds a stop
-is not scored, in the test as in a reading, and the variants are chosen between on the cells,
-hour by temperature, and the rises every detector reads.
+every temperature, the largest and the mean, stand beside, where one temperature's rise fades.
+The farm's trees never read a temperature and keep a rise whole. A forecaster handed the
+temperature's own last hours follows the rise and keeps a hundredth of it; in its reference
+form (``care_chronos2_answers.py``) it is handed none of them since a stretch before the year's
+end, and is read here. A form stands only if it reads the rises as the trees must to be a
+yardstick — a larger rise higher, the middle size lifted by 0.2 — and leads a ridge fitted on
+the same stretch, the cheapest model that reads what it reads. Beside stand a copy of the
+hour before, which follows a rise, and the stretch's median, which reads no condition.
 
     uv run scripts/care_known_truth.py siblings --root data/raw/care/CARE_To_Compare --trees DIR
-    uv run scripts/care_known_truth.py plan --root ... --trees DIR --out DIR [--seed 1]
+    uv run scripts/care_known_truth.py plan --root ... --trees DIR --out DIR --forms FORM... \\
+        [--seed 1] [--skip N] [--per-farm N] [--reference-days N]
     uv run scripts/care_known_truth.py read --trees DIR --chronos DIR --plan DIR --out DIR \\
-        (--commit SHA | --trial)
+        --forms FORM... (--commit SHA | --trial) [--screen]
 
 ``siblings`` writes ``siblings.npz`` beside the trees' hours: per excerpt, the hours of its
 fitted year holding a row of a fault's lead-up in another excerpt of its turbine. ``plan``
-chooses six excerpts and two temperatures of each, writes ``coverage.csv``, what each variant
-would read of the trees' fitted hours (one that would read under half is not answered), places
-and calibrates the rises on the trees and writes ``ramps.csv`` and ``calibration.csv``. ``read``
-writes ``checks.csv`` and, where the test's own checks hold, ``known-truth.csv`` (each detector
-and rise, and each span without one), ``errors.csv``, ``lifts.csv``, ``settled.csv`` and
-``chosen.csv``, the variant the declared rule chooses; with ``--trial`` it writes the checks
-alone. It refuses a forecaster's file answered from other hours, another plan or commit.
+chooses excerpts and two temperatures of each, writes ``coverage.csv``, what each form would
+read of the trees' fitted hours by its stops (one that would read under half is not answered),
+places and calibrates the rises on the trees and writes ``ramps.csv`` and ``calibration.csv``.
+``read`` writes ``checks.csv`` and, where the test's own checks and each form's layout hold,
+``known-truth.csv`` (each detector and rise, and each span without one), ``errors.csv``,
+``lifts.csv``, ``settled.csv``, ``early.csv`` (a rise half grown where the year ends: what each
+keeps of it) and ``chosen.csv``, the form the declared rule chooses or ``none``; with
+``--trial`` it writes the checks alone. With ``--screen``, on a few excerpts that only choose
+which forms go on, a form's layout stops nothing and ``screen.csv`` stands in place of a
+choice. It refuses a forecaster's file answered from other hours, another plan or commit.
 """
 
 from __future__ import annotations
@@ -54,16 +61,23 @@ sys.path.insert(0, str(REPO_ROOT))
 from emblema.shared.kernel.ordering import seeded_rank  # noqa: E402
 from scripts.care_chronos2_answers import (  # noqa: E402
     FORECASTER,
+    GAP,
     LEAST_KNOWN,
+    RECENT,
     VARIANTS,
+    Frame,
     Provenance,
     Ramp,
+    Reference,
     chunk_holding,
     clean_name,
+    early_name,
+    early_rise,
+    early_rows,
     file_digest,
     holds_stop,
     kept,
-    ramp_name,
+    least_known,
     reach_of,
     stops_of,
 )
@@ -75,7 +89,7 @@ from scripts.care_detection_reading import (  # noqa: E402
     written,
 )
 from scripts.care_excerpts import ROTOR_SPEED, Event, Excerpt, Hours, read_events  # noqa: E402
-from scripts.care_normal_behaviour_scores import reduced, scale_of  # noqa: E402
+from scripts.care_normal_behaviour_scores import reduced, ridge_fit, scale_of  # noqa: E402
 
 Floats = NDArray[np.float64]
 Bools = NDArray[np.bool_]
@@ -112,11 +126,41 @@ LEAST_READ = 0.5
 LEAST_RISES = 0.5
 # How far a variant's echo of a stop may stand above the trees' before the note says so.
 ECHO_BEYOND_TREES = 0.1
+# How far a form's statistic of the spans without a rise may lie from the trees' on the cells both
+# answer, over the root of the excerpts read: further, and the year's hours and the hours after
+# it are not answered alike. Twice what a form that answers them alike shows on one excerpt.
+NULL_APART = 0.5
+# What the middle size must lift a form's statistic by, as it must the trees' to be a yardstick.
+LEAST_LIFT = 0.2
+# Beside the forms, on their cells: the hour before copied, the stretch's median, a ridge on it.
+COPY = "copy_1h"
 
 
 def detector_of(variant: str) -> str:
     """A variant of the forecaster as a detector is named."""
     return f"{FORECASTER}_{variant}"
+
+
+def reach_named(form: str) -> int:
+    """How many hours before an hour a form's input can hold a stop.
+
+    Raises:
+        ValueError: If the name is neither a delayed variant's nor a reference form's.
+    """
+    if form in VARIANTS:
+        return reach_of(VARIANTS[form])
+    Reference.named(form)
+    return RECENT
+
+
+def ridge_named(form: Reference) -> str:
+    """The ridge fitted on a form's stretch, as a detector is named."""
+    return f"ridge_{form.length}"
+
+
+def median_named(form: Reference) -> str:
+    """The median of a form's stretch, as a detector is named."""
+    return f"median_{form.length}"
 
 
 def sibling_hours(own: Excerpt, hours: Hours, faults: Sequence[Excerpt]) -> Bools:
@@ -151,11 +195,16 @@ def faults_beside(event: Event, every: Sequence[Event]) -> list[Event]:
 
 
 def chosen_excerpts(
-    events: Sequence[Event], siblings: Mapping[str, Bools], seed: int
+    events: Sequence[Event],
+    siblings: Mapping[str, Bools],
+    seed: int,
+    skip: int = 0,
+    count: int = EXCERPTS_PER_FARM,
 ) -> list[Event]:
-    """Two excerpts a farm in the seed's order, labelled without a fault, none with a sibling's.
+    """Excerpts of each farm in the seed's order, labelled without a fault, none with a sibling's.
 
-    A farm with too few such excerpts takes the next labelled without a fault, its sibling hours
+    ``count`` a farm after the first ``skip``: a later draw takes none of an earlier one's. A
+    farm with too few such excerpts takes the next labelled without a fault, its sibling hours
     left out of the reference.
     """
     picked: list[Event] = []
@@ -164,7 +213,7 @@ def chosen_excerpts(
         quiet.sort(key=lambda e: seeded_rank(seed, "known-truth", e.farm, e.event))
         clean = [e for e in quiet if not siblings[f"{e.farm}-{e.event}"].any()]
         rest = [e for e in quiet if e not in clean]
-        picked += (clean + rest)[:EXCERPTS_PER_FARM]
+        picked += (clean + rest)[skip : skip + count]
     return picked
 
 
@@ -181,9 +230,17 @@ class Span:
     reference_first: int = REFERENCE_FIRST
 
     @classmethod
-    def of(cls, fitted: int, weeks_back: int = 0) -> Span:
-        """The span whose rises end the clearance, and so many weeks, before the fitted year."""
-        return cls(last=fitted - 1 - CLEARANCE - weeks_back * HOURS_PER_WEEK)
+    def of(cls, fitted: int, weeks_back: int = 0, reference_days: int | None = None) -> Span:
+        """The span whose rises end the clearance, and so many weeks, before the fitted year.
+
+        Its reference is every hour a variant may answer, or the ``reference_days`` before the
+        longest rise.
+        """
+        last = fitted - 1 - CLEARANCE - weeks_back * HOURS_PER_WEEK
+        if reference_days is None:
+            return cls(last=last)
+        first = last - (max(DAYS) + reference_days) * HOURS_PER_DAY + 1
+        return cls(last=last, reference_first=max(first, REFERENCE_FIRST))
 
     def first_of(self, days: int) -> int:
         return self.last - days * HOURS_PER_DAY + 1
@@ -291,17 +348,15 @@ def retention(clean: Floats, risen: Floats, rise: Floats) -> float:
     return float((risen[held] - clean[held]).sum() / rise[held].sum())
 
 
-def chosen_variant(
-    lifts: Mapping[str, Mapping[str, float]], cost: Sequence[str], admitted: Sequence[str]
-) -> str | None:
-    """The variant chosen from each admitted one's mean lift by excerpt; None if none is admitted.
+def chosen_variant(lifts: Mapping[str, Mapping[str, float]], cost: Sequence[str]) -> str | None:
+    """The form chosen from each one's mean lift by excerpt; None if it is handed none.
 
-    From the cheapest admitted, a costlier one takes its place where its mean lift over the
+    From the cheapest, a costlier one takes its place where its mean lift over the
     excerpts both give one is ahead by the margin and it is ahead in all excerpts but one: the
     choice does not turn on one excerpt. An excerpt where either gives no lift counts as not
     ahead.
     """
-    order = [v for v in cost if v in admitted and v in lifts]
+    order = [v for v in cost if v in lifts]
     if not order:
         return None
     chosen = order[0]
@@ -350,6 +405,8 @@ class Laid:
         fitted: How many hours, from the first, are the fitted year.
         span: Where the excerpt's rises end.
         stop: Per hour, whether the turbine stands in a stop.
+        reference_days: The days of reference before its longest rise; every hour a variant
+            may answer without.
     """
 
     label: str
@@ -359,9 +416,12 @@ class Laid:
     fitted: int
     span: Span
     stop: Bools
+    reference_days: int | None = None
 
     @classmethod
-    def read(cls, trees: Path, label: str, siblings: Bools) -> Laid:
+    def read(
+        cls, trees: Path, label: str, siblings: Bools, reference_days: int | None = None
+    ) -> Laid:
         hourly = np.load(trees / f"hourly-{label}.npz")
         targets = np.where(siblings[:, None], np.nan, hourly["targets"])
         fleet = np.load(trees / f"answers-{label}.npz")["fleet"]
@@ -372,13 +432,14 @@ class Laid:
             trees=targets - fleet,
             conditions=len(hourly["conditions"]),
             fitted=fitted,
-            span=Span.of(fitted),
+            span=Span.of(fitted, reference_days=reference_days),
             stop=stops_in(hourly),
+            reference_days=reference_days,
         )
 
-    def held(self, variant: str) -> Bools:
-        """Per hour, whether a variant's input holds a stop."""
-        return holds_stop(self.stop, reach_of(VARIANTS[variant]))
+    def held(self, reach: int) -> Bools:
+        """Per hour, whether an input that reaches so many hours back holds a stop."""
+        return holds_stop(self.stop, reach)
 
     def spread_of(self, temperature: int) -> float:
         """The trees' residual's robust deviation over the reference: the rise's yardstick."""
@@ -388,11 +449,11 @@ class Laid:
             raise ValueError(f"{self.label}: temperature {temperature} holds no reference")
         return scale[1]
 
-    def read_share(self, variant: str) -> float:
-        """The share of the trees' read hours of the fitted year a variant reads, by its stops."""
+    def read_share(self, reach: int) -> float:
+        """The share of the trees' read hours of the fitted year left by the stops in reach."""
         year = Span(last=self.fitted - 1)
         trees = np.isfinite(view_series(self.trees, year, "mean", 0))
-        own = np.isfinite(view_series(unread(self.trees, self.held(variant)), year, "mean", 0))
+        own = np.isfinite(view_series(unread(self.trees, self.held(reach)), year, "mean", 0))
         return float(own.sum() / trees.sum())
 
     def placed(self, held: Bools) -> Laid:
@@ -400,13 +461,16 @@ class Laid:
 
         Among ends a week apart, from the clearance before the fitted year's end back while the
         reference keeps its least length; the latest of equals. ``held`` are the hours the
-        widest variant left in does not read.
+        widest form left in does not read.
         """
         cleared = unread(self.trees, held)
+        least = (
+            LEAST_REFERENCE if self.reference_days is None else self.reference_days * HOURS_PER_DAY
+        )
         best, most = self.span, -1.0
         for weeks in range(self.fitted // HOURS_PER_WEEK):
-            span = Span.of(self.fitted, weeks)
-            if span.reference_hours < LEAST_REFERENCE:
+            span = Span.of(self.fitted, weeks, self.reference_days)
+            if span.reference_hours < least:
                 break
             rise = view_series(cleared, span, "mean", 0)[
                 span.first_of(max(DAYS)) - span.reference_first :
@@ -417,17 +481,55 @@ class Laid:
         return replace(self, span=best)
 
 
-def admitted_variants(directory: Path) -> list[str]:
-    """The variants ``coverage.csv`` leaves in the test, the cheapest first."""
-    with (directory / "coverage.csv").open(newline="") as handle:
-        return [row["variant"] for row in csv.DictReader(handle) if row["admitted"] == "True"]
+def with_rise(residuals: Floats, ramp: Ramp, copied: bool = False) -> Floats:
+    """A model's residuals through a rise it is handed nothing of: the rise is added whole.
 
-
-def risen_trees(laid: Laid, ramp: Ramp) -> Floats:
-    """The trees' residuals with a rise: the trees never read the temperature it lifts."""
-    risen = laid.trees.copy()
-    risen[:, ramp.temperature] += ramp.over(len(risen))
+    The trees never read a temperature; a reference form, its stretch's median and a ridge on
+    it read none since before the rise began. ``copied`` is the answer that copies the hour
+    before: it is handed the rise's last hour, and keeps what the rise grew by since.
+    """
+    risen = residuals.copy()
+    rise = ramp.over(len(risen))
+    risen[:, ramp.temperature] += rise
+    if copied:
+        risen[1:, ramp.temperature] -= rise[:-1]
     return risen
+
+
+def stretch_answers(
+    features: Floats, targets: Floats, frame: Frame, length: int, span: Span
+) -> tuple[Floats, Floats]:
+    """What a stretch alone says of the hours a segment holds: its median, and a ridge on it.
+
+    Both ``[hours, temperatures]`` over the span. Each segment's stretch is the ``length`` hours
+    that end a week before it, as a reference form's is, and a temperature is answered where
+    the form answers it. The ridge reads what the trees read, the conditions and the loads
+    before the hour: the cheapest model of the stretch a forecaster handed it must lead.
+    """
+    median = np.full(targets.shape, np.nan)
+    ridge = np.full(targets.shape, np.nan)
+    whole = np.isfinite(features).all(axis=1)
+    start = frame.start_of(span.reference_first)
+    while start <= span.last:
+        beyond = span.last + 1 if start >= frame.anchor else start + frame.segment
+        end = start - GAP
+        if end - length >= 0:
+            stretch = slice(end - length, end)
+            answered = np.arange(start, beyond)
+            for t in np.flatnonzero(np.isfinite(targets[stretch]).any(axis=0)):
+                known = np.isfinite(targets[stretch, t])
+                if known.sum() < least_known(length):
+                    continue
+                median[start:beyond, t] = np.median(targets[stretch, t][known])
+                rows = known & whole[stretch]
+                if rows.any():
+                    fit = ridge_fit(features[stretch][rows], targets[stretch, t][rows], 0)
+                    read = answered[whole[start:beyond]]
+                    ridge[read, t] = fit(features[read])
+        if start >= frame.anchor:
+            break
+        start += frame.segment
+    return median, ridge
 
 
 def sibling_masks(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads files
@@ -452,35 +554,52 @@ def sibling_masks(arguments: argparse.Namespace) -> None:  # pragma: no cover - 
 def planned(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads the benchmark
     """The excerpts chosen by their labels, then their plan."""
     siblings = dict(np.load(arguments.trees / "siblings.npz"))
-    picked = chosen_excerpts(read_events(arguments.root), siblings, arguments.seed)
+    picked = chosen_excerpts(
+        read_events(arguments.root), siblings, arguments.seed, arguments.skip, arguments.per_farm
+    )
     labels = [f"{e.farm}-{e.event}" for e in picked]
-    write_plan(arguments.trees, labels, siblings, arguments.seed, arguments.out)
+    write_plan(
+        arguments.trees,
+        labels,
+        siblings,
+        arguments.seed,
+        arguments.out,
+        arguments.forms,
+        arguments.reference_days,
+    )
 
 
 def write_plan(
-    trees: Path, labels: Sequence[str], siblings: Mapping[str, Bools], seed: int, out: Path
+    trees: Path,
+    labels: Sequence[str],
+    siblings: Mapping[str, Bools],
+    seed: int,
+    out: Path,
+    forms: Sequence[str],
+    reference_days: int | None = None,
 ) -> None:
-    """What each variant would read of the excerpts, and the rises placed and calibrated.
+    """What each form would read of the excerpts, and the rises placed and calibrated.
 
     Raises:
-        SystemExit: If no variant reads enough, or the trees are lifted at no size tried.
+        SystemExit: If no form reads enough, or the trees are lifted at no size tried.
     """
-    laids = [Laid.read(trees, label, siblings[label]) for label in labels]
+    laids = [Laid.read(trees, label, siblings[label], reference_days) for label in labels]
     out.mkdir(parents=True, exist_ok=True)
     coverage = []
-    for variant in VARIANTS:
-        shares = [laid.read_share(variant) for laid in laids]
+    for form in forms:
+        shares = [laid.read_share(reach_named(form)) for laid in laids]
         mean = float(np.mean(shares))
         coverage.append(
-            {"variant": variant, "read": round(mean, 4), "admitted": mean >= LEAST_READ}
+            {"variant": form, "read": round(mean, 4), "admitted": mean >= LEAST_READ}
             | {laid.label: round(share, 4) for laid, share in zip(laids, shares, strict=True)}
         )
-        print(f"{variant}: reads {mean:.2f} of the trees' hours", flush=True)
+        print(f"{form}: reads {mean:.2f} of the trees' hours", flush=True)
     written(out / "coverage.csv", coverage)
-    admitted = admitted_variants(out)
+    admitted = [str(row["variant"]) for row in coverage if row["admitted"]]
     if not admitted:
-        raise SystemExit("no variant reads half the trees' hours: no plan")
-    laids = [laid.placed(laid.held(admitted[-1])) for laid in laids]
+        raise SystemExit("no form reads half the trees' hours: no plan")
+    widest = max(reach_named(form) for form in admitted)
+    laids = [laid.placed(laid.held(widest)) for laid in laids]
     chosen = [
         (laid, t, laid.spread_of(t))
         for laid in laids
@@ -495,7 +614,7 @@ def write_plan(
                 ramp = Ramp(t, laid.span.first_of(days), laid.span.last, step * spread)
                 null = rise_statistic(laid.trees, laid.span, days, TEMPERATURE, Reading.LEVEL, t)
                 value = rise_statistic(
-                    risen_trees(laid, ramp), laid.span, days, TEMPERATURE, Reading.LEVEL, t
+                    with_rise(laid.trees, ramp), laid.span, days, TEMPERATURE, Reading.LEVEL, t
                 )
                 if null is not None and value is not None:
                     lifts.append(value - null)
@@ -562,72 +681,104 @@ class Gathered:
     """What the detectors read of a plan's rises.
 
     Attributes:
-        variant_of: The variant each forecaster's detector stands for, the cheapest first.
+        forms: The reference form each forecaster's detector stands for.
+        controls: The detectors set beside on the forms' cells, which choose nothing.
         truth: Each detector's statistic of every rise and of each span without one.
-        errors: Each detector's error by temperature on the cells every detector answers.
+        errors: Each detector's error by temperature on the cells every form and the trees answer.
+        early: What the trees, each form and its stretch's median and ridge keep and read of a
+            rise half grown at the year's end.
         coverage: Each detector's share of the trees' hours read, by excerpt.
         echo: Its stop's echo beyond the trees', by excerpt.
     """
 
-    variant_of: Mapping[str, str]
+    forms: Mapping[str, Reference]
+    controls: Sequence[str]
     truth: Sequence[Mapping[str, object]]
     errors: Sequence[Mapping[str, object]]
+    early: Sequence[Mapping[str, object]]
     coverage: Mapping[str, Sequence[float]]
     echo: Mapping[str, Sequence[float]]
 
 
-def gathered(trees: Path, planned_in: Path, chronos: Path, commit: str, trial: bool) -> Gathered:
+def gathered(
+    trees: Path, planned_in: Path, chronos: Path, commit: str, trial: bool, forms: Sequence[str]
+) -> Gathered:
     """Every detector's statistic of every planned rise and of each span without one.
+
+    The year ends where an excerpt's longest rise begins: a reference form reads nothing of a
+    rise from there on, so its residual with one is its clean residual and the rise, as the
+    trees' is. Only the temperatures every form answered are read, of every detector.
 
     Raises:
         SystemExit: If a forecaster's file was answered from other hours, another plan or,
             but in a trial, another commit or a tree with changes.
+        ValueError: If a planned rise begins before the year ends.
     """
     siblings = dict(np.load(trees / "siblings.npz"))
     with (planned_in / "ramps.csv").open(newline="") as handle:
         plan = list(csv.DictReader(handle))
-    variants = admitted_variants(planned_in)
-    variant_of = {detector_of(v): v for v in variants}
-    detectors = [TREES, *variant_of]
+    form_of = {detector_of(form.name): form for form in map(Reference.named, forms)}
+    detectors = [TREES, *form_of]
+    lengths = sorted({form.length for form in form_of.values()})
+    controls = [
+        COPY,
+        *(name(Reference(length)) for length in lengths for name in (median_named, ridge_named)),
+    ]
     truth: list[dict[str, object]] = []
     errors: list[dict[str, object]] = []
+    early: list[dict[str, object]] = []
     coverage: dict[str, list[float]] = {d: [] for d in detectors}
     echo: dict[str, list[float]] = {d: [] for d in detectors}
     for label in dict.fromkeys(f"{row['farm']}-{row['event']}" for row in plan):
         own = [r for r in plan if f"{r['farm']}-{r['event']}" == label]
         laid = Laid.read(trees, label, siblings[label])
         span = Span(last=int(own[0]["last"]), reference_first=int(own[0]["reference_first"]))
+        frame = Frame.planned(own[0])
         hours = len(laid.targets)
+        hourly = np.load(trees / f"hourly-{label}.npz")
         digest = file_digest(trees / f"hourly-{label}.npz")
 
         def answered(
             name: str,
-            variant: str,
+            form: Reference,
+            after: tuple[int, int] | None = None,
             rise: Ramp | None = None,
             digest: str = digest,
             span: Span = span,
+            frame: Frame = frame,
         ) -> Mapping[str, NDArray[Any]]:
             wanted = Provenance(
                 digest,
-                VARIANTS[variant],
+                form.name,
                 commit,
                 dirty=False,
-                span=(span.reference_first, span.last),
+                span=after or (span.reference_first, span.last),
                 rise=None if rise is None else astuple(rise),
+                frame=astuple(frame),
             )
             return kept(chronos / name, wanted, any_source=trial)
 
         answers: dict[str, Floats] = {
-            d: answered(clean_name(v, label), v)["answers"] for d, v in variant_of.items()
+            d: answered(clean_name(form.name, label), form)["answers"]
+            for d, form in form_of.items()
         }
-        # A detector's own hours: the trees' every one, a variant's but those a stop holds; and
-        # the cells every detector answers off the stops of the widest variant.
-        mask = {TREES: np.zeros(hours, dtype=np.bool_)} | {
-            d: laid.held(v) for d, v in variant_of.items()
+        inside = np.all([np.isfinite(a).any(axis=0) for a in answers.values()], axis=0)
+        targets = np.where(inside, laid.targets, np.nan)
+        # A form's own hours are those no stop reaches; the trees' every one.
+        held = laid.held(RECENT)
+        mask = {TREES: np.zeros(hours, dtype=np.bool_)} | dict.fromkeys(form_of, held)
+        every = {TREES: np.where(inside, laid.trees, np.nan)} | {
+            d: targets - a for d, a in answers.items()
         }
-        every = {TREES: laid.trees} | {d: laid.targets - a for d, a in answers.items()}
-        cells = common_cells(every, laid.held(variants[-1]))
+        cells = common_cells(every, held)
         clean = {d: unread(every[d], mask[d]) for d in detectors}
+        lagged = np.full(targets.shape, np.nan)
+        lagged[1:] = hourly["context"][:-1, : targets.shape[1]]
+        beside = {COPY: targets - lagged}
+        for length in lengths:
+            median, ridge = stretch_answers(hourly["features"], targets, frame, length, span)
+            beside[median_named(Reference(length))] = targets - median
+            beside[ridge_named(Reference(length))] = targets - ridge
         window = slice(span.reference_first, span.last + 1)
         reference = slice(0, span.reference_hours)
         risen_temperatures = sorted({int(r["temperature"]) for r in own})
@@ -642,26 +793,30 @@ def gathered(trees: Path, planned_in: Path, chronos: Path, commit: str, trial: b
                 stop_echo(np.where(both, read[detector], np.nan), laid.stop[window])
                 - stop_echo(np.where(both, read[TREES], np.nan), laid.stop[window])
             )
-            on_common = np.where(cells, every[detector], np.nan)
+        for detector in [*detectors, *controls]:
+            residuals = (every | beside)[detector]
+            on_common = np.where(cells, residuals, np.nan)
             for t in risen_temperatures:
                 for days in DAYS:
-                    truth += [
-                        truth_row(detector, label, t, days, 0.0, view, clean[detector], span)
-                        for view in VIEWS
-                    ]
+                    if detector in clean:
+                        truth += [
+                            truth_row(detector, label, t, days, 0.0, view, clean[detector], span)
+                            for view in VIEWS
+                        ]
                     truth.append(truth_row(detector, label, t, days, 0.0, COMMON, on_common, span))
-            for t in range(laid.targets.shape[1]):
-                held = cells[window][reference][:, t]
-                if not held.any():
+            for column in (int(c) for c in np.flatnonzero(inside)):
+                read_cells = cells[window][reference][:, column]
+                known = read_cells & np.isfinite(residuals[window][reference][:, column])
+                if not known.any():
                     continue
-                mae = missed(every[detector][window][reference][held, t])
-                tree_error = missed(laid.trees[window][reference][held, t])
+                mae = missed(residuals[window][reference][known, column])
+                tree_error = missed(every[TREES][window][reference][known, column])
                 errors.append(
                     {
                         "detector": detector,
                         "excerpt": label,
-                        "temperature": t,
-                        "hours": int(held.sum()),
+                        "temperature": column,
+                        "hours": int(known.sum()),
                         "mae": mae,
                         "trees_mae": tree_error,
                         "ratio": mae / tree_error if tree_error > 0 else np.nan,
@@ -669,56 +824,116 @@ def gathered(trees: Path, planned_in: Path, chronos: Path, commit: str, trial: b
                 )
         for row in own:
             ramp = Ramp.planned(row)
+            if ramp.first < frame.anchor:
+                raise ValueError(f"{label}: a rise begins at {ramp.first}, before the year ends")
             days, size = int(row["days"]), float(row["amplitude_sd"])
             rise = ramp.over(hours)
             over = slice(ramp.first, ramp.last + 1)
-            for detector in detectors:
-                if detector == TREES:
-                    lifted = risen_trees(laid, ramp)
-                else:
-                    variant = variant_of[detector]
-                    through = answered(ramp_name(variant, row), variant, ramp)
-                    moved = answers[detector].copy()
-                    moved[over, through["chunk"]] = through["answers"]
-                    targets = laid.targets.copy()
-                    targets[:, ramp.temperature] += rise
-                    lifted = targets - moved
-                risen = unread(lifted, mask[detector])
-                beside = {
-                    "retention": retention(
-                        clean[detector][over, ramp.temperature],
-                        risen[over, ramp.temperature],
-                        rise[over],
-                    ),
-                    "settled": settled_share(risen, span, days, ramp.temperature),
-                }
-                truth += [
-                    truth_row(detector, label, ramp.temperature, days, size, view, risen, span)
-                    | beside
-                    for view in VIEWS
-                ]
+            for detector in [*detectors, *controls]:
+                lifted = with_rise((every | beside)[detector], ramp, copied=detector == COPY)
                 on_common = np.where(cells, lifted, np.nan)
+                if detector in clean:
+                    risen = unread(lifted, mask[detector])
+                    kept_and_settled = {
+                        "settled": settled_share(risen, span, days, ramp.temperature)
+                    }
+                    if detector == TREES:
+                        kept_and_settled["retention"] = retention(
+                            clean[detector][over, ramp.temperature],
+                            risen[over, ramp.temperature],
+                            rise[over],
+                        )
+                    truth += [
+                        truth_row(detector, label, ramp.temperature, days, size, view, risen, span)
+                        | kept_and_settled
+                        for view in VIEWS
+                    ]
                 truth.append(
                     truth_row(
                         detector, label, ramp.temperature, days, size, COMMON, on_common, span
                     )
                 )
-    return Gathered(variant_of, truth, errors, coverage, echo)
+        for moved_back in early_rows(own):
+            ramp = early_rise(moved_back)
+            rise = ramp.over(hours)
+            after = slice(frame.anchor, ramp.last + 1)
+            # The hours after the year read against it, the scale from before the rise began.
+            read_in = Span(last=ramp.last, reference_first=span.reference_first)
+            days = (ramp.last - frame.anchor + 1) // HOURS_PER_DAY
+            # How far each detector's answers move with the rise. The trees' do not; the rise lies
+            # in the stretch the hours after the year read, so a form's answers of them are
+            # answered anew and the stretch's median and ridge fitted anew on it.
+            risen = np.full(targets.shape, np.nan)
+            risen[:, ramp.temperature] = targets[:, ramp.temperature] + rise
+            anew = {TREES: np.zeros(targets.shape)}
+            for detector, form in form_of.items():
+                through = answered(
+                    early_name(form.name, moved_back), form, (frame.anchor, ramp.last), ramp
+                )
+                moved = answers[detector].copy()
+                moved[after, through["chunk"]] = through["answers"]
+                anew[detector] = moved - answers[detector]
+            for length in lengths:
+                fitted = stretch_answers(
+                    hourly["features"], risen, frame, length, Span(ramp.last, frame.anchor)
+                )
+                for name, refit in zip((median_named, ridge_named), fitted, strict=True):
+                    control = name(Reference(length))
+                    moved = np.zeros(targets.shape)
+                    moved[after] = (refit - (targets - beside[control]))[after]
+                    anew[control] = moved
+            for detector, moved in anew.items():
+                clean_here = (every | beside)[detector]
+                lifted = with_rise(clean_here, ramp)
+                lifted[:, ramp.temperature] -= moved[:, ramp.temperature]
+                statistic = [
+                    rise_statistic(
+                        np.where(cells, residuals, np.nan),
+                        read_in,
+                        days,
+                        TEMPERATURE,
+                        Reading.LEVEL,
+                        ramp.temperature,
+                    )
+                    for residuals in (clean_here, lifted)
+                ]
+                early.append(
+                    {
+                        "detector": detector,
+                        "excerpt": label,
+                        "temperature": ramp.temperature,
+                        "retention": retention(
+                            np.where(cells, clean_here, np.nan)[after, ramp.temperature],
+                            np.where(cells, lifted, np.nan)[after, ramp.temperature],
+                            rise[after],
+                        ),
+                        "without": statistic[0],
+                        "statistic": statistic[1],
+                    }
+                )
+    return Gathered(form_of, controls, truth, errors, early, coverage, echo)
 
 
-def concluded(read: Gathered, out: Path, trial: bool) -> str | None:
+def concluded(read: Gathered, out: Path, trial: bool, screen: bool = False) -> str | None:
     """The checks written and, where the test holds and this is no trial, what chooses.
 
+    A screen reads a few excerpts to choose which forms go on to the test: a form's layout
+    check is reported there and stops nothing, and in place of a choice ``screen.csv`` sets each
+    form's mean lift by excerpt beside its ridge's and its median's.
+
     Returns:
-        The variant chosen; None in a trial, which sees the checks alone.
+        The form chosen; None in a trial, which sees the checks alone, in a screen, and where
+        no form passes the floor, which ``chosen.csv`` then says.
 
     Raises:
-        SystemExit: If a check of the test fails, or no variant is left in.
+        SystemExit: If a check of the test fails or, but in a screen, one of a form's layout.
     """
-    variant_of, truth = read.variant_of, read.truth
-    detectors = [TREES, *variant_of]
+    truth = read.truth
+    detectors = [TREES, *read.forms]
     out.mkdir(parents=True, exist_ok=True)
-    checks, lifts, by_excerpt = judged(truth, read.errors, read.coverage, read.echo, detectors)
+    checks, lifts, by_excerpt = judged(
+        truth, read.errors, read.coverage, read.echo, read.forms, read.controls
+    )
     settled_by = [
         {
             "detector": d,
@@ -737,20 +952,33 @@ def concluded(read: Gathered, out: Path, trial: bool) -> str | None:
         }
         for d in detectors
     ]
-    for check in checks:
+    gates = [c for c in checks if c["kind"] != "floor"]
+    for check in gates:
         print(" | ".join(str(value) for value in check.values()), flush=True)
     if trial:
         # A trial before the rule is committed sees the checks alone, nothing that chooses.
-        written(out / "trial-checks.csv", checks)
+        written(out / "trial-checks.csv", gates)
         written(out / "trial-settled.csv", settled_by)
         return None
+    for kind, said in (
+        ("test", "the test does not hold"),
+        ("layout", "a form is not laid soundly"),
+    ):
+        failed = [c for c in checks if c["kind"] == kind and not c["passed"]]
+        if failed and not (screen and kind == "layout"):
+            # Nothing that chooses is written, the floor's checks neither, so it can be mended
+            # and run again blind.
+            written(out / "checks.csv", gates)
+            raise SystemExit(
+                f"{said}: {failed[0]['check']} ({failed[0]['detector']}); nothing is chosen"
+            )
+    for check in checks:
+        if check["kind"] == "floor":
+            print(" | ".join(str(value) for value in check.values()), flush=True)
     written(out / "checks.csv", checks)
-    failed = [c for c in checks if c["kind"] == "test" and not c["passed"]]
-    if failed:
-        # Nothing that chooses is written, so the test can be mended and run again blind.
-        raise SystemExit(f"the test does not hold: {failed[0]['check']}; nothing is chosen")
     written(out / "known-truth.csv", truth)
     written(out / "errors.csv", read.errors)
+    written(out / "early.csv", read.early)
     written(out / "settled.csv", settled_by)
     written(
         out / "lifts.csv",
@@ -761,26 +989,47 @@ def concluded(read: Gathered, out: Path, trial: bool) -> str | None:
             for e, lift in excerpts.items()
         ],
     )
+    if screen:
+        mean = {d: float(np.nanmean(list(lifts.values()))) for d, lifts in by_excerpt.items()}
+        written(
+            out / "screen.csv",
+            [
+                {
+                    "form": form.name,
+                    "tokens": form.tokens,
+                    "lift": round(mean[d], 4),
+                    "ridge": round(mean[ridge_named(form)], 4),
+                    "median": round(mean[median_named(form)], 4),
+                    "trees": round(mean[TREES], 4),
+                }
+                for d, form in read.forms.items()
+            ],
+        )
+        return None
     left_in = [
-        v
-        for d, v in variant_of.items()
-        if all(c["passed"] for c in checks if c["kind"] == "variant" and c["detector"] == d)
+        form.name
+        for d, form in read.forms.items()
+        if all(c["passed"] for c in checks if c["kind"] == "floor" and c["detector"] == d)
     ]
+    cost = sorted((form for form in read.forms.values()), key=lambda form: form.tokens)
     winner = chosen_variant(
-        {v: by_excerpt[detector_of(v)] for v in left_in}, list(VARIANTS), left_in
+        {name: by_excerpt[detector_of(name)] for name in left_in}, [form.name for form in cost]
     )
-    written(out / "chosen.csv", [{"chosen": winner or "", "left_in": " ".join(left_in)}])
-    if winner is None:
-        raise SystemExit("no variant is left in: nothing is chosen")
-    print(f"chosen: {winner}", flush=True)
+    written(out / "chosen.csv", [{"chosen": winner or "none", "left_in": " ".join(left_in)}])
+    print(f"chosen: {winner or 'none: no form passes the floor'}", flush=True)
     return winner
 
 
 def read_truth(arguments: argparse.Namespace) -> None:
     read = gathered(
-        arguments.trees, arguments.plan, arguments.chronos, arguments.commit, arguments.trial
+        arguments.trees,
+        arguments.plan,
+        arguments.chronos,
+        arguments.commit,
+        arguments.trial,
+        arguments.forms,
     )
-    concluded(read, arguments.out, arguments.trial)
+    concluded(read, arguments.out, arguments.trial, arguments.screen)
 
 
 def statistic_of(row: Mapping[str, object]) -> float:
@@ -793,18 +1042,24 @@ def judged(
     errors: Sequence[Mapping[str, object]],
     coverage: Mapping[str, Sequence[float]],
     echo: Mapping[str, Sequence[float]],
-    detectors: Sequence[str],
+    forms: Mapping[str, Reference],
+    controls: Sequence[str] = (),
 ) -> tuple[list[dict[str, object]], dict[tuple[str, str], float], dict[str, dict[str, float]]]:
-    """The checks, each detector's lift by view, and its lift on the common hours by excerpt.
+    """The checks, each detector's lift by view, and its lift on the common cells by excerpt.
 
     A lift is a rise's statistic less the statistic of the same temperature and hours without
-    the rise, the mean over the rises. By excerpt it is taken on the common view, over the
-    rises every detector gives a lift there, so the variants are set beside one another on the
-    same hours and rises. A check of the test that fails voids it; a variant's that fails leaves
-    the variant out of the choice; a note gates nothing. The checks read the risen temperature
-    on a detector's own hours. ``coverage`` is each excerpt's hours read over the trees',
-    ``echo`` its stop's echo beyond the trees' in the hours both read.
+    the rise, the mean over the rises. By excerpt and by size it is taken on the common view,
+    over the rises the trees and every form give a lift there; the controls are read on those
+    cells and rises and choose nothing. A check of the test that fails voids it. One of a
+    form's layout says the form is not laid soundly — it reads too little, or its spans without
+    a rise do not read as the trees' — and nothing is chosen until it is mended. The floor is
+    what a form must pass to be chosen: the rises read as the trees must read them to be a
+    yardstick, and a lead over the ridge fitted on its stretch. A note gates nothing. The
+    checks but the floor read the risen temperature on a detector's own hours. ``coverage`` is
+    each excerpt's hours read over the trees', ``echo`` its stop's echo beyond the trees' in
+    the hours both read.
     """
+    detectors = [TREES, *forms]
 
     def key(r: Mapping[str, object]) -> tuple[object, ...]:
         return (r["detector"], r["excerpt"], r["temperature"], r["days"], r["view"])
@@ -812,8 +1067,11 @@ def judged(
     def rise_of(r: Mapping[str, object]) -> tuple[object, ...]:
         return (r["excerpt"], r["temperature"], r["days"], r["amplitude_sd"])
 
-    nulls = {key(r): statistic_of(r) for r in truth if float(str(r["amplitude_sd"])) == 0.0}
-    risen = [r for r in truth if float(str(r["amplitude_sd"])) > 0.0]
+    def size_of(r: Mapping[str, object]) -> float:
+        return float(str(r["amplitude_sd"]))
+
+    nulls = {key(r): statistic_of(r) for r in truth if size_of(r) == 0.0}
+    risen = [r for r in truth if size_of(r) > 0.0]
 
     def lift_of(r: Mapping[str, object]) -> float:
         return statistic_of(r) - nulls[key(r)]
@@ -826,13 +1084,14 @@ def judged(
     views = sorted({str(r["view"]) for r in risen})
     lifts = {
         (d, view): mean_lift([r for r in risen if r["detector"] == d and r["view"] == view])
-        for d in detectors
+        for d in [*detectors, *controls]
         for view in views
+        if any(r["detector"] == d and r["view"] == view for r in risen)
     }
-    # The rises every detector gives a lift on the common hours.
+    # The rises the trees and every form give a lift on the common cells.
     given: dict[tuple[object, ...], list[float]] = {}
     for r in risen:
-        if r["view"] == COMMON:
+        if r["view"] == COMMON and r["detector"] in detectors:
             given.setdefault(rise_of(r), []).append(lift_of(r))
     by_all = {
         rise
@@ -841,14 +1100,26 @@ def judged(
     }
     shared = [r for r in risen if r["view"] == COMMON and rise_of(r) in by_all]
     # Every planned excerpt stands by name: one with no rise every detector reads gives no
-    # lift, which counts against a costlier variant.
+    # lift, which counts against a form.
+    excerpts = sorted({str(r["excerpt"]) for r in risen})
     by_excerpt = {
         d: {
             e: mean_lift([r for r in shared if r["detector"] == d and r["excerpt"] == e])
-            for e in sorted({str(r["excerpt"]) for r in risen})
+            for e in excerpts
         }
-        for d in detectors
+        for d in [*detectors, *controls]
     }
+    sizes = sorted({size_of(r) for r in risen})
+
+    def by_size(detector: str, rows: Sequence[Mapping[str, object]]) -> list[float]:
+        return [
+            mean_lift([r for r in rows if r["detector"] == detector and size_of(r) == size])
+            for size in sizes
+        ]
+
+    for d in [*detectors, *controls]:
+        for size, lift in zip(sizes, by_size(d, shared), strict=True):
+            lifts[(d, f"{COMMON}:size {size:g}")] = lift
     checks: list[dict[str, object]] = []
 
     def check(name: str, kind: str, detector: str, value: float, passed: bool) -> None:
@@ -862,46 +1133,89 @@ def judged(
             }
         )
 
+    def null_of(detector: str, view: str) -> NDArray[np.float64]:
+        return np.asarray(
+            [v for k, v in nulls.items() if k[0] == detector and k[4] == view and np.isfinite(v)]
+        )
+
     alone = [r for r in risen if r["view"] == TEMPERATURE]
     kept = [abs(float(str(r["retention"])) - 1.0) for r in alone if r["detector"] == TREES]
     check("P1 trees keep the whole rise", "test", TREES, max(kept), max(kept) <= 1e-12)
     for d in detectors:
-        kind = "test" if d == TREES else "variant"
-        values = np.asarray(
-            [v for k, v in nulls.items() if k[0] == d and k[4] == TEMPERATURE and np.isfinite(v)]
-        )
+        kind = "test" if d == TREES else "layout"
+        values = null_of(d, TEMPERATURE)
         mean = float(values.mean())
         check("P3 the spans without a rise read as chance", kind, d, mean, 0.25 <= mean <= 0.75)
         whole = float((values == 1.0).mean())
         check("P3 few spans without a rise read beyond every block", kind, d, whole, whole <= 0.2)
-    sizes = sorted({float(str(r["amplitude_sd"])) for r in alone})
-    by_size = [
-        mean_lift(
-            [r for r in alone if r["detector"] == TREES and float(str(r["amplitude_sd"])) == size]
-        )
-        for size in sizes
-    ]
-    rising = all(a < b for a, b in pairwise(by_size))
-    check("P4 the trees read a larger rise higher", "test", TREES, by_size[-1] - by_size[0], rising)
-    middle = by_size[len(by_size) // 2]
-    check("P4 the trees read the middle rise above chance", "test", TREES, middle, middle >= 0.2)
+    trees_by_size = by_size(TREES, alone)
+    rising = all(a < b for a, b in pairwise(trees_by_size))
+    check(
+        "P4 the trees read a larger rise higher",
+        "test",
+        TREES,
+        trees_by_size[-1] - trees_by_size[0],
+        rising,
+    )
+    middle = trees_by_size[len(trees_by_size) // 2]
+    check(
+        "P4 the trees read the middle rise above chance",
+        "test",
+        TREES,
+        middle,
+        middle >= LEAST_LIFT,
+    )
     finite = float(np.mean([np.isfinite(float(str(e["ratio"]))) for e in errors]))
     check("P6 the errors are finite", "test", TREES, finite, finite >= 0.95)
-    for d in detectors[1:]:
+    for d, form in forms.items():
         share = float(np.mean(coverage[d]) / np.mean(coverage[TREES]))
-        check("P2 the hours read beside the trees'", "variant", d, share, share >= LEAST_READ)
+        check("P2 the hours read beside the trees'", "layout", d, share, share >= LEAST_READ)
         read = float(np.mean([np.isfinite(lift_of(r)) for r in alone if r["detector"] == d]))
-        check("P2 the rises given a statistic", "variant", d, read, read >= LEAST_RISES)
+        check("P2 the rises given a statistic", "layout", d, read, read >= LEAST_RISES)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
-            kept_share = float(
-                np.nanmean([float(str(r["retention"])) for r in alone if r["detector"] == d])
-            )
             after = float(np.nanmedian(echo[d]))
-        check("P5 the share of the rise kept", "variant", d, kept_share, -0.2 <= kept_share <= 1.2)
+        apart = float(null_of(d, COMMON).mean() - null_of(TREES, COMMON).mean())
+        check(
+            "P8 the spans without a rise read as the trees' do",
+            "layout",
+            d,
+            apart,
+            abs(apart) <= NULL_APART / np.sqrt(len(excerpts)),
+        )
         # No gate: the hours whose input holds a stop are not read; this says what is left.
         check(
             "P7a a stop's echo beyond the trees'", "note", d, after, not after > ECHO_BEYOND_TREES
+        )
+        own = by_size(d, shared)
+        # No size read lower than a smaller one, the largest above the smallest: a form that
+        # reads two sizes beyond every block of the year reads them alike.
+        check(
+            "F1 a larger rise reads higher",
+            "floor",
+            d,
+            own[-1] - own[0],
+            all(a <= b for a, b in pairwise(own)) and own[-1] > own[0],
+        )
+        check(
+            "F1 the middle rise is lifted",
+            "floor",
+            d,
+            own[len(own) // 2],
+            own[len(own) // 2] >= LEAST_LIFT,
+        )
+        ridge = by_excerpt.get(ridge_named(form), {})
+        leads = np.asarray([by_excerpt[d][e] - ridge.get(e, np.nan) for e in excerpts])
+        known = leads[np.isfinite(leads)]
+        lead = float(known.mean()) if len(known) else float("nan")
+        check("F2 the lead over the ridge on its stretch", "floor", d, lead, lead >= MARGIN)
+        ahead = int((known > 0).sum())
+        check(
+            "F2 the excerpts it leads the ridge in",
+            "floor",
+            d,
+            ahead,
+            ahead >= len(excerpts) - 1,
         )
     return checks, lifts, by_excerpt
 
@@ -916,12 +1230,20 @@ def main(argv: Sequence[str] | None = None) -> None:
             command.add_argument("--root", type=Path, required=True)
     commands.choices["plan"].add_argument("--out", type=Path, required=True)
     commands.choices["plan"].add_argument("--seed", type=int, default=1)
+    commands.choices["plan"].add_argument("--skip", type=int, default=0, help="excerpts a farm")
+    commands.choices["plan"].add_argument("--per-farm", type=int, default=EXCERPTS_PER_FARM)
+    commands.choices["plan"].add_argument("--reference-days", type=int)
+    for name in ("plan", "read"):
+        commands.choices[name].add_argument("--forms", nargs="+", required=True)
     commands.choices["read"].add_argument("--chronos", type=Path, required=True)
     commands.choices["read"].add_argument("--plan", type=Path, required=True)
     commands.choices["read"].add_argument("--out", type=Path, required=True)
     commands.choices["read"].add_argument("--commit", default="", help="the declaration's")
     commands.choices["read"].add_argument(
         "--trial", action="store_true", help="the checks alone, before the rule is committed"
+    )
+    commands.choices["read"].add_argument(
+        "--screen", action="store_true", help="which forms go on: no layout gate, no choice"
     )
     arguments = parser.parse_args(argv)
     if arguments.command == "read" and not arguments.trial and not arguments.commit:
