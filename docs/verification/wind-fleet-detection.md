@@ -615,3 +615,70 @@ are linear, in one temperature; the choice reads one temperature, the pair the m
 stop's echo was measured on three excerpts and its level, a tenth, set from them. A turbine out
 of normal operation with its rotor turning is no stop. Whether the forecaster's pretraining held
 this benchmark is not known.
+
+## 2026-12-23 — measured: the known-truth test chooses `hour`, but neither variant detects a slow rise
+
+**Question.** The declaration of 2026-12-22 adds slow temperature rises to fitted years without
+a fault. Which variant of the forecaster detects them?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `bda21860b`, clean tree; M1 Pro, MPS, fp32. All numbers are validation numbers |
+| Forecaster | Chronos-2 2.3.2 (`amazon/chronos-2`), zero-shot, batch 32 |
+| Variants | `hour` receives the temperature up to the previous hour, `day` up to 25 hours earlier. The declaration excluded `week`, which would score 0.21 of the hours |
+| Tree model | Trees fitted on the farm's other turbines (`normal_behaviour_fleet`). They never receive a temperature |
+| Rises | As declared: six excerpts, two temperatures each, 108 rises of 7, 15 or 30 days and of 1, 2 or 4 robust deviations of the tree model's residual |
+| Commands, at that commit | `scripts/care_chronos2_answers.py ramps --variant hour` (30 minutes), the same with `--variant day` (34 minutes), then `scripts/care_known_truth.py read --commit bda21860b` |
+
+**Results.** All checks passed. The declared rule chose `hour`: `day` leads it in five of the
+six excerpts, but by 0.036 on average, below the declared margin of 0.05.
+
+The detection statistic is the reading's: one minus the share of the year's blocks, each as
+long as the rise, whose level is at least as high as the level of the rise's hours. Chance is
+0.5, and 1.0 means above every block. The lift is the statistic with a rise minus the statistic
+of the same hours without it. The common cells are the hour-by-temperature cells that all three
+detectors answer.
+
+| | Tree model | `hour` | `day` |
+| --- | --- | --- | --- |
+| Statistic without a rise, common cells | 0.452 | 0.395 | 0.477 |
+| Lift, common cells, all 108 rises | 0.346 | 0.007 | 0.043 |
+| Lift by rise length: 7, 15, 30 days | 0.284, 0.370, 0.384 | −0.027, 0.032, 0.017 | 0.078, 0.069, −0.017 |
+| Lift by rise size: 1, 2, 4 deviations | 0.214, 0.359, 0.465 | 0.005, 0.005, 0.012 | 0.005, 0.038, 0.086 |
+| Share of the rise left in the residual: 7, 15, 30 days | 1, 1, 1 | 0.029, 0.016, 0.008 | 0.46, 0.21, 0.11 |
+| Error relative to the tree model, 244 temperature channels (farms A, B, C) | 1 | 0.366 (0.58, 0.40, 0.31) | 1.436 (1.48, 1.62, 1.37) |
+| Share of the tree model's hours that are scored, six excerpts | 1 | 0.60 | 0.51 |
+| Score ratio after a stop (to later hours), minus the tree model's ratio | — | 0.02 | 0.09 |
+
+The share of the rise left in the residual is the summed change of the residual over the
+summed height of the rise, on the rise's hours.
+
+**Conclusions.**
+
+1. Neither variant detects the rise. The forecast of `hour` follows the rise, so its residual
+   keeps 1 to 3 % of it. A forecast that copies the previous hour would keep 2/L of a rise
+   that lasts L hours: 1.2 % of the 7-day rise. `day` keeps 11 to 46 % and lifts the statistic
+   by 0.04.
+2. A low error does not mean good detection. `hour` has a third of the tree model's error
+   because it follows the temperature, and the fault with it. The declared decision table used
+   the error ratio to decide on fine-tuning. The ratio cannot decide this. (The declaration
+   predicted ratios of 0.34 and 1.20 for the pilot's error measure; on these hours they are
+   0.37 and 1.44.)
+3. The declared rule had a defect. It ranked the two variants and set no minimum lift. It
+   chose a variant with a lift of 0.007 where the tree model reaches 0.346.
+4. The pilot reading with `hour` is not run. Its most likely outcome was no difference from
+   the tree model and a lower error. The declared table would then have admitted this
+   forecaster to the reading on the held-out turbines. The next section declares an input
+   without the temperature's recent hours and a minimum that it must pass.
+
+**Limitations.**
+
+- The rises are linear and affect one temperature. Step faults and faults in several
+  temperatures are not tested.
+- Whether an hour is scored depends on the rotor speed up to five hours later, because a stop
+  counts only once it has lasted six hours. This is the same for every detector. It contradicts
+  the declaration's statement that a stop is known from the forecaster's own input.
+- The answer files record the hours file, the variant, the commit and the rises they answer.
+  They do not record the model, the library version or the batch size; the command sets these.
