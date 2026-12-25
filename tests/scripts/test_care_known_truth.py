@@ -25,7 +25,6 @@ from scripts.care_known_truth import (
     COMMON,
     COPY,
     DAYS,
-    HOURS_PER_WEEK,
     LEAST_REFERENCE,
     REFERENCE_FIRST,
     TEMPERATURE,
@@ -53,6 +52,7 @@ from scripts.care_known_truth import (
     with_rise,
     write_plan,
 )
+from scripts.care_normal_behaviour_scores import HOURS_PER_WEEK
 from tests.scripts.test_care_excerpts import excerpt
 
 FITTED = 24 * 7 * 52
@@ -284,8 +284,7 @@ def test_a_reference_of_so_many_days_ends_where_the_longest_rise_begins() -> Non
 
     assert span.last == Span.of(FITTED).last
     assert span.reference_hours == 90 * 24
-    assert span.reference_last == span.first_of(30) - 1
-    # No reference begins before the first hour every variant may answer.
+    # No reference begins before the first hour a reference may hold.
     assert Span.of(FITTED, reference_days=400).reference_first == REFERENCE_FIRST
     stop = np.zeros(FITTED, dtype=np.bool_)
     stop[FITTED - CLEARANCE - 90 * 24 : FITTED - CLEARANCE : 30] = True
@@ -354,10 +353,8 @@ def truth_rows(
                             "view": view,
                             "statistic": 0.5 + lift_of.get(detector, lift) * size / 8.0,
                         }
-                        if view != COMMON:
-                            risen |= {"settled": 1.0}
-                            if detector == TREES:
-                                risen |= {"retention": retention_kept}
+                        if view != COMMON and detector == TREES:
+                            risen |= {"retention": retention_kept}
                         rows.append(risen)
     return rows
 
@@ -465,7 +462,9 @@ def test_a_form_that_gives_too_few_rises_a_statistic_is_not_laid_soundly() -> No
     def given(missing: int) -> bool:
         rows = truth_rows(0.48)
         risen = [
-            r for r in rows if r["detector"] == FORM and r["view"] == TEMPERATURE and "settled" in r
+            r
+            for r in rows
+            if r["detector"] == FORM and r["view"] == TEMPERATURE and r["amplitude_sd"] != 0.0
         ]
         for row in risen[:missing]:
             row["statistic"] = None
@@ -603,7 +602,6 @@ def test_an_excerpt_with_no_rise_every_detector_reads_stands_and_counts_against_
     assert chosen_variant(lifts, cost) == LONG.name
     third = {name: lift | {"A-3": float("nan")} for name, lift in lifts.items()}
     assert chosen_variant(third, cost) == SHORT.name
-    assert chosen_variant({}, cost) is None
 
 
 def test_the_common_cells_are_those_every_detector_answers_off_the_hours_held() -> None:
@@ -773,7 +771,7 @@ def test_a_plan_a_forms_answers_and_their_reading_choose_the_form_that_passes_th
     # The trees and the form in four views, the controls on the common cells alone: two
     # temperatures, three lengths, and a span without a rise beside its three sizes.
     assert len(read.truth) == len(kept("known-truth.csv")) == (2 * 4 + 3) * 2 * 3 * 4
-    assert {"statistic", "retention", "settled"} <= set(kept("known-truth.csv")[0])
+    assert {"statistic", "retention"} <= set(kept("known-truth.csv")[0])
     assert all(c["passed"] == "True" for c in kept("checks.csv") if c["kind"] != "note")
     assert {r["detector"] for r in kept("errors.csv")} == {TREES, form, *controls}
     assert chosen == SMALL.name
@@ -851,10 +849,7 @@ def test_a_plan_a_forms_answers_and_their_reading_choose_the_form_that_passes_th
 
     # A trial sees the checks alone, and nothing that chooses.
     assert concluded(read, tmp_path / "trial", trial=True) is None
-    assert sorted(p.name for p in (tmp_path / "trial").iterdir()) == [
-        "trial-checks.csv",
-        "trial-settled.csv",
-    ]
+    assert [p.name for p in (tmp_path / "trial").iterdir()] == ["trial-checks.csv"]
     with (tmp_path / "trial" / "trial-checks.csv").open(newline="") as handle:
         assert "floor" not in {row["kind"] for row in csv.DictReader(handle)}
 

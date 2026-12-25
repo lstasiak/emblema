@@ -139,16 +139,13 @@ class Reference:
 
     Attributes:
         length: The hours of the stretch the temperatures are handed over.
-        aligned: Whether the stretch ends at the hour of the day the missing hours begin at, so
-            the hours handed run on by the clock.
     """
 
     length: int
-    aligned: bool = True
 
     @property
     def name(self) -> str:
-        return f"reference-{self.length}" + ("" if self.aligned else "-unaligned")
+        return f"reference-{self.length}"
 
     @property
     def tokens(self) -> int:
@@ -162,10 +159,10 @@ class Reference:
         Raises:
             ValueError: If the name is no reference form's.
         """
-        match = re.fullmatch(r"reference-(\d+)(-unaligned)?", name)
+        match = re.fullmatch(r"reference-(\d+)", name)
         if match is None or int(match[1]) < 1:
             raise ValueError(f"{name} names no reference form")
-        return cls(int(match[1]), aligned=match[2] is None)
+        return cls(int(match[1]))
 
 
 @dataclass(frozen=True)
@@ -202,16 +199,14 @@ def least_known(length: int) -> int:
     return min(LEAST_STRETCH, math.ceil(length / 2))
 
 
-def stretch_end(form: Reference, frame: Frame, hour: int) -> int:
+def stretch_end(frame: Frame, hour: int) -> int:
     """The hour an hour's stretch ends before.
 
-    A week before the hour's segment begins; aligned, the last hour before that at the hour of
-    the day the hour's missing hours begin at.
+    The last hour, a week or more before the hour's segment begins, at the hour of the day the
+    hour's missing hours begin at: the hours handed run on by the clock.
     """
     end = frame.start_of(hour) - GAP
-    if form.aligned:
-        end -= (end - (hour - RECENT)) % DAY
-    return end
+    return end - (end - (hour - RECENT)) % DAY
 
 
 def stops_of(speed: Floats, fitted: int) -> Bools:
@@ -388,7 +383,7 @@ def reference_input(
     Raises:
         ValueError: If the stretch starts before the excerpt's first hour.
     """
-    end = stretch_end(form, frame, hour)
+    end = stretch_end(frame, hour)
     first = end - form.length
     if first < 0:
         raise ValueError(f"hour {hour}: its stretch starts before the first hour")
@@ -420,7 +415,7 @@ def reference_hours(
     hours = np.arange(len(hourly.targets))
     scored = np.isfinite(hourly.targets[:, chunk]).any(axis=1)
     reached = np.asarray(
-        [stretch_end(form, frame, int(hour)) >= form.length for hour in hours], dtype=np.bool_
+        [stretch_end(frame, int(hour)) >= form.length for hour in hours], dtype=np.bool_
     )
     kept = hourly.whole & scored & reached
     if span is not None:
@@ -557,12 +552,12 @@ def early_rise(row: Mapping[str, str]) -> Ramp:
     The fault a reference form cannot keep whole: the part grown before the stretch ends is
     read as the temperature's normal level.
     """
-    anchor = int(row["reference_last"]) + 1
-    half = (int(row["last"]) - int(row["reference_last"])) // 2
+    frame = Frame.planned(row)
+    half = frame.segment // 2
     return Ramp(
         temperature=int(row["temperature"]),
-        first=anchor - half,
-        last=anchor + half - 1,
+        first=frame.anchor - half,
+        last=frame.anchor + half - 1,
         amplitude=float(row["amplitude"]),
     )
 

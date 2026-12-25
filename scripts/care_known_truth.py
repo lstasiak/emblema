@@ -32,9 +32,9 @@ read of the trees' fitted hours by its stops (one that would read under half is 
 places and calibrates the rises on the trees and writes ``ramps.csv`` and ``calibration.csv``.
 ``read`` writes ``checks.csv`` and, where the test's own checks and each form's layout hold,
 ``known-truth.csv`` (each detector and rise, and each span without one), ``errors.csv``,
-``lifts.csv``, ``settled.csv``, ``early.csv`` (a rise half grown where the year ends: what each
+``lifts.csv``, ``early.csv`` (a rise half grown where the year ends: what each
 keeps of it) and ``chosen.csv``, the form the declared rule chooses or ``none``; with
-``--trial`` it writes the checks and the settled shares alone. With ``--screen``, on a few
+``--trial`` it writes the checks alone. With ``--screen``, on a few
 excerpts that only choose which forms go on, a form's layout stops nothing and ``screen.csv``
 stands in place of a choice. It refuses a forecaster's file answered from other hours, another
 plan or commit.
@@ -87,14 +87,18 @@ from scripts.care_detection_reading import (  # noqa: E402
     written,
 )
 from scripts.care_excerpts import ROTOR_SPEED, Event, Excerpt, Hours, read_events  # noqa: E402
-from scripts.care_normal_behaviour_scores import reduced, ridge_fit, scale_of  # noqa: E402
+from scripts.care_normal_behaviour_scores import (  # noqa: E402
+    HOURS_PER_WEEK,
+    reduced,
+    ridge_fit,
+    scale_of,
+)
 
 Floats = NDArray[np.float64]
 Bools = NDArray[np.bool_]
 
 DAYS = (7, 15, 30)
 HOURS_PER_DAY = 24
-HOURS_PER_WEEK = 7 * HOURS_PER_DAY
 # A rise ends at least this many hours before the fitted year does, away from the excerpt's event.
 CLEARANCE = 30 * HOURS_PER_DAY
 # The first hour of a reference, a week and a day into the excerpt: the first rises were laid
@@ -331,12 +335,6 @@ def rise_statistic(
     return unusualness(
         series, fitted=begins, first=begins, last=span.last - span.reference_first, reading=reading
     )
-
-
-def settled_share(residuals: Floats, span: Span, days: int, temperature: int) -> float:
-    """The share of the rise's hours whose score of the risen temperature stands settled."""
-    series = view_series(residuals, span, TEMPERATURE, temperature)
-    return float(np.isfinite(series[span.first_of(days) - span.reference_first :]).mean())
 
 
 def retention(clean: Floats, risen: Floats, rise: Floats) -> float:
@@ -831,18 +829,16 @@ def gathered(
                 on_common = np.where(cells, lifted, np.nan)
                 if detector in clean:
                     risen = unread(lifted, mask[detector])
-                    kept_and_settled = {
-                        "settled": settled_share(risen, span, days, ramp.temperature)
-                    }
+                    kept_of = {}
                     if detector == TREES:
-                        kept_and_settled["retention"] = retention(
+                        kept_of["retention"] = retention(
                             clean[detector][over, ramp.temperature],
                             risen[over, ramp.temperature],
                             rise[over],
                         )
                     truth += [
                         truth_row(detector, label, ramp.temperature, days, size, view, risen, span)
-                        | kept_and_settled
+                        | kept_of
                         for view in VIEWS
                     ]
                 truth.append(
@@ -926,36 +922,16 @@ def concluded(read: Gathered, out: Path, trial: bool, screen: bool = False) -> s
         SystemExit: If a check of the test fails or, but in a screen, one of a form's layout.
     """
     truth = read.truth
-    detectors = [TREES, *read.forms]
     out.mkdir(parents=True, exist_ok=True)
     checks, lifts, by_excerpt = judged(
         truth, read.errors, read.coverage, read.echo, read.forms, read.controls
     )
-    settled_by = [
-        {
-            "detector": d,
-            "settled": round(
-                float(
-                    np.mean(
-                        [
-                            float(str(r["settled"]))
-                            for r in truth
-                            if r["detector"] == d and "settled" in r
-                        ]
-                    )
-                ),
-                4,
-            ),
-        }
-        for d in detectors
-    ]
     gates = [c for c in checks if c["kind"] != "floor"]
     for check in gates:
         print(" | ".join(str(value) for value in check.values()), flush=True)
     if trial:
         # A trial before the rule is committed sees the checks alone, nothing that chooses.
         written(out / "trial-checks.csv", gates)
-        written(out / "trial-settled.csv", settled_by)
         return None
     for kind, said in (
         ("test", "the test does not hold"),
@@ -976,7 +952,6 @@ def concluded(read: Gathered, out: Path, trial: bool, screen: bool = False) -> s
     written(out / "known-truth.csv", truth)
     written(out / "errors.csv", read.errors)
     written(out / "early.csv", read.early)
-    written(out / "settled.csv", settled_by)
     written(
         out / "lifts.csv",
         [{"detector": d, "view": v, "lift": round(lift, 4)} for (d, v), lift in lifts.items()]

@@ -130,9 +130,8 @@ def reference_digest(read: HourlyInputs, hour: int, form: Reference = FORM) -> s
 
 def test_a_reference_forms_name_stands_for_it() -> None:
     assert Reference.named("reference-720") == Reference(720)
-    assert Reference.named(Reference(168, aligned=False).name) == Reference(168, aligned=False)
     assert Reference(720).tokens == 49
-    for name in ("hour", "reference-", "reference-0", "reference-48-early"):
+    for name in ("hour", "reference-", "reference-0", "reference-48-unaligned"):
         with pytest.raises(ValueError, match="names no reference form"):
             Reference.named(name)
 
@@ -148,11 +147,10 @@ def test_a_stretch_ends_a_week_before_its_segment_at_the_hour_of_day_the_missing
 ) -> None:
     start = FRAME.start_of(hour)
 
-    end = stretch_end(FORM, FRAME, hour)
+    end = stretch_end(FRAME, hour)
 
     assert start - GAP - 24 < end <= start - GAP
     assert (hour - RECENT - end) % 24 == 0
-    assert stretch_end(Reference(48, aligned=False), FRAME, hour) == start - GAP
 
 
 @pytest.mark.parametrize("hour", [404, 450, 499, 500, 599])
@@ -160,7 +158,7 @@ def test_the_reference_form_hands_no_temperature_since_its_stretch_and_nothing_a
     hour: int,
 ) -> None:
     read = hourly()
-    end = stretch_end(FORM, FRAME, hour)
+    end = stretch_end(FRAME, hour)
     stretch = set(range(end - FORM.length, end))
     recent = set(range(hour - RECENT, hour + 1))
     kept = reference_digest(read, hour)
@@ -205,18 +203,17 @@ def test_what_the_reference_form_hands_holds_to_the_bit() -> None:
     values = patterned(HOURS, TEMPERATURES + CONDITIONS)
     read = HourlyInputs(values, values[:, :TEMPERATURES].copy(), np.ones(HOURS, dtype=np.bool_))
     parts: list[NDArray[np.float64] | str] = []
-    for form in (FORM, Reference(48, aligned=False)):
-        handed, known = reference_input(read, form, FRAME, 450, np.arange(TEMPERATURES))
-        parts += [form.name, handed["target"], known.astype(np.float64)]
-        for kind in ("past_covariates", "future_covariates"):
-            parts += [part for name, series in handed[kind].items() for part in (name, series)]
+    handed, known = reference_input(read, FORM, FRAME, 450, np.arange(TEMPERATURES))
+    parts += [FORM.name, handed["target"], known.astype(np.float64)]
+    for kind in ("past_covariates", "future_covariates"):
+        parts += [part for name, series in handed[kind].items() for part in (name, series)]
 
-    assert digest_of(*parts) == "044812daa1d98ace2051560aa82759c7f33762a415272942d56037471dce6258"
+    assert digest_of(*parts) == "96614839f551150b6e44075acef164d1bf22f7b5cf04a954d79675193a9a5319"
 
 
 def test_a_temperature_known_in_under_half_its_stretch_is_not_answered() -> None:
     read = hourly()
-    end = stretch_end(FORM, FRAME, 450)
+    end = stretch_end(FRAME, 450)
     read.targets[end - FORM.length : end - 23, 2] = np.nan
     read.targets[end - FORM.length : end - 24, 0] = np.nan
 
@@ -228,7 +225,7 @@ def test_a_temperature_known_in_under_half_its_stretch_is_not_answered() -> None
 def test_half_a_week_known_is_enough_of_a_stretch_longer_than_a_week() -> None:
     long = Reference(200)
     read = hourly()
-    end = stretch_end(long, FRAME, 450)
+    end = stretch_end(FRAME, 450)
     read.targets[end - 200 : end, 0] = np.nan
     read.targets[end - 84 : end, 0] = 1.0
     read.targets[end - 200 : end, 1] = np.nan
@@ -243,7 +240,7 @@ def test_half_a_week_known_is_enough_of_a_stretch_longer_than_a_week() -> None:
 
 def test_an_hour_no_temperature_is_known_for_is_not_handed_to_the_model() -> None:
     read = hourly()
-    end = stretch_end(FORM, FRAME, 450)
+    end = stretch_end(FRAME, 450)
     read.targets[end - FORM.length : end] = np.nan
     model = Counting()
 
@@ -268,7 +265,7 @@ def test_an_hour_whose_stretch_begins_with_the_excerpt_is_the_first_answered() -
     )
 
     assert hours.tolist() == list(range(216, HOURS, 24))
-    assert stretch_end(FORM, Frame(anchor=216, segment=1000), 216) == FORM.length
+    assert stretch_end(Frame(anchor=216, segment=1000), 216) == FORM.length
 
 
 def test_a_reference_forms_hour_is_answered_where_its_whole_stretch_lies_in_the_excerpt() -> None:
