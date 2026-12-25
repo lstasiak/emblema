@@ -807,3 +807,112 @@ measured on the six excerpts) and a lift below 0.05 (`hour`: 0.007).
 - A stretch of a week or a month covers part of one season. Longer stretches and a fine-tuned
   forecaster are not tested. The ridge and the median use the unaligned stretch.
 - The rises are linear and affect one temperature. The early rise has one shape.
+
+## 2026-12-25 — measured: without the temperature's recent hours the forecaster does not lead a ridge
+
+**Question.** The declaration of 2026-12-23 gives the forecaster a stretch of a temperature's
+earlier hours and withholds its recent ones. Does this form pass the floor: the lift thresholds
+set for the tree model, and a lead over a ridge regression fitted on the same stretch?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `31c5c1849`, clean tree; M1 Pro, MPS, fp32. All numbers are validation numbers |
+| Forecaster | Chronos-2 2.3.2 (`amazon/chronos-2`), zero-shot, batch 32 |
+| Stage 0 | Excerpts A-92, B-74 and C-64, 54 rises. `scripts/care_chronos2_answers.py ramps` with `--variant reference-168` (7 minutes), `reference-720` (26 minutes) and `reference-168-unaligned` (9 minutes), then `scripts/care_known_truth.py read --screen --commit 31c5c1849` |
+| Stage 1 | The six excerpts and 108 rises of 2026-12-22. `ramps --variant reference-168` (23 minutes) and `reference-720` (71 minutes), then `read --commit 31c5c1849` |
+
+**Stage 0.** Mean lift per excerpt, from `screen.csv`:
+
+| Form | Its lift | Its ridge | Its median | Tree model |
+| --- | --- | --- | --- | --- |
+| `reference-168` | 0.068 | 0.262 | −0.122 | 0.469 |
+| `reference-720` | 0.226 | 0.137 | 0.033 | 0.469 |
+| `reference-168-unaligned` | −0.141 | 0.262 | −0.122 | 0.469 |
+
+`reference-720` exceeded its ridge and its median, so the stop rule did not apply.
+`reference-168` and `reference-720` advanced; the unaligned form did not lead. The prediction
+of a stop was wrong. The lift of `reference-720` came from one excerpt: 0.707 on C-64, 0.074 on
+A-92 and −0.103 on B-74, where the statistic without a rise was already 1.0. Two layout checks
+failed and, as declared, did not stop the run. Of the spans without a rise, 0.25 to 0.31 read
+1.0 (at most 0.2). The statistic without a rise was 0.33 from the tree model's for
+`reference-720` and 0.50 for the unaligned form (at most 0.29).
+
+**Stage 1.** All test checks and all layout checks passed. No form passed the floor, and none
+was chosen.
+
+| | Tree model | `reference-168` | its ridge | its median | `reference-720` | its ridge | its median | `copy_1h` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lift, common cells, 90 rises | 0.354 | 0.150 | 0.166 | 0.156 | 0.214 | 0.264 | 0.200 | 0.007 |
+| Lift at 1 deviation | 0.222 | 0.063 | 0.107 | 0.077 | 0.118 | 0.075 | 0.089 | 0.001 |
+| Lift at 2 deviations | 0.384 | 0.149 | 0.156 | 0.153 | 0.218 | 0.263 | 0.166 | 0.011 |
+| Lift at 4 deviations | 0.457 | 0.237 | 0.235 | 0.240 | 0.307 | 0.454 | 0.345 | 0.010 |
+| Lift of the 7-day rises | 0.385 | 0.190 | 0.200 | 0.167 | 0.227 | 0.279 | 0.232 | 0.005 |
+| Lift of the 15-day rises | 0.343 | 0.166 | 0.159 | 0.196 | 0.226 | 0.284 | 0.231 | 0.009 |
+| Lift of the 30-day rises | 0.335 | 0.094 | 0.139 | 0.107 | 0.190 | 0.229 | 0.137 | 0.008 |
+| Statistic without a rise, common cells | 0.525 | 0.701 | 0.552 | 0.606 | 0.563 | 0.386 | 0.437 | 0.497 |
+| Error relative to the tree model, 145 temperatures | 1 | 1.89 | 1.05 | 2.46 | 1.46 | 0.88 | 2.30 | 0.52 |
+| Early rise: share left in the residual | 1.00 | 0.74 | 0.83 | 0.80 | 0.82 | 0.99 | 0.98 | — |
+| Early rise: lift of the next 15 days | 0.418 | 0.105 | 0.075 | 0.080 | 0.160 | 0.317 | 0.250 | — |
+
+The error is the summed absolute error over the six excerpts' temperatures, divided by the
+tree model's, both from `errors.csv`. The early rise is read on ten temperatures of five
+excerpts. Of the other predictions, the errors of 1.89 and 1.46 lie in or just under the
+predicted 1.5 to 3.5, the ridge's error is below the form's in every excerpt, and `copy_1h`
+has 0.52 of the tree model's error and a lift of 0.007, as predicted.
+
+| Floor | Rule | `reference-168` | `reference-720` |
+| --- | --- | --- | --- |
+| F1 | Largest size lifted more than the smallest, no fall between sizes | 0.174, passed | 0.188, passed |
+| F1 | Middle size lifted by at least 0.2 | 0.149, failed | 0.218, passed |
+| F2 | Mean lift per excerpt exceeds the ridge's by at least 0.05 | −0.016, failed | −0.050, failed |
+| F2 | Excerpts in which it leads its ridge; five of the six are required, and five have a lift | 2, failed | 1, failed |
+
+| Layout | `reference-168` | `reference-720` |
+| --- | --- | --- |
+| Share of the tree model's hours that are scored | 0.64 | 0.61 |
+| Rises given a statistic | 90 of 108 | 108 of 108 |
+| Statistic without a rise, own cells (0.25 to 0.75) | 0.70 | 0.57 |
+| Spans without a rise that read 1.0 (at most 0.2) | 0.17 | 0.14 |
+| Distance from the tree model's statistic without a rise (at most 0.20) | 0.18 | 0.04 |
+
+**Conclusions.**
+
+1. No form passes the floor. `reference-720` passes the lift thresholds and trails its ridge by
+   0.050. `reference-168` misses the middle-size threshold and trails its ridge by 0.016.
+2. Withholding the recent hours makes the forecaster respond to a rise: the lift is 0.15 to
+   0.21, against 0.007 for `hour` and 0.354 for the tree model.
+3. The forecaster's lift is close to that of its stretch's median: 0.150 against 0.156, and
+   0.214 against 0.200. The conditions lower its error (1.89 against 2.46, 1.46 against 2.30)
+   and add no lift that the test can show. A ridge on the same stretch has a lower error, and
+   the forecaster shows no lead over it.
+4. By the declared table the pilot closes, and the reading on the held-out turbines has no
+   zero-shot forecaster and uses the tree model. This outcome is not carried out. The test
+   does not resolve the form against its ridge (see the limitations), and the held-out
+   turbines can be read once. The test is repaired first. The reference form and other models
+   that receive no recent temperature are then read on it, before the detector of the
+   held-out reading is set.
+5. The ridge on a month of the turbine's own hours lifts the statistic by 0.264, three quarters
+   of the tree model's lift, at 0.88 of its error. It keeps 0.99 of an early rise, and its lift
+   there is 0.317 against 0.418. This is reported for the classical detector and decides
+   nothing here.
+6. Stage 0 misled on the longer stretch: a lead of 0.089 over the ridge on three excerpts
+   became −0.050 on five of the six. Its declared limitation held.
+
+**Limitations.**
+
+- `reference-168` answers no rise of excerpt A-14: its stretch there has fewer than 84 scored
+  hours. The common cells therefore cover five excerpts and 90 rises, and F2 counts five. On
+  its own cells `reference-720` lifts A-14 by 0.119 and the tree model by 0.291.
+- The test does not resolve gaps of this size. Over the ten temperatures the form's lift
+  minus its ridge's is −0.016 [−0.25; +0.19] and −0.050 [−0.22; +0.14], and the tree model's
+  minus that of `reference-720` is 0.14 [−0.01; +0.27]. These intervals were computed after
+  the reading, outside the reading's script: each temperature's mean lift on the common
+  cells of `known-truth.csv`, the temperatures drawn again 20,000 times, 95 %. The floor asks
+  for a lead over the ridge, and none is shown.
+- A lift cannot exceed one minus the statistic without a rise. Of the 90 rises, 18 lie in
+  spans that `reference-168` reads at 1.0 without a rise (tree model: 9), so a detector whose
+  spans happen to read high is lifted less.
+- The limitations declared on 2026-12-23 hold, and so does that of the section measured
+  that day: scoring an hour reads the rotor speed up to five hours later.
