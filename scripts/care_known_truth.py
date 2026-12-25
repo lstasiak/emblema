@@ -34,9 +34,10 @@ places and calibrates the rises on the trees and writes ``ramps.csv`` and ``cali
 ``known-truth.csv`` (each detector and rise, and each span without one), ``errors.csv``,
 ``lifts.csv``, ``settled.csv``, ``early.csv`` (a rise half grown where the year ends: what each
 keeps of it) and ``chosen.csv``, the form the declared rule chooses or ``none``; with
-``--trial`` it writes the checks alone. With ``--screen``, on a few excerpts that only choose
-which forms go on, a form's layout stops nothing and ``screen.csv`` stands in place of a
-choice. It refuses a forecaster's file answered from other hours, another plan or commit.
+``--trial`` it writes the checks and the settled shares alone. With ``--screen``, on a few
+excerpts that only choose which forms go on, a form's layout stops nothing and ``screen.csv``
+stands in place of a choice. It refuses a forecaster's file answered from other hours, another
+plan or commit.
 """
 
 from __future__ import annotations
