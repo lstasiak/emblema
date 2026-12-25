@@ -1210,8 +1210,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     commands.choices["read"].add_argument("--chronos", type=Path, required=True)
     commands.choices["read"].add_argument("--plan", type=Path, required=True)
     commands.choices["read"].add_argument("--out", type=Path, required=True)
-    commands.choices["read"].add_argument("--commit", default="", help="the declaration's")
-    commands.choices["read"].add_argument(
+    # A reading holds its files to the declaration's commit; a trial takes files of any.
+    source = commands.choices["read"].add_mutually_exclusive_group(required=True)
+    source.add_argument("--commit", default="", help="the declaration's")
+    source.add_argument(
         "--trial", action="store_true", help="the checks alone, before the rule is committed"
     )
     commands.choices["read"].add_argument(
@@ -1220,6 +1222,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     arguments = parser.parse_args(argv)
     if arguments.command == "read" and not arguments.trial and not arguments.commit:
         parser.error("a reading that chooses needs the declaration's --commit")
+    if arguments.command == "read" and arguments.trial and arguments.screen:
+        parser.error("a trial writes the checks alone: --screen stands in for a choice")
     {"siblings": sibling_masks, "plan": planned, "read": read_truth}[arguments.command](arguments)
 
 

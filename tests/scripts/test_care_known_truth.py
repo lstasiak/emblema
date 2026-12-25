@@ -996,6 +996,23 @@ def test_a_reading_that_chooses_refuses_the_answers_of_another_commit_and_a_tria
     assert not (tmp_path / "read" / "chosen.csv").exists()
 
 
+@pytest.mark.parametrize(
+    "flags",
+    [[], ["--commit", ""], ["--commit", "c" * 40, "--trial"], ["--trial", "--screen"]],
+)
+def test_a_reading_names_the_declarations_commit_or_is_a_trial_and_a_trial_screens_nothing(
+    tmp_path: Path, flags: list[str]
+) -> None:
+    directory = str(tmp_path)
+    paths = ["--trees", directory, "--chronos", directory, "--plan", directory, "--out", directory]
+
+    with pytest.raises(SystemExit) as stopped:
+        main(["read", *paths, "--forms", SMALL.name, *flags])
+
+    assert stopped.value.code == 2
+    assert not list(tmp_path.iterdir())
+
+
 def test_a_planned_rise_that_begins_before_the_year_ends_is_refused(tmp_path: Path) -> None:
     trees, plan, chronos, rows = laid_and_answered(tmp_path, shaped)
     moved = [row | {"first": str(int(row["first"]) - 800)} for row in rows]
