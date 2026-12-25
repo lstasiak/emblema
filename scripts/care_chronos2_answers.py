@@ -3,12 +3,7 @@ r"""A published forecaster's answer for every hour of the fault benchmark's exce
 Chronos-2 answers each component temperature of an hour as a model of normal behaviour: from the
 operating conditions of the hour, known as a turbine measures them, and from the turbine's own
 hours before. Which of the temperature's own hours it reads decides what its residual keeps of a
-fault. Handed the hours just before, it follows a fault as it grows:
-
-- ``hour``: the temperatures and conditions of the 47 hours before, and the conditions of the
-  hour, the fleet's form of normal behaviour;
-- ``day``, ``week``: the 47 hours that end a day or a week before the hour, and the conditions
-  of every hour from then on, the hour the last.
+fault: handed the hours just before, it follows a fault as it grows.
 
 The reference form (``reference-<hours>``) hands it none of them. An excerpt's hours are cut
 into segments (``Frame``); an hour reads the temperatures, where they are scored, over a stretch
@@ -21,8 +16,7 @@ conditions both ways in time, so a longer horizon would hand an hour the conditi
 The conditions read are every row's means, whatever its status (``context`` in the hours
 ``care_normal_behaviour_scores.py`` writes, which refuses the turbines held unread), so a stop
 and the cooling through it are seen. An hour is answered where its conditions are whole and a
-temperature is scored; a temperature where 24 of its 47 hours are known, or half a week of
-its stretch.
+temperature is scored; a temperature where half a week of its stretch is known.
 A farm's temperatures are handed in chunks of at most 32 variates, every condition in each; a
 call holds one chunk's shape and one form.
 
@@ -34,25 +28,19 @@ The forecaster is not a dependency of this package, so this runs in its own envi
 
     UV_OFFLINE=1 HF_HUB_OFFLINE=1 uv run --isolated --no-project --python 3.12 \\
         --with chronos-forecasting==2.3.2 python -I scripts/care_chronos2_answers.py \\
-        answer --hourly DIR --out DIR --variant hour|day|week [--event FARM NUMBER]... \\
-        [--hours A B] [--trial] [--device mps] [--batch 32]
-    ... ramps --hourly DIR --plan DIR --out DIR --variant reference-HOURS [--event F N]... [--trial]
+        ramps --hourly DIR --plan DIR --out DIR --variant reference-HOURS \\
+        [--event FARM NUMBER]... [--trial] [--device mps] [--batch 32]
     ... time --hourly DIR --event FARM NUMBER --hours A B --variant reference-HOURS
-    ... count --hourly DIR
 
-``answer`` writes ``chronos2-<variant>-<farm>-<event>.npz`` per excerpt — ``answers``
-``[hours, temperatures]``, missing where not answered, each temperature's ``chunk``, its
-``seconds`` and what it was answered from (``Provenance``) — and refuses a tree with changes
-but under ``--trial``. ``ramps``, for the slow rises ``care_known_truth.py`` plans, writes a
-reference form's clean answers of each planned excerpt over its span
-(``clean-<form>-<farm>-<event>.npz``, the chunks its rises lie in): a rise that begins where the
+``ramps``, for the slow rises ``care_known_truth.py`` plans, writes a reference form's clean
+answers of each planned excerpt over its span (``clean-<form>-<farm>-<event>.npz``, the chunks
+its rises lie in, ``answers`` ``[hours, temperatures]`` with what they were answered from,
+``Provenance``) and refuses a tree with changes but under ``--trial``: a rise that begins where the
 year ends is in nothing the form is handed, so the clean answers stand through it. A rise half
 grown by then is in the stretch, and its hours after the year are answered anew
 (``early-<form>-<farm>-<event>-<temperature>.npz``). Both pass over a file already written only
 if this very run would write the same from the same. ``time`` prints a form's seconds over the
-hours named and how far answers drift with the batch they are handed in. ``count``, with no
-model, prints the calls each delayed variant makes and how many hand the same input as another
-of the farm.
+hours named and how far answers drift with the batch they are handed in.
 """
 
 from __future__ import annotations
@@ -66,7 +54,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import astuple, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -79,7 +67,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.chronos2_answers import median_index  # noqa: E402
-from scripts.chronos2_ladder import CONTEXT, before  # noqa: E402
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
@@ -90,9 +77,6 @@ Predict = Callable[[Sequence[Input], int], list[NDArray[np.float32]]]
 
 # The forecaster's name in the files of its answers and in its detectors' names.
 FORECASTER = "chronos2"
-VARIANTS = {"hour": 0, "day": 24, "week": 168}
-# How many of a temperature's 47 hours must be known for its answer to stand, as the fleet's.
-LEAST_KNOWN = 24
 # Chronos-2 was pretrained on groups of at most 32 series.
 MOST_VARIATES = 32
 # The reference form: a call's stretch ends this many hours before the segment it answers, and
@@ -114,8 +98,6 @@ STILL_SHARE = 0.10
 # A start has waited on a lock in the weights' loading for about five minutes; past this every
 # thread's stack is printed and the process stops, so the caller can run it again.
 STARTUP_SECONDS = 900
-# The measured cost of a variate's token on the Mac's accelerator, for the estimates of `count`.
-SECONDS_PER_TOKEN = 0.127e-3
 
 
 @dataclass(frozen=True)
@@ -149,11 +131,6 @@ class HourlyInputs:
             targets=held["targets"],
             whole=np.isfinite(held["features"][:, :conditions]).all(axis=1),
         )
-
-
-def reach_of(delay: int) -> int:
-    """How many hours before an hour a variant's input reaches: its context and its horizon."""
-    return CONTEXT + delay
 
 
 @dataclass(frozen=True)
@@ -273,12 +250,12 @@ class Provenance:
 
     Attributes:
         hourly_sha256: The digest of the hours file answered.
-        form: The variant or the reference form the temperatures were handed in.
+        form: The reference form the temperatures were handed in.
         commit: The commit the scripts ran at.
         dirty: Whether a tracked file differed from it.
         span: The first and the last hour answered; None for every hour.
         rise: The rise laid in, as its ``Ramp``'s fields; None for the clean hours.
-        frame: A reference form's ``Frame``, as its fields; None for a delayed variant.
+        frame: The form's ``Frame``, as its fields.
         runtime: The model, the library, the device and the batch; empty where not recorded.
     """
 
@@ -293,20 +270,16 @@ class Provenance:
 
     @classmethod
     def of(cls, held: Mapping[str, NDArray[Any]]) -> Provenance:
-        """The provenance a file of answers holds; a field it lacks stands as None.
-
-        A file written before the forms had names holds its variant's delay.
-        """
+        """The provenance a file of answers holds; a field it lacks stands as None."""
 
         def pair(name: str) -> tuple[int, int] | None:
             values = held[name] if name in held else np.empty(0)
             return (int(values[0]), int(values[1])) if values.size else None
 
         rise = held["rise"] if "rise" in held else np.empty(0)
-        by_delay = {delay: variant for variant, delay in VARIANTS.items()}
         return cls(
             hourly_sha256=str(held["hourly_sha256"]),
-            form=str(held["form"]) if "form" in held else by_delay[int(held["delay"])],
+            form=str(held["form"]),
             commit=str(held["commit"]),
             dirty=bool(held["dirty"]),
             span=pair("span"),
@@ -379,11 +352,6 @@ def file_digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def answers_name(variant: str, label: str) -> str:
-    """The file of a variant's answers of an excerpt's every hour."""
-    return f"{FORECASTER}-{variant}-{label}.npz"
-
-
 def clean_name(form: str, label: str) -> str:
     """The file of a form's answers over the span an excerpt's rises are read in."""
     return f"clean-{form}-{label}.npz"
@@ -405,63 +373,6 @@ def chunks_of(temperatures: int, conditions: int) -> list[Ints]:
         raise ValueError(f"{conditions} conditions leave no room in {MOST_VARIATES} variates")
     count = math.ceil(temperatures / room)
     return [part.astype(np.int64) for part in np.array_split(np.arange(temperatures), count)]
-
-
-def strict_input(
-    context: Floats, temperatures: int, hour: int, delay: int, chunk: Ints
-) -> tuple[Input, Bools]:
-    """What a chunk is handed for one hour, and which of its temperatures may be answered.
-
-    The temperatures' 47 hours that end ``delay`` hours before ``hour`` are the target; the
-    conditions are covariates over the same hours and known from their end through ``hour``,
-    the horizon's last step. A temperature is answered where 24 of its 47 hours are known.
-
-    Raises:
-        ValueError: If the delay reaches before the excerpt's first hour.
-    """
-    end = hour - delay
-    if end < 0:
-        raise ValueError(f"hour {hour} held back {delay} hours starts before the first hour")
-    target = before(context[:, chunk], end, CONTEXT)
-    held = range(temperatures, context.shape[1])
-    handed: Input = {
-        "target": target,
-        "past_covariates": {f"s{i}": before(context[:, [i]], end, CONTEXT)[0] for i in held},
-        "future_covariates": {f"s{i}": context[end : hour + 1, i] for i in held},
-    }
-    known: Bools = np.isfinite(target).sum(axis=1) >= LEAST_KNOWN
-    return handed, known
-
-
-def hours_to_answer(
-    hourly: HourlyInputs, delay: int, chunk: Ints, span: tuple[int, int] | None = None
-) -> Ints:
-    """The hours a chunk is answered in: conditions whole, a temperature scored, 24 hours known.
-
-    Args:
-        hourly: The excerpt's hours.
-        delay: How many hours before an hour its temperatures' context ends.
-        chunk: The chunk's temperatures.
-        span: The first and the last hour to answer; every hour without.
-    """
-    hours = np.arange(len(hourly.targets))
-    scored = np.isfinite(hourly.targets[:, chunk]).any(axis=1)
-    kept = hourly.whole & scored & (hours >= delay + LEAST_KNOWN)
-    if span is not None:
-        kept &= (hours >= span[0]) & (hours <= span[1])
-    answered: Ints = hours[kept].astype(np.int64)
-    return answered
-
-
-def inputs_of(
-    hourly: HourlyInputs, delay: int, chunk: Ints, span: tuple[int, int] | None = None
-) -> Iterator[tuple[int, Input, Bools]]:
-    """Each hour a chunk is answered in, what it is handed, and its temperatures answered."""
-    for hour in hours_to_answer(hourly, delay, chunk, span):
-        yield (
-            int(hour),
-            *strict_input(hourly.context, hourly.temperatures, int(hour), delay, chunk),
-        )
 
 
 def reference_input(
@@ -579,57 +490,6 @@ def reference_answers(
     return answers
 
 
-def answers_of(
-    hourly: HourlyInputs,
-    delay: int,
-    predict: Predict,
-    median: int,
-    *,
-    batch: int = 32,
-    span: tuple[int, int] | None = None,
-    chunks: Sequence[Ints] | None = None,
-    answered: dict[str, Floats] | None = None,
-) -> Floats:
-    """``[hours, temperatures]``: the forecaster's median of every temperature it answers.
-
-    An input handed before, here or in ``answered``, is not handed again: excerpts of one
-    turbine overlap, and an hour they share is the same input.
-
-    Args:
-        hourly: The excerpt's hours.
-        delay: How many hours before an hour its temperatures' context ends.
-        predict: The model, handed a batch of inputs and the horizon.
-        median: Where the median stands among the model's quantiles.
-        batch: How many inputs are handed at once.
-        span: The first and the last hour to answer; every hour without.
-        chunks: The chunks answered; every one without.
-        answered: The chunk's medians by the digest of the input they answer, added to as
-            inputs are answered.
-
-    Raises:
-        ValueError: If an answer holds another number of variates than its chunk, or is not
-            finite.
-    """
-    answers = np.full(hourly.targets.shape, np.nan)
-    known_answers = {} if answered is None else answered
-    every = chunks_of(hourly.temperatures, hourly.conditions)
-    for chunk in every if chunks is None else chunks:
-        handed = {
-            hour: (given, known) for hour, given, known in inputs_of(hourly, delay, chunk, span)
-        }
-        digests = {hour: input_digest(given) for hour, (given, _) in handed.items()}
-        unasked = {digest: hour for hour, digest in digests.items() if digest not in known_answers}
-        pending = list(unasked.items())
-        for first in range(0, len(pending), batch):
-            part = pending[first : first + batch]
-            outputs = predict([handed[hour][0] for _, hour in part], delay + 1)
-            for (digest, hour), output in zip(part, outputs, strict=True):
-                known_answers[digest] = median_of(output, handed[hour][1], median, hour)
-        for hour, (_, known) in handed.items():
-            answers[hour, chunk[known]] = known_answers[digests[hour]][known]
-    return answers
-
-
 @dataclass(frozen=True)
 class Ramp:
     """A slow rise laid into one temperature, a fault's lead-up with a known size.
@@ -707,34 +567,6 @@ def early_rise(row: Mapping[str, str]) -> Ramp:
     )
 
 
-def answered_from(
-    hourly: HourlyInputs, answers: Floats, delay: int, span: tuple[int, int] | None = None
-) -> dict[str, Floats]:
-    """The medians an excerpt's answers hold, by the digest of the input each answered.
-
-    Only the hours the run answered, those of ``span`` if it had one. A temperature not answered
-    for too few known hours stands missing, and an input that meets it again leaves it
-    unanswered again.
-    """
-    answered: dict[str, Floats] = {}
-    for chunk in chunks_of(hourly.temperatures, hourly.conditions):
-        for hour, given, _ in inputs_of(hourly, delay, chunk, span):
-            answered[input_digest(given)] = answers[hour, chunk]
-    return answered
-
-
-def input_digest(handed: Input) -> str:
-    """One digest over everything a call hands the model, so equal inputs meet."""
-    digest = hashlib.sha256()
-    digest.update(str(np.shape(handed["target"])).encode())
-    digest.update(np.ascontiguousarray(handed["target"], dtype="<f8").tobytes())
-    for kind in ("past_covariates", "future_covariates"):
-        for name, series in handed[kind].items():
-            digest.update(f"{kind}:{name}".encode())
-            digest.update(np.ascontiguousarray(series, dtype="<f8").tobytes())
-    return digest.hexdigest()
-
-
 def source_state() -> tuple[str, bool]:  # pragma: no cover - asks git
     """The commit the scripts run at, and whether a tracked file differs from it."""
 
@@ -783,48 +615,6 @@ def hourly_files(directory: Path, events: Sequence[Sequence[str]]) -> list[Path]
     if events:
         return [directory / f"hourly-{farm}-{number}.npz" for farm, number in events]
     return sorted(directory.glob("hourly-*.npz"))
-
-
-def write_answers(
-    paths: Sequence[Path],
-    out: Path,
-    variant: str,
-    predict: Predict,
-    median: int,
-    *,
-    source: tuple[str, bool],
-    runtime: str = "",
-    span: tuple[int, int] | None = None,
-    batch: int = 32,
-) -> None:
-    """Each excerpt's answers beside their provenance; an excerpt already written is not asked.
-
-    Excerpts of one farm share hours, so what one answered stands for the others: a file found
-    seeds them only if this very run could have written it.
-
-    Raises:
-        SystemExit: If a file found was answered from other hours, another span or source.
-    """
-    delay = VARIANTS[variant]
-    by_farm: dict[str, dict[str, Floats]] = {}
-    for path in paths:
-        label = path.stem.removeprefix("hourly-")
-        target = out / answers_name(variant, label)
-        farm = by_farm.setdefault(label.split("-")[0], {})
-        hourly = HourlyInputs.read(path)
-        wanted = Provenance(file_digest(path), variant, *source, span=span, runtime=runtime)
-        if target.exists():
-            farm.update(answered_from(hourly, kept(target, wanted)["answers"], delay, span))
-            continue
-        started = time.monotonic()
-        answers = answers_of(hourly, delay, predict, median, batch=batch, span=span, answered=farm)
-        seconds = time.monotonic() - started
-        chunk = np.zeros(hourly.temperatures, dtype=np.int64)
-        for index, part in enumerate(chunks_of(hourly.temperatures, hourly.conditions)):
-            chunk[part] = index
-        saved(target, wanted, answers=answers, chunk=chunk, seconds=seconds)
-        answered = int(np.isfinite(answers).any(axis=1).sum())
-        print(f"{label}: {answered} hours in {seconds:.0f} s", flush=True)
 
 
 def write_rises(
@@ -914,23 +704,6 @@ def clean_source(trial: bool) -> tuple[str, bool]:  # pragma: no cover - asks gi
     return commit, dirty
 
 
-def answer(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
-    source = clean_source(arguments.trial)
-    arguments.out.mkdir(parents=True, exist_ok=True)
-    predict, median = loaded(arguments.model, arguments.device)
-    write_answers(
-        hourly_files(arguments.hourly, arguments.event),
-        arguments.out,
-        arguments.variant,
-        predict,
-        median,
-        source=source,
-        runtime=runtime_of(arguments.model, arguments.device, arguments.batch),
-        span=tuple(arguments.hours) if arguments.hours else None,
-        batch=arguments.batch,
-    )
-
-
 def timed(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
     """A reference form's seconds over the hours named, and its drift with the batch."""
     predict, median = loaded(arguments.model, arguments.device)
@@ -963,30 +736,6 @@ def timed(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs th
     print(f"batch drift: {drift:.2e}", flush=True)
 
 
-def counted(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads files
-    """The calls each variant makes per farm, and the share that hand an input already handed."""
-    farms: dict[str, list[Path]] = {}
-    for path in hourly_files(arguments.hourly, []):
-        farms.setdefault(path.name.split("-")[1], []).append(path)
-    for variant, delay in VARIANTS.items():
-        tokens = math.ceil(CONTEXT / 16) + 1 + math.ceil((delay + 1) / 16)
-        for farm, paths in sorted(farms.items()):
-            calls, variates, seen = 0, 0, set()
-            for path in paths:
-                hourly = HourlyInputs.read(path)
-                for chunk in chunks_of(hourly.temperatures, hourly.conditions):
-                    for _, handed, _ in inputs_of(hourly, delay, chunk):
-                        calls += 1
-                        variates += len(chunk) + hourly.conditions
-                        seen.add(input_digest(handed))
-            print(
-                f"{variant} {farm}: {calls} calls, {len(seen)} distinct "
-                f"({1 - len(seen) / max(calls, 1):.1%} handed before), about "
-                f"{variates * tokens * SECONDS_PER_TOKEN / 3600:.1f} h",
-                flush=True,
-            )
-
-
 def risen(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
     source = clean_source(arguments.trial)
     with (arguments.plan / "ramps.csv").open(newline="") as handle:
@@ -1012,29 +761,22 @@ def risen(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs th
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs the model
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("answer", "ramps", "time", "count"):
+    for name in ("ramps", "time"):
         command = commands.add_parser(name)
         command.add_argument("--hourly", type=Path, required=True)
-        if name == "count":
-            continue
         command.add_argument("--model", default="amazon/chronos-2")
         command.add_argument("--device", default="mps")
         command.add_argument("--batch", type=int, default=32, help="hours handed at once")
-    for name in ("answer", "ramps"):
-        command = commands.choices[name]
-        command.add_argument("--out", type=Path, required=True)
-        command.add_argument("--event", nargs=2, action="append", default=[])
-        command.add_argument("--trial", action="store_true", help="answer with tracked changes")
-    commands.choices["answer"].add_argument("--variant", choices=tuple(VARIANTS), required=True)
-    for name in ("ramps", "time"):
-        commands.choices[name].add_argument("--variant", type=Reference.named, required=True)
-    commands.choices["answer"].add_argument("--hours", nargs=2, type=int, metavar=("FIRST", "LAST"))
-    commands.choices["ramps"].add_argument("--plan", type=Path, required=True, help="ramps.csv's")
+        command.add_argument("--variant", type=Reference.named, required=True)
+    ramps = commands.choices["ramps"]
+    ramps.add_argument("--out", type=Path, required=True)
+    ramps.add_argument("--event", nargs=2, action="append", default=[])
+    ramps.add_argument("--trial", action="store_true", help="answer with tracked changes")
+    ramps.add_argument("--plan", type=Path, required=True, help="ramps.csv's")
     commands.choices["time"].add_argument("--event", nargs=2, required=True)
     commands.choices["time"].add_argument("--hours", nargs=2, type=int, required=True)
     arguments = parser.parse_args(argv)
-    commands_by_name = {"answer": answer, "ramps": risen, "time": timed, "count": counted}
-    commands_by_name[arguments.command](arguments)
+    {"ramps": risen, "time": timed}[arguments.command](arguments)
 
 
 if __name__ == "__main__":  # pragma: no cover

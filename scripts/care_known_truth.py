@@ -63,9 +63,7 @@ from emblema.shared.kernel.ordering import seeded_rank  # noqa: E402
 from scripts.care_chronos2_answers import (  # noqa: E402
     FORECASTER,
     GAP,
-    LEAST_KNOWN,
     RECENT,
-    VARIANTS,
     Frame,
     Provenance,
     Ramp,
@@ -79,7 +77,6 @@ from scripts.care_chronos2_answers import (  # noqa: E402
     holds_stop,
     kept,
     least_known,
-    reach_of,
     stops_of,
 )
 from scripts.care_detection_reading import (  # noqa: E402
@@ -100,8 +97,9 @@ HOURS_PER_DAY = 24
 HOURS_PER_WEEK = 7 * HOURS_PER_DAY
 # A rise ends at least this many hours before the fitted year does, away from the excerpt's event.
 CLEARANCE = 30 * HOURS_PER_DAY
-# The first hour every variant may answer, so every detector reads the same reference.
-REFERENCE_FIRST = max(VARIANTS.values()) + LEAST_KNOWN
+# The first hour of a reference, a week and a day into the excerpt: the first rises were laid
+# from there, and every later plan keeps their hours.
+REFERENCE_FIRST = HOURS_PER_WEEK + HOURS_PER_DAY
 # The fewest hours of reference a rise is read beside.
 LEAST_REFERENCE = 180 * HOURS_PER_DAY
 EXCERPTS_PER_FARM = 2
@@ -116,16 +114,16 @@ CALIBRATED = 0.25
 # temperature, the largest and the mean, beside: a rise in one temperature fades in them.
 TEMPERATURE = "temperature"
 VIEWS = (TEMPERATURE, "max", "mean")
-# The risen temperature on the hours every variant left in reads: what chooses between them.
+# The risen temperature on the hours every form left in reads: what chooses between them.
 COMMON = "common"
 TREES = "trees_fleet"
-# How far a costlier variant's mean lift must lead a cheaper one's for it to be chosen.
+# How far a costlier form's mean lift must lead a cheaper one's for it to be chosen.
 MARGIN = 0.05
-# The least share of the trees' read hours a variant must read, and of the rises it must give
+# The least share of the trees' read hours a form must read, and of the rises it must give
 # a statistic for, to stand in the choice: a detector blind most of the time is none.
 LEAST_READ = 0.5
 LEAST_RISES = 0.5
-# How far a variant's echo of a stop may stand above the trees' before the note says so.
+# How far a form's echo of a stop may stand above the trees' before the note says so.
 ECHO_BEYOND_TREES = 0.1
 # How far a form's statistic of the spans without a rise may lie from the trees' on the cells both
 # answer, over the root of the excerpts read: further, and the year's hours and the hours after
@@ -137,19 +135,17 @@ LEAST_LIFT = 0.2
 COPY = "copy_1h"
 
 
-def detector_of(variant: str) -> str:
-    """A variant of the forecaster as a detector is named."""
-    return f"{FORECASTER}_{variant}"
+def detector_of(form: str) -> str:
+    """A form of the forecaster as a detector is named."""
+    return f"{FORECASTER}_{form}"
 
 
 def reach_named(form: str) -> int:
-    """How many hours before an hour a form's input can hold a stop.
+    """How many hours before an hour a reference form's input can hold a stop.
 
     Raises:
-        ValueError: If the name is neither a delayed variant's nor a reference form's.
+        ValueError: If the name is not a reference form's.
     """
-    if form in VARIANTS:
-        return reach_of(VARIANTS[form])
     Reference.named(form)
     return RECENT
 
@@ -234,8 +230,8 @@ class Span:
     def of(cls, fitted: int, weeks_back: int = 0, reference_days: int | None = None) -> Span:
         """The span whose rises end the clearance, and so many weeks, before the fitted year.
 
-        Its reference is every hour a variant may answer, or the ``reference_days`` before the
-        longest rise.
+        Its reference is every hour from the first a reference may hold, or the
+        ``reference_days`` before the longest rise.
         """
         last = fitted - 1 - CLEARANCE - weeks_back * HOURS_PER_WEEK
         if reference_days is None:
@@ -406,8 +402,8 @@ class Laid:
         fitted: How many hours, from the first, are the fitted year.
         span: Where the excerpt's rises end.
         stop: Per hour, whether the turbine stands in a stop.
-        reference_days: The days of reference before its longest rise; every hour a variant
-            may answer without.
+        reference_days: The days of reference before its longest rise; every hour a
+            reference may hold without.
     """
 
     label: str
@@ -663,7 +659,7 @@ def truth_row(
     """A detector's statistic of one span, with a rise of ``size`` or none.
 
     The view ``common`` is the risen temperature's on residuals handed with only the hours every
-    variant reads.
+    form reads.
     """
     scored = TEMPERATURE if view == COMMON else view
     return {

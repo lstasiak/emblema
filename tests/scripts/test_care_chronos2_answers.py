@@ -10,18 +10,13 @@ from numpy.typing import NDArray
 
 from scripts.care_chronos2_answers import (
     GAP,
-    LEAST_KNOWN,
     RECENT,
-    VARIANTS,
     Frame,
     HourlyInputs,
     Input,
     Provenance,
     Ramp,
     Reference,
-    answered_from,
-    answers_name,
-    answers_of,
     chunk_holding,
     chunks_of,
     clean_name,
@@ -30,38 +25,20 @@ from scripts.care_chronos2_answers import (
     early_rows,
     file_digest,
     holds_stop,
-    hours_to_answer,
-    input_digest,
     kept,
     least_known,
-    reach_of,
     reference_answers,
     reference_hours,
     reference_input,
     saved,
     stops_of,
     stretch_end,
-    strict_input,
-    write_answers,
     write_rises,
 )
-from scripts.chronos2_ladder import CONTEXT
-from scripts.fleet_chronos2_answers import NBM, nbm_input
-from scripts.fleet_hours import Layout
 from tests.support.pinned import digest_of, patterned
 
 TEMPERATURES, CONDITIONS = 4, 3
 HOURS, FITTED = 600, 400
-QUANTILES = (0.1, 0.5, 0.9)
-CARE = Layout(
-    maker="care",
-    targets=tuple(f"t{i}" for i in range(TEMPERATURES)),
-    context=tuple(f"c{i}" for i in range(CONDITIONS)),
-    operating_point=(),
-    currents=(),
-    known=tuple(f"c{i}" for i in range(CONDITIONS)),
-    load="c1",
-)
 
 
 def context(hours: int = HOURS) -> NDArray[np.float64]:
@@ -105,148 +82,12 @@ class Echo:
         return out
 
 
-def handed_digest(values: NDArray[np.float64], hour: int, variant: str, chunk: list[int]) -> str:
-    handed, _ = strict_input(values, TEMPERATURES, hour, VARIANTS[variant], np.asarray(chunk))
-    return input_digest(handed)
-
-
 def test_a_farms_temperatures_are_chunked_with_every_condition_within_32_variates() -> None:
     assert [len(chunk) for chunk in chunks_of(74, 7)] == [25, 25, 24]
     assert [len(chunk) for chunk in chunks_of(24, 5)] == [24]
     assert np.concatenate(chunks_of(74, 7)).tolist() == list(range(74))
     with pytest.raises(ValueError, match="no room"):
         chunks_of(3, 32)
-
-
-def test_the_hour_variant_is_the_fleets_form_of_normal_behaviour() -> None:
-    values = context()
-    every = np.arange(TEMPERATURES)
-
-    for hour in (CONTEXT, 100, HOURS - 1):
-        handed, _ = strict_input(values, TEMPERATURES, hour, 0, every)
-        fleet = nbm_input(NBM, hour, 0, values, cap=8192, layout=CARE)
-        assert fleet is not None
-        assert np.array_equal(handed["target"], fleet["target"], equal_nan=True)
-        for kind in ("past_covariates", "future_covariates"):
-            assert list(handed[kind]) == list(fleet[kind])
-            for name, series in handed[kind].items():
-                assert np.array_equal(series, fleet[kind][name], equal_nan=True)
-
-
-@pytest.mark.parametrize("variant", list(VARIANTS))
-def test_nothing_from_the_hour_on_or_inside_the_delay_is_handed(variant: str) -> None:
-    delay, hour, chunk = VARIANTS[variant], 450, [0, 1, 2, 3]
-    plain = handed_digest(context(), hour, variant, chunk)
-    moved_inputs = [
-        (slice(hour, hour + 1), slice(0, TEMPERATURES)),
-        (slice(hour + 1, hour + 2), slice(None)),
-        (slice(hour - delay, hour), slice(0, TEMPERATURES)),
-    ]
-    for rows, columns in moved_inputs:
-        values = context()
-        values[rows, columns] += 100.0
-        assert handed_digest(values, hour, variant, chunk) == plain, (variant, rows)
-
-
-@pytest.mark.parametrize("variant", list(VARIANTS))
-def test_the_last_temperature_hour_read_and_the_conditions_through_the_hour_are_handed(
-    variant: str,
-) -> None:
-    delay, hour = VARIANTS[variant], 450
-    end = hour - delay
-    values = context()
-    plain, _ = strict_input(values, TEMPERATURES, hour, delay, np.arange(TEMPERATURES))
-
-    temperature = context()
-    temperature[end - 1, 0] += 100.0
-    later, _ = strict_input(temperature, TEMPERATURES, hour, delay, np.arange(TEMPERATURES))
-    assert not np.array_equal(later["target"], plain["target"])
-
-    condition = context()
-    condition[hour, TEMPERATURES] += 100.0
-    known, _ = strict_input(condition, TEMPERATURES, hour, delay, np.arange(TEMPERATURES))
-    assert np.array_equal(known["target"], plain["target"])
-    assert input_digest(known) != input_digest(plain)
-    name = f"s{TEMPERATURES}"
-    assert np.array_equal(known["past_covariates"][name], plain["past_covariates"][name])
-    assert len(known["future_covariates"][name]) == delay + 1
-
-
-@pytest.mark.parametrize("variant", list(VARIANTS))
-def test_the_past_conditions_reach_back_the_contexts_47_hours_and_no_further(variant: str) -> None:
-    delay, hour, chunk = VARIANTS[variant], 450, [0, 1]
-    end = hour - delay
-    plain = handed_digest(context(), hour, variant, chunk)
-
-    edge, beyond = context(), context()
-    edge[end - CONTEXT, TEMPERATURES + 1] += 100.0
-    beyond[end - CONTEXT - 1, :] += 100.0
-
-    assert handed_digest(edge, hour, variant, chunk) != plain
-    assert handed_digest(beyond, hour, variant, chunk) == plain
-
-
-def test_a_chunk_is_handed_none_of_another_chunks_temperatures() -> None:
-    values = context()
-    plain = handed_digest(values, 300, "hour", [0, 1])
-    values[:, 2:TEMPERATURES] += 100.0
-
-    assert handed_digest(values, 300, "hour", [0, 1]) == plain
-
-
-def test_a_temperature_with_fewer_than_24_of_its_47_hours_known_is_not_answered() -> None:
-    values = context()
-    hour = 300
-    values[hour - CONTEXT : hour - LEAST_KNOWN + 1, 1] = np.nan
-    values[hour - CONTEXT : hour - LEAST_KNOWN, 2] = np.nan
-
-    _, known = strict_input(values, TEMPERATURES, hour, 0, np.arange(TEMPERATURES))
-
-    assert known.tolist() == [True, False, True, True]
-
-
-def test_an_hour_held_back_before_the_excerpts_first_hour_is_refused() -> None:
-    with pytest.raises(ValueError, match="before the first hour"):
-        strict_input(context(), TEMPERATURES, 100, VARIANTS["week"], np.arange(TEMPERATURES))
-
-
-def test_an_hour_is_answered_with_its_conditions_whole_a_temperature_scored_and_hours_known() -> (
-    None
-):
-    read = hourly()
-    read.whole[300] = False
-    read.targets[301] = np.nan
-
-    hours = hours_to_answer(read, VARIANTS["day"], np.arange(TEMPERATURES), span=(0, 320))
-
-    assert hours[0] == VARIANTS["day"] + LEAST_KNOWN
-    assert 300 not in hours
-    assert 301 not in hours
-    assert hours[-1] == 320
-
-
-def test_the_fitted_hours_answers_hold_to_the_bit_when_the_scored_window_moves() -> None:
-    plain, moved = context(), context()
-    moved[FITTED:] += 25.0
-
-    for delay in VARIANTS.values():
-        first = answers_of(hourly(plain), delay, Echo(), 1)
-        later = answers_of(hourly(moved), delay, Echo(), 1)
-        assert np.array_equal(first[:FITTED], later[:FITTED], equal_nan=True)
-        assert not np.array_equal(first[FITTED + delay + 1 :], later[FITTED + delay + 1 :])
-
-
-def test_a_variants_calls_reach_through_the_hour_and_answer_each_temperature_once() -> None:
-    model = Echo()
-    read = hourly()
-
-    answers = answers_of(read, VARIANTS["week"], model, 1, batch=50)
-
-    assert set(model.horizons) == {VARIANTS["week"] + 1}
-    assert max(model.batches) == 50
-    answered = hours_to_answer(read, VARIANTS["week"], np.arange(TEMPERATURES))
-    assert np.isfinite(answers[answered]).all()
-    assert np.isnan(np.delete(answers, answered, axis=0)).all()
 
 
 def test_an_answer_of_the_wrong_width_or_not_finite_is_refused() -> None:
@@ -257,21 +98,9 @@ def test_an_answer_of_the_wrong_width_or_not_finite_is_refused() -> None:
         return [np.full((TEMPERATURES, 3, horizon), np.nan, dtype=np.float32) for _ in batch]
 
     with pytest.raises(ValueError, match="variates answered"):
-        answers_of(hourly(), 0, narrow, 1)
+        reference_answers(hourly(), FORM, FRAME, narrow, 1)
     with pytest.raises(ValueError, match="not finite"):
-        answers_of(hourly(), 0, missing, 1)
-
-
-def test_what_each_variant_hands_holds_to_the_bit() -> None:
-    values = patterned(HOURS, TEMPERATURES + CONDITIONS)
-    parts: list[NDArray[np.float64] | str] = []
-    for variant, delay in VARIANTS.items():
-        handed, known = strict_input(values, TEMPERATURES, 450, delay, np.arange(TEMPERATURES))
-        parts += [variant, handed["target"], known.astype(np.float64)]
-        for kind in ("past_covariates", "future_covariates"):
-            parts += [part for name, series in handed[kind].items() for part in (name, series)]
-
-    assert digest_of(*parts) == "7dbbe90aebd3c30da7468b56b4684e386ece5dbbec07cbade76b065a5bf0ec22"
+        reference_answers(hourly(), FORM, FRAME, missing, 1)
 
 
 def test_a_rise_is_laid_into_the_hours_read_and_scored_from_its_first_hour() -> None:
@@ -293,7 +122,10 @@ FRAME = Frame(anchor=500, segment=96)
 
 def reference_digest(read: HourlyInputs, hour: int, form: Reference = FORM) -> str:
     handed, _ = reference_input(read, form, FRAME, hour, np.arange(TEMPERATURES))
-    return input_digest(handed)
+    parts: list[NDArray[np.float64] | str] = [handed["target"]]
+    for kind in ("past_covariates", "future_covariates"):
+        parts += [part for name, series in handed[kind].items() for part in (name, series)]
+    return digest_of(*parts)
 
 
 def test_a_reference_forms_name_stands_for_it() -> None:
@@ -499,71 +331,6 @@ class Counting(Echo):
         return super().__call__(batch, horizon)
 
 
-@pytest.mark.parametrize("variant", list(VARIANTS))
-def test_an_input_handed_before_is_answered_from_what_it_was_answered(variant: str) -> None:
-    delay = VARIANTS[variant]
-    whole = hourly()
-    # Another excerpt of the turbine, 100 hours later: the hours they share are inputs met before.
-    later_values = context()[100:]
-    later = hourly(later_values)
-    alone, shared = Counting(), Counting()
-
-    expected = answers_of(later, delay, alone, 1)
-    answered: dict[str, NDArray[np.float64]] = {}
-    answers_of(whole, delay, shared, 1, answered=answered)
-    before = shared.inputs
-    again = answers_of(later, delay, shared, 1, answered=answered)
-
-    assert np.array_equal(again, expected, equal_nan=True)
-    assert shared.inputs - before < alone.inputs / 4
-
-
-def test_the_answers_an_excerpt_holds_stand_for_its_inputs_when_a_run_takes_up_again() -> None:
-    delay = VARIANTS["day"]
-    read = hourly()
-    answers = answers_of(read, delay, Echo(), 1)
-    model = Counting()
-
-    again = answers_of(read, delay, model, 1, answered=answered_from(read, answers, delay))
-
-    assert model.inputs == 0
-    assert np.array_equal(again, answers, equal_nan=True)
-
-
-def test_a_stopped_hour_is_handed_as_every_rows_mean_though_it_is_not_scored() -> None:
-    values = context()
-    read = hourly(values)
-    stopped = 430
-    # A stop: every row's mean reads the turbine cooling, no whole hour of normal operation.
-    read.targets[stopped] = np.nan
-    read.context[stopped, :TEMPERATURES] = 3.0
-
-    seen: list[Input] = []
-
-    def recording(batch: Sequence[Input], horizon: int) -> list[NDArray[np.float32]]:
-        seen.extend(batch)
-        return Echo()(batch, horizon)
-
-    answers_of(read, 0, recording, 1, span=(450, 450))
-
-    assert stopped not in hours_to_answer(read, 0, np.arange(TEMPERATURES))
-    (handed,) = seen
-    assert np.all(handed["target"][:, stopped - (450 - CONTEXT)] == 3.0)
-
-
-def test_the_answers_of_a_run_over_some_hours_stand_for_those_hours_alone() -> None:
-    delay = VARIANTS["hour"]
-    read = hourly()
-    span = (300, 320)
-    answers = answers_of(read, delay, Echo(), 1, span=span)
-    model = Counting()
-
-    answers_of(read, delay, model, 1, answered=answered_from(read, answers, delay, span))
-
-    every = sum(len(hours_to_answer(read, delay, chunk)) for chunk in chunks_of(4, 3))
-    assert model.inputs == every - (span[1] - span[0] + 1)
-
-
 def test_a_stop_is_six_hours_of_a_rotor_still_or_unrecorded_by_the_fitted_hours_speed() -> None:
     speed = np.full(60, 10.0)
     speed[5:10] = 0.0  # five hours: no stop
@@ -584,84 +351,27 @@ def test_an_hour_holds_a_stop_where_one_lies_in_the_hours_its_input_reaches() ->
     stop = np.zeros(100, dtype=np.bool_)
     stop[10:16] = True
 
-    held = holds_stop(stop, reach_of(VARIANTS["hour"]))
+    held = holds_stop(stop, RECENT)
 
-    assert reach_of(VARIANTS["week"]) == 215
-    # The stop's own hours, whose conditions the horizon holds, and the 47 after it.
-    assert np.flatnonzero(held).tolist() == list(range(10, 16 + 47))
+    # The stop's own hours and the 24 after it, whose input holds its last hour.
+    assert np.flatnonzero(held).tolist() == list(range(10, 16 + RECENT))
 
 
 SOURCE = ("c" * 40, False)
 
 
-def hours_file(directory: Path, label: str = "A-1") -> Path:
-    """An excerpt's hours as the trees' run writes what the forecaster reads of them."""
-    values = context()
-    path = directory / f"hourly-{label}.npz"
-    np.savez_compressed(
-        path,
-        context=values,
-        targets=values[:, :TEMPERATURES],
-        features=values[:, TEMPERATURES:],
-        conditions=np.asarray([f"c{i}" for i in range(CONDITIONS)]),
-    )
-    return path
-
-
-def test_answers_are_kept_with_what_they_were_answered_from(tmp_path: Path) -> None:
-    path = hours_file(tmp_path)
-
-    write_answers([path], tmp_path, "day", Echo(), 1, source=SOURCE)
-
-    held = np.load(tmp_path / answers_name("day", "A-1"))
-    assert Provenance.of(held) == Provenance(file_digest(path), "day", *SOURCE)
-    assert np.array_equal(held["answers"], answers_of(hourly(), 24, Echo(), 1), equal_nan=True)
-    assert not list(tmp_path.glob("partial-*"))
-
-
-def test_an_excerpt_written_by_the_same_run_is_not_asked_again_and_seeds_its_farm(
-    tmp_path: Path,
-) -> None:
-    first = hours_file(tmp_path)
-    write_answers([first], tmp_path, "day", Echo(), 1, source=SOURCE)
-    model = Counting()
-
-    # Another excerpt of the farm with the same hours: every input was answered before.
-    write_answers([first, hours_file(tmp_path, "A-2")], tmp_path, "day", model, 1, source=SOURCE)
-
-    assert model.inputs == 0
-    again = np.load(tmp_path / answers_name("day", "A-2"))["answers"]
-    kept = np.load(tmp_path / answers_name("day", "A-1"))["answers"]
-    assert np.array_equal(again, kept, equal_nan=True)
-
-
-@pytest.mark.parametrize(
-    ("source", "span", "message"),
-    [
-        (SOURCE, (300, 320), r"answered the hours \(300, 320\), not None"),
-        (("c" * 40, True), None, "tracked changes"),
-        (("d" * 40, False), None, "ran at ddddddddd, not ccccccccc"),
-    ],
-)
-def test_a_file_this_run_would_not_write_stops_it(
-    tmp_path: Path, source: tuple[str, bool], span: tuple[int, int] | None, message: str
-) -> None:
-    path = hours_file(tmp_path)
-    # A run over some hours, a trial with changes, a run at another commit: none is this run's.
-    write_answers([path], tmp_path, "day", Echo(), 1, source=source, span=span)
-
-    with pytest.raises(SystemExit, match=message):
-        write_answers([path], tmp_path, "day", Echo(), 1, source=SOURCE)
-
-
 def test_answers_of_other_hours_another_form_or_other_segments_are_refused() -> None:
-    held = Provenance("a" * 64, "day", *SOURCE)
+    held = Provenance("a" * 64, "reference-24", *SOURCE)
     framed = Provenance("a" * 64, "reference-48", *SOURCE, frame=(500, 96), runtime="as run")
 
     assert held.refusal(held) is None
-    assert "other hours" in str(held.refusal(Provenance("b" * 64, "day", *SOURCE)))
-    assert "the form day, not week" in str(held.refusal(Provenance("a" * 64, "week", *SOURCE)))
-    assert "on a clean tree" in str(held.refusal(Provenance("a" * 64, "day", "c" * 40, True)))
+    assert "other hours" in str(held.refusal(Provenance("b" * 64, "reference-24", *SOURCE)))
+    assert "the form reference-24, not reference-96" in str(
+        held.refusal(Provenance("a" * 64, "reference-96", *SOURCE))
+    )
+    assert "on a clean tree" in str(
+        held.refusal(Provenance("a" * 64, "reference-24", "c" * 40, True))
+    )
     assert "cut the hours as (500, 96), not (500, 720)" in str(
         framed.refusal(Provenance("a" * 64, "reference-48", *SOURCE, frame=(500, 720)))
     )
@@ -672,21 +382,6 @@ def test_answers_of_other_hours_another_form_or_other_segments_are_refused() -> 
             Provenance("a" * 64, "reference-48", *SOURCE, frame=(500, 96), runtime="otherwise")
         )
     )
-
-
-@pytest.mark.parametrize("variant", list(VARIANTS))
-def test_a_file_written_before_the_forms_had_names_reads_as_its_variant(
-    tmp_path: Path, variant: str
-) -> None:
-    np.savez_compressed(
-        tmp_path / "old.npz",
-        hourly_sha256="a" * 64,
-        delay=VARIANTS[variant],
-        commit="c" * 40,
-        dirty=False,
-    )
-
-    assert Provenance.of(np.load(tmp_path / "old.npz")) == Provenance("a" * 64, variant, *SOURCE)
 
 
 def test_a_trial_takes_a_file_of_any_source_but_of_no_other_hours_or_segments(

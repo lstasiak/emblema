@@ -253,18 +253,13 @@ def test_a_form_reads_the_trees_hours_but_those_whose_input_holds_a_stop() -> No
     stop[2000:2010] = True
     read = laid(stop)
 
-    # The stop's ten hours, the 47 after them and the day the reading settles then, of the
+    # The stop's ten hours, the 24 after them and the day the reading settles then, of the
     # hours of the fitted year the trees read settled.
     hours = FITTED - REFERENCE_FIRST - 24
-    assert [reach_named(form) for form in ("hour", "day", "week", "reference-720")] == [
-        47,
-        71,
-        215,
-        24,
-    ]
-    assert read.read_share(47) == pytest.approx(1 - (10 + 47 + 24) / hours)
-    assert read.read_share(215) < read.read_share(71) < read.read_share(47) < read.read_share(24)
-    assert laid().read_share(215) == 1.0
+    assert reach_named("reference-168") == reach_named("reference-720") == 24
+    assert read.read_share(24) == pytest.approx(1 - (10 + 24 + 24) / hours)
+    assert read.read_share(71) < read.read_share(24)
+    assert laid().read_share(24) == 1.0
 
 
 def test_the_rises_end_where_the_most_of_the_longest_ones_hours_are_read() -> None:
