@@ -18,12 +18,15 @@ the farm's other turbines that are read and none of the excerpt's own rows; its 
 still centred and scaled over the excerpt's own year, as the event is still read beside it.
 
     uv run scripts/care_normal_behaviour_scores.py --root data/raw/care/CARE_To_Compare \\
-        --out DIR --form trees [--farm A B C] [--event FARM NUMBER]... [--seed 1] [--jobs 8]
+        --out DIR --form trees [--farm A B C] [--event FARM NUMBER]... [--seed 1] [--jobs 8] \\
+        [--answers]
 
-Writes ``hourly-<farm>-<event>.npz``, each excerpt's hours as the model reads them, anew for
-every excerpt of the farms named, since a farm's model reads them all; then
-``behaviour-<farm>-<event>.npz`` per excerpt, as ``care_departure_scores.py`` writes its files,
-and prints per excerpt the share of the temperatures' variance the out-of-fold answers explain.
+Writes ``hourly-<farm>-<event>.npz``, each excerpt's hours as the model reads them and, for a
+forecaster, every row's hourly means with the sensors' names, anew for every excerpt of the
+farms named, since a farm's model reads them all; then ``behaviour-<farm>-<event>.npz`` per
+excerpt, as ``care_departure_scores.py`` writes its files, and with ``--answers`` beside it
+``answers-<farm>-<event>.npz``, every temperature's answers by both models; and prints per
+excerpt the share of the temperatures' variance the out-of-fold answers explain.
 The excerpts run side by side, a fit on one thread. Refuses to run where torch is loaded, whose
 OpenMP the trees' must not meet.
 """
@@ -112,6 +115,16 @@ def hourly_mean(values: Floats, hours: Hours) -> Floats:
     return mean
 
 
+def context_of(excerpt: Excerpt, hours: Hours, sensors: Sensors) -> Floats:
+    """``[hours, temperatures + conditions]``: every row's hourly means, whatever their status.
+
+    What a forecaster reads of the hours before the one it answers: a stopped turbine's hours
+    count, as they do for the loads, so the components cooling through a stop are seen.
+    """
+    columns = excerpt.columns_at([*sensors.temperatures, *sensors.conditions])
+    return np.column_stack([hourly_mean(excerpt.values[:, column], hours) for column in columns])
+
+
 def loads_before(power: Floats) -> Floats:
     """``[hours, loads]``: the mean power of the hours before each hour, the hour itself left out.
 
@@ -198,20 +211,29 @@ def fleet_answers(
     return answers
 
 
-def deviations(answers: Floats, values: Floats, fitted: int) -> Floats:
-    """How far a temperature lies from its answer.
+def scale_of(residuals: Floats, fitted: int) -> tuple[float, float] | None:
+    """The centre and spread a temperature's residuals are measured in; None with no fitted one.
 
-    In the robust deviations of the fitted hours' residuals about their median; in standard
-    deviations where most residuals agree.
+    The fitted hours' median and robust deviation about it; their standard deviation where most
+    residuals agree.
     """
-    residuals = values - answers
     year = residuals[:fitted][np.isfinite(residuals[:fitted])]
     if not len(year):
-        return np.full(len(values), np.nan)
+        return None
     centre = float(np.median(year))
     spread = MAD_TO_DEVIATION * float(np.median(np.abs(year - centre)))
     if spread <= 0.0:
         spread = float(year.std()) or 1.0
+    return centre, spread
+
+
+def deviations(answers: Floats, values: Floats, fitted: int) -> Floats:
+    """How far a temperature lies from its answer, in the fitted hours' residuals' scale."""
+    residuals = values - answers
+    scale = scale_of(residuals, fitted)
+    if scale is None:
+        return np.full(len(values), np.nan)
+    centre, spread = scale
     far: Floats = np.abs(residuals - centre) / spread
     return far
 
@@ -236,28 +258,66 @@ def explained(answers: Floats, values: Floats, fitted: int) -> float:
     return 1.0 - missed / spread if spread > 0.0 else float("nan")
 
 
+@dataclass(frozen=True)
+class TemperatureAnswers:
+    """Every temperature's answers over an excerpt's hours.
+
+    Attributes:
+        own: ``[hours, temperatures]`` by the model of the excerpt's year, out of fold over it.
+        fleet: The same by the model of the farm's other turbines; None for an excerpt alone in
+            its farm.
+        shares: Per temperature, the share of its fitted hours' variance the own answers explain.
+    """
+
+    own: Floats
+    fleet: Floats | None
+    shares: Floats
+
+
+def temperature_answers(
+    hourly: Hourly, others: Sequence[Hourly], fit: Fit, seed: int
+) -> TemperatureAnswers:
+    """Each temperature answered by the excerpt's own model and, beside others, by the farm's."""
+    temperatures = hourly.targets.shape[1]
+    own = np.full(hourly.targets.shape, np.nan)
+    fleet = np.full(hourly.targets.shape, np.nan) if others else None
+    shares = np.full(temperatures, np.nan)
+    for target in range(temperatures):
+        own[:, target] = answers_of(hourly, target, fit, seed)
+        shares[target] = explained(own[:, target], hourly.targets[:, target], hourly.fitted)
+        if fleet is not None:
+            fleet[:, target] = fleet_answers(hourly, others, target, fit, seed)
+    return TemperatureAnswers(own=own, fleet=fleet, shares=shares)
+
+
+def deviations_of(answers: Floats, hourly: Hourly) -> Floats:
+    """``[hours, temperatures]``: how far each temperature lies from its answer."""
+    far = np.full(hourly.targets.shape, np.nan)
+    for target in range(hourly.targets.shape[1]):
+        far[:, target] = deviations(answers[:, target], hourly.targets[:, target], hourly.fitted)
+    return far
+
+
+def scored(answered: TemperatureAnswers, hourly: Hourly) -> dict[str, Floats]:
+    """The score series by family and reduction, from every temperature's answers."""
+    scores = {
+        f"{FAMILY}/{name}": series
+        for name, series in reduced(deviations_of(answered.own, hourly)).items()
+    }
+    if answered.fleet is not None:
+        scores |= {
+            f"{FLEET}/{name}": series
+            for name, series in reduced(deviations_of(answered.fleet, hourly)).items()
+        }
+    return scores
+
+
 def behaviour_scores(
     hourly: Hourly, others: Sequence[Hourly], fit: Fit, seed: int
 ) -> tuple[dict[str, Floats], Floats]:
     """An excerpt's score series by family and reduction, and each temperature's share explained."""
-    temperatures = hourly.targets.shape[1]
-    own = np.full(hourly.targets.shape, np.nan)
-    fleet = np.full(hourly.targets.shape, np.nan)
-    shares = np.full(temperatures, np.nan)
-    for target in range(temperatures):
-        answers = answers_of(hourly, target, fit, seed)
-        shares[target] = explained(answers, hourly.targets[:, target], hourly.fitted)
-        own[:, target] = deviations(answers, hourly.targets[:, target], hourly.fitted)
-        if others:
-            fleet[:, target] = deviations(
-                fleet_answers(hourly, others, target, fit, seed),
-                hourly.targets[:, target],
-                hourly.fitted,
-            )
-    scores = {f"{FAMILY}/{name}": series for name, series in reduced(own).items()}
-    if others:
-        scores |= {f"{FLEET}/{name}": series for name, series in reduced(fleet).items()}
-    return scores, shares
+    answered = temperature_answers(hourly, others, fit, seed)
+    return scored(answered, hourly), answered.shares
 
 
 def others_of(event: Event, every: Sequence[Event]) -> list[Event]:
@@ -274,7 +334,8 @@ def laid(root: Path, event: Event, out: Path) -> Path:  # pragma: no cover - rea
     path = out / f"hourly-{event.farm}-{event.event}.npz"
     excerpt = read_excerpt(root, event)
     hours = Hours.of(excerpt)
-    hourly = Hourly.of(excerpt, hours, sensors_of(root, event.farm))
+    sensors = sensors_of(root, event.farm)
+    hourly = Hourly.of(excerpt, hours, sensors)
     # Written under another name first, so a run that is stopped leaves no half-written file.
     partial = out / f"partial-{event.farm}-{event.event}.npz"
     np.savez_compressed(
@@ -284,15 +345,18 @@ def laid(root: Path, event: Event, out: Path) -> Path:  # pragma: no cover - rea
         fitted=hours.fitted,
         first=hours.first,
         last=hours.last,
+        context=context_of(excerpt, hours, sensors),
+        temperatures=np.asarray(sensors.temperatures),
+        conditions=np.asarray(sensors.conditions),
     )
     partial.replace(path)
     return path
 
 
 def written(
-    own: Path, others: Sequence[Path], out: Path, form: str, seed: int
+    own: Path, others: Sequence[Path], out: Path, form: str, seed: int, keep_answers: bool
 ) -> str:  # pragma: no cover - reads files
-    """One excerpt's score file from its hours and the other turbines'."""
+    """One excerpt's score file from its hours and the other turbines', and its answers if kept."""
     if "torch" in sys.modules:
         raise SystemExit("torch is loaded: XGBoost's OpenMP must not share its process")
     fit = xgboost_fit(1) if form == "trees" else ridge_fit
@@ -302,9 +366,15 @@ def written(
     for path in others:
         other = np.load(path)
         beside.append(Hourly(other["features"], other["targets"], int(other["fitted"])))
-    scores, shares = behaviour_scores(hourly, beside, fit, seed)
+    answered = temperature_answers(hourly, beside, fit, seed)
+    scores, shares = scored(answered, hourly), answered.shares
     names = sorted(scores)
     name = own.name.removeprefix("hourly-")
+    if keep_answers:
+        if answered.fleet is None:
+            np.savez_compressed(out / f"answers-{name}", own=answered.own)
+        else:
+            np.savez_compressed(out / f"answers-{name}", own=answered.own, fleet=answered.fleet)
     np.savez_compressed(
         out / f"behaviour-{name}",
         arms=np.asarray(names),
@@ -329,6 +399,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     parser.add_argument("--event", nargs=2, action="append", default=[], metavar=("FARM", "NUMBER"))
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=8)
+    parser.add_argument("--answers", action="store_true", help="also keep every answer")
     arguments = parser.parse_args(argv)
     arguments.out.mkdir(parents=True, exist_ok=True)
     every = [event for event in read_events(arguments.root) if event.farm in arguments.farm]
@@ -351,6 +422,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
             [arguments.out] * len(read),
             [arguments.form] * len(read),
             [arguments.seed] * len(read),
+            [arguments.answers] * len(read),
         )
         for line in lines:
             print(line, flush=True)

@@ -80,6 +80,8 @@ CONDITIONS = {
 }
 # Where the active power stands among a farm's conditions.
 POWER = 1
+# Where the rotor's speed stands among them.
+ROTOR_SPEED = 2
 
 
 class HeldUnreadError(ValueError):
