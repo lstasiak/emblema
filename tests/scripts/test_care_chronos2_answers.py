@@ -1,8 +1,8 @@
 """The forecaster as a model of normal behaviour on the fault benchmark: what an hour is handed."""
 
 from collections.abc import Sequence
-from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -11,29 +11,21 @@ from numpy.typing import NDArray
 from scripts.care_chronos2_answers import (
     GAP,
     RECENT,
+    SEGMENT,
     Frame,
     HourlyInputs,
     Input,
     Provenance,
-    Ramp,
     Reference,
-    chunk_holding,
     chunks_of,
-    clean_name,
-    early_name,
-    early_rise,
-    early_rows,
-    file_digest,
     holds_stop,
-    kept,
     least_known,
     reference_answers,
     reference_hours,
     reference_input,
-    saved,
     stops_of,
     stretch_end,
-    write_rises,
+    write_years,
 )
 from tests.support.pinned import digest_of, patterned
 
@@ -103,20 +95,8 @@ def test_an_answer_of_the_wrong_width_or_not_finite_is_refused() -> None:
         reference_answers(hourly(), FORM, FRAME, missing, 1)
 
 
-def test_a_rise_is_laid_into_the_hours_read_and_scored_from_its_first_hour() -> None:
-    read = hourly()
-    rise = Ramp(temperature=2, first=300, last=309, amplitude=5.0)
-
-    risen = rise.laid_into(read)
-
-    assert np.array_equal(risen.context[:300], read.context[:300])
-    assert risen.context[300, 2] - read.context[300, 2] == pytest.approx(0.5)
-    assert risen.targets[309, 2] - read.targets[309, 2] == pytest.approx(5.0)
-    assert np.array_equal(np.delete(risen.context, 2, axis=1), np.delete(read.context, 2, axis=1))
-
-
 FORM = Reference(48)
-# The year ends at hour 500 and is cut back into segments of 96 hours.
+# The hours before hour 500 are cut back into segments of 96 hours.
 FRAME = Frame(anchor=500, segment=96)
 
 
@@ -302,22 +282,6 @@ def test_the_reference_forms_answers_are_one_call_an_hour_whatever_the_batch() -
     assert np.allclose(answers[450], Echo()([handed], 1)[0][:, 1, -1])
 
 
-def test_a_rise_that_begins_where_the_year_ends_is_in_nothing_the_reference_form_is_handed() -> (
-    None
-):
-    read = hourly()
-    after = Ramp(temperature=1, first=FRAME.anchor, last=HOURS - 1, amplitude=40.0)
-    before = Ramp(temperature=1, first=FRAME.anchor - 200, last=HOURS - 1, amplitude=40.0)
-
-    clean = [reference_digest(read, hour) for hour in range(FRAME.anchor, HOURS)]
-    risen = [reference_digest(after.laid_into(read), hour) for hour in range(FRAME.anchor, HOURS)]
-    early = [reference_digest(before.laid_into(read), hour) for hour in range(FRAME.anchor, HOURS)]
-
-    assert risen == clean
-    # A rise already growing a week before the year ends lies in the stretch: read as normal.
-    assert all(a != b for a, b in zip(early, clean, strict=True))
-
-
 class Counting(Echo):
     def __init__(self) -> None:
         super().__init__()
@@ -381,140 +345,125 @@ def test_answers_of_other_hours_another_form_or_other_segments_are_refused() -> 
     )
 
 
-def test_a_trial_takes_a_file_of_any_source_but_of_no_other_hours_or_segments(
-    tmp_path: Path,
-) -> None:
-    written = Provenance("a" * 64, "reference-48", "d" * 40, True, frame=(500, 96))
-    saved(tmp_path / "answers.npz", written, answers=np.zeros(3))
-    wanted = Provenance("a" * 64, "reference-48", *SOURCE, frame=(500, 96))
-
-    with pytest.raises(SystemExit, match=r"answers\.npz: the forecaster ran at ddddddddd"):
-        kept(tmp_path / "answers.npz", wanted)
-    assert kept(tmp_path / "answers.npz", wanted, any_source=True)["answers"].tolist() == [0, 0, 0]
-    with pytest.raises(SystemExit, match="cut the hours as"):
-        kept(tmp_path / "answers.npz", replace(wanted, frame=(500, 720)), any_source=True)
-    with pytest.raises(SystemExit, match="other hours"):
-        kept(tmp_path / "answers.npz", replace(wanted, hourly_sha256="b" * 64), any_source=True)
+LONG = 2700
+STARTS = (1200, 1920)
 
 
-LONG = 1000
-
-
-def long_file(directory: Path) -> Path:
-    """Hours enough for a rise half grown a week and more before the year ends."""
-    values = patterned(LONG, TEMPERATURES + CONDITIONS)
+def planned_year(
+    directory: Path, fault: tuple[int, ...] = (), temperatures: int = TEMPERATURES
+) -> list[dict[str, str]]:
+    """An excerpt's hours and its sibling's fault hours as the forecaster reads them, planned."""
+    values = patterned(LONG, temperatures + CONDITIONS)
     values = np.where(np.isnan(values), 1.0, values)
-    path = directory / "hourly-A-1.npz"
     np.savez_compressed(
-        path,
+        directory / "hourly-A-1.npz",
         context=values,
-        targets=values[:, :TEMPERATURES],
-        features=values[:, TEMPERATURES:],
+        targets=values[:, :temperatures],
+        features=values[:, temperatures:],
         conditions=np.asarray([f"c{i}" for i in range(CONDITIONS)]),
     )
-    return path
+    mask = np.zeros(LONG, dtype=np.bool_)
+    mask[list(fault)] = True
+    masks: dict[str, Any] = {"A-1": mask}
+    np.savez_compressed(directory / "siblings.npz", **masks)
+    return [{"label": "A-1", "starts": " ".join(str(start) for start in STARTS)}]
 
 
-def planned(amplitude: float = 4.0, last: int = 899) -> list[dict[str, str]]:
-    """An excerpt's rises in its second temperature: two lengths by three sizes, as the plan's."""
-    return [
-        {
-            "farm": "A",
-            "event": "1",
-            "temperature": "1",
-            "days": str(days),
-            "amplitude_sd": str(size),
-            "amplitude": str(amplitude * size),
-            "first": str(last - days * 24 + 1),
-            "last": str(last),
-            "reference_first": "320",
-            "reference_last": str(last - 400),
-        }
-        for days in (7, 16)
-        for size in (1.0, 2.0, 4.0)
-    ]
+def test_a_planned_years_segments_are_answered_and_kept_with_what_they_were_answered_from(
+    tmp_path: Path,
+) -> None:
+    rows = planned_year(tmp_path)
 
+    write_years(rows, tmp_path, tmp_path, FORM, Echo(), 1, source=SOURCE, runtime="as run")
 
-def test_an_early_rise_is_the_longest_of_the_middle_size_half_grown_where_the_year_ends() -> None:
-    rows = planned()
-
-    (row,) = early_rows(rows)
-    rise = early_rise(row)
-
-    assert (row["days"], row["amplitude_sd"]) == ("16", "2.0")
-    assert rise == Ramp(temperature=1, first=300, last=699, amplitude=8.0)
-    assert rise.over(LONG)[499] == pytest.approx(4.0)
-
-
-def test_a_reference_forms_files_hold_its_clean_answers_and_its_early_rises(tmp_path: Path) -> None:
-    path = long_file(tmp_path)
-    rows = planned()
-    frame = Frame(anchor=500, segment=400)
-
-    write_rises(rows, tmp_path, tmp_path, FORM, Echo(), 1, source=SOURCE, runtime="as run")
-
-    read = HourlyInputs.read(path)
-    clean = np.load(tmp_path / clean_name(FORM.name, "A-1"))
-    assert Provenance.of(clean) == Provenance(
-        file_digest(path),
-        "reference-48",
-        *SOURCE,
-        span=(320, 899),
-        frame=(500, 400),
-        runtime="as run",
-    )
-    expected = reference_answers(read, FORM, frame, Echo(), 1, span=(320, 899))
-    assert np.array_equal(clean["answers"], expected, equal_nan=True)
-    assert np.isfinite(clean["answers"][500:900]).all()
-    (row,) = early_rows(rows)
-    early = np.load(tmp_path / early_name(FORM.name, row))
-    rise = early_rise(row)
-    assert Provenance.of(early).rise == (1, 300, 699, 8.0)
-    assert Provenance.of(early).span == (500, 699)
-    assert early["chunk"].tolist() == list(range(TEMPERATURES))
-    fresh = reference_answers(rise.laid_into(read), FORM, frame, Echo(), 1, span=(500, 699))
-    assert np.array_equal(early["answers"], fresh[500:700], equal_nan=True)
-    # The rise lies in the stretch: the answers after the year are not the clean ones.
-    assert not np.array_equal(early["answers"], clean["answers"][500:700])
+    held = np.load(tmp_path / "answers-A-1.npz")
+    answered = np.isfinite(held["answers"]).any(axis=1)
+    # The segments' hours and no other: the first begins 1,200 hours in, the last ends 2,640.
+    assert np.flatnonzero(answered)[[0, -1]].tolist() == [STARTS[0], STARTS[-1] + SEGMENT - 1]
+    assert held["starts"].tolist() == list(STARTS)
+    assert not list(tmp_path.glob("partial-*"))
+    found = Provenance.of(held)
+    assert (found.form, found.commit, found.dirty, found.runtime) == (FORM.name, *SOURCE, "as run")
+    assert (found.span, found.frame) == ((1200, 2639), (2640, SEGMENT))
+    frame = Frame(STARTS[-1] + SEGMENT, SEGMENT)
+    read = HourlyInputs.read(tmp_path / "hourly-A-1.npz")
+    whole = reference_answers(read, FORM, frame, Echo(), 1, span=(1200, 2639))
+    assert np.array_equal(held["answers"], whole, equal_nan=True)
     model = Counting()
-    write_rises(rows, tmp_path, tmp_path, FORM, model, 1, source=SOURCE, runtime="as run")
+    # A file this very run would write is passed over.
+    write_years(rows, tmp_path, tmp_path, FORM, model, 1, source=SOURCE, runtime="as run")
     assert model.inputs == 0
 
 
-def test_a_reference_form_answers_only_the_chunks_its_rises_lie_in(tmp_path: Path) -> None:
-    wide = patterned(LONG, 40 + 2)
-    wide = np.where(np.isnan(wide), 1.0, wide)
-    np.savez_compressed(
-        tmp_path / "hourly-A-1.npz",
-        context=wide,
-        targets=wide[:, :40],
-        features=wide[:, 40:],
-        conditions=np.asarray(["c0", "c1"]),
+def test_an_hour_of_a_siblings_fault_is_handed_to_the_forecaster_as_missing(tmp_path: Path) -> None:
+    # An hour in the first segment's stretch, which ends a week before it.
+    fault = STARTS[0] - GAP - 30
+    rows = planned_year(tmp_path, fault=(fault,))
+    out = tmp_path / "out"
+    out.mkdir()
+    write_years(rows, tmp_path, out, FORM, Echo(), 1, source=SOURCE)
+    plain = np.load(out / "answers-A-1.npz")["answers"]
+    held = dict(np.load(tmp_path / "hourly-A-1.npz"))
+    held["targets"] = held["targets"].copy()
+    held["targets"][fault] += 100.0
+    np.savez_compressed(tmp_path / "hourly-A-1.npz", **held)
+    other = tmp_path / "other"
+    other.mkdir()
+
+    write_years(rows, tmp_path, other, FORM, Echo(), 1, source=SOURCE)
+
+    # What the turbine read in that hour reaches no answer.
+    assert np.array_equal(np.load(other / "answers-A-1.npz")["answers"], plain, equal_nan=True)
+    unmasked = tmp_path / "unmasked"
+    unmasked.mkdir()
+    none: dict[str, Any] = {"A-1": np.zeros(LONG, dtype=np.bool_)}
+    np.savez_compressed(tmp_path / "siblings.npz", **none)
+    write_years(rows, tmp_path, unmasked, FORM, Echo(), 1, source=SOURCE)
+    assert not np.array_equal(
+        np.load(unmasked / "answers-A-1.npz")["answers"], plain, equal_nan=True
     )
-    rows = [row | {"temperature": "35"} for row in planned()]
-
-    write_rises(rows, tmp_path, tmp_path, FORM, Echo(), 1, source=SOURCE)
-
-    answers = np.load(tmp_path / clean_name(FORM.name, "A-1"))["answers"]
-    assert chunk_holding(40, 2, 35).tolist() == list(range(20, 40))
-    assert np.isnan(answers[:, :20]).all()
-    assert np.isfinite(answers[500:900, 20:]).all()
+    # Answers of other fault hours are not this run's.
+    with pytest.raises(SystemExit, match="other hours"):
+        write_years(rows, tmp_path, other, FORM, Echo(), 1, source=SOURCE)
 
 
 @pytest.mark.parametrize(
-    ("rows", "source", "runtime", "message"),
+    ("starts", "source", "runtime", "message"),
     [
-        (planned(last=923), SOURCE, "as run", r"cut the hours as \(500, 400\), not \(524, 400\)"),
-        (planned(amplitude=5.0), SOURCE, "as run", r"early-reference-48-A-1-1.npz: .* the rise"),
-        (planned(), ("d" * 40, False), "as run", "ran at ccccccccc, not ddddddddd"),
-        (planned(), SOURCE, "otherwise", "ran as as run, not otherwise"),
+        ("1224 1944", SOURCE, "as run", r"cut the hours as \(2640, 720\), not \(2664, 720\)"),
+        ("1200 1944", SOURCE, "as run", "do not lie 720 hours apart"),
+        ("", SOURCE, "as run", "do not lie 720 hours apart"),
+        ("1200 1920", ("d" * 40, False), "as run", "ran at ccccccccc, not ddddddddd"),
+        ("1200 1920", ("c" * 40, True), "as run", "on a clean tree"),
+        ("1200 1920", SOURCE, "otherwise", "ran as as run, not otherwise"),
     ],
 )
 def test_a_plan_laid_anew_or_another_run_stops_on_the_files_of_the_old_one(
-    tmp_path: Path, rows: list[dict[str, str]], source: tuple[str, bool], runtime: str, message: str
+    tmp_path: Path, starts: str, source: tuple[str, bool], runtime: str, message: str
 ) -> None:
-    long_file(tmp_path)
-    write_rises(planned(), tmp_path, tmp_path, FORM, Echo(), 1, source=SOURCE, runtime="as run")
+    rows = planned_year(tmp_path)
+    write_years(rows, tmp_path, tmp_path, FORM, Echo(), 1, source=SOURCE, runtime="as run")
 
     with pytest.raises(SystemExit, match=message):
-        write_rises(rows, tmp_path, tmp_path, FORM, Echo(), 1, source=source, runtime=runtime)
+        write_years(
+            [rows[0] | {"starts": starts}],
+            tmp_path,
+            tmp_path,
+            FORM,
+            Echo(),
+            1,
+            source=source,
+            runtime=runtime,
+        )
+
+
+def test_a_planned_year_is_answered_for_the_temperatures_of_the_first_call_alone(
+    tmp_path: Path,
+) -> None:
+    # Forty temperatures beside three conditions take two calls of twenty temperatures each.
+    rows = planned_year(tmp_path, temperatures=40)
+
+    write_years(rows, tmp_path, tmp_path, FORM, Echo(), 1, source=SOURCE)
+
+    answered = np.isfinite(np.load(tmp_path / "answers-A-1.npz")["answers"]).any(axis=0)
+    assert answered.tolist() == [True] * 20 + [False] * 20
