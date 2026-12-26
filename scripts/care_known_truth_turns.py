@@ -29,15 +29,16 @@ fitted year holding a row of a fault's lead-up in another excerpt of its turbine
 is read at. ``plan`` places the excerpts labelled without a fault on their farms' calendars and
 writes ``years.csv``; the labels choose the excerpts and nothing else. ``read`` reads each model
 named beside its control and the farm's trees and writes ``turns.csv`` (each segment),
-``readings.csv`` (each lead with its interval over turbines and months, and without each farm in
-turn) and ``floor.csv`` (which models detect as the trees do and lead their controls, the family
-held to the level together); with ``--power`` also ``power.csv``, how often a lead of a known
-size is confirmed on turbines and months laid out and spread as these, and how often a lead of
-nought is where a month's level carries into the next. ``checks.csv`` holds what must hold of
-every model's turns first: where a check fails, the checks and the turns without their lifts
-are written and nothing is judged, which is all a reading does under ``--trial``. A reading
-begins by clearing what an earlier one wrote, and ``inputs.csv`` says what it read and at
-which commit.
+``readings.csv`` (each lead with its interval over turbines and months, and without each farm
+in turn; the two claims of the floor also with half-years for occasions) and ``floor.csv``
+(which models detect as the trees do and lead their controls, the family held to the level
+together, and whether they do by half-years too); with ``--power`` also ``power.csv``, how
+often a lead of a known size is confirmed on turbines and months laid out and spread as these,
+and how often a lead of nought is where a month's level carries into the next. ``checks.csv``
+holds what must hold of every model's turns first: where a check fails, the checks and the
+turns without their lifts are written and nothing is judged, which is all a reading does under
+``--trial``. A reading begins by clearing what an earlier one wrote, and ``inputs.csv`` says
+what it read and at which commit.
 
 ``tables`` writes, per planned excerpt, the hours of the farm's other turbines a model in the
 trees' seat is handed (``table-<farm>-<event>.npz``: at most so many rows of ``features`` and the
@@ -54,6 +55,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import itertools
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -156,6 +158,10 @@ TABLE_ROWS = 10_000
 # month is given where a lead of nought is simulated with months that carry over.
 PLANTED = (0.0, 0.03, 0.05, 0.1)
 CARRIES = (0.6, 0.8)
+# The months an occasion spans where a claim is read a second time. Months drawn one by one
+# are taken to be apart from each other; where a month's level carries into the next, the
+# interval they give is too narrow, and one drawn by half-years is as wide as the cells say.
+HALF_YEAR = 6
 
 
 def agreement(first: Floats, second: Floats, lag: int) -> tuple[float, int]:
@@ -569,19 +575,27 @@ def over_turbines(values: Sequence[tuple[str, str, float]]) -> float:
     return float(np.mean([np.mean(of_unit) for of_unit in units.values()])) if units else np.nan
 
 
-def crossed(
-    turns: Sequence[Turn], model: str, beside: str, share: float = 1.0
-) -> list[CrossedUnits]:
-    """A model's lift over ``share`` of another's, as cells of a turbine in a calendar's month.
+def spanning(occasion: str, months: int) -> str:
+    """The occasion of so many of a calendar's months that a month lies in."""
+    calendar, _, month = occasion.rpartition("/")
+    return f"{calendar}/{int(month) // months}"
 
-    A group is a farm. A cell is the mean over the turns of its turbine and month, each excerpt
-    and temperature weighing alike, of the other's lift less the model's: a lead lies below
-    nought, as a reading on crossed units takes it.
+
+def crossed(
+    turns: Sequence[Turn], model: str, beside: str, share: float = 1.0, months: int = 1
+) -> list[CrossedUnits]:
+    """A model's lift over ``share`` of another's, as cells of a turbine on an occasion.
+
+    A group is a farm, and an occasion ``months`` of its calendar's months. A cell is the mean
+    over the turns of its turbine and occasion, each excerpt and temperature weighing alike, of
+    the other's lift less the model's: a lead lies below nought, as a reading on crossed units
+    takes it.
     """
     cells: dict[str, dict[tuple[str, str], list[float]]] = {}
     for turn in turns:
         behind = share * turn.lifts[beside] - turn.lifts[model]
-        cells.setdefault(turn.farm, {}).setdefault((turn.unit, turn.occasion), []).append(behind)
+        cell = (turn.unit, spanning(turn.occasion, months))
+        cells.setdefault(turn.farm, {}).setdefault(cell, []).append(behind)
     return [
         CrossedUnits(
             group=farm,
@@ -599,7 +613,7 @@ def crossed(
 
 @dataclass(frozen=True)
 class Compared:
-    """A model's lift beside another's over the turbines and the months they share.
+    """A model's lift beside another's over the turbines and the occasions they share.
 
     Attributes:
         model: The model read.
@@ -607,7 +621,8 @@ class Compared:
         share: The share of the other's lift it is held to.
         reading: The lead as a reading on crossed units takes it, below nought.
         units: How many turbines it is read on.
-        occasions: How many months.
+        occasions: How many occasions.
+        months: How many months an occasion spans.
     """
 
     model: str
@@ -616,6 +631,7 @@ class Compared:
     reading: CrossedUnitReading
     units: int
     occasions: int
+    months: int = 1
 
     @property
     def lead(self) -> float:
@@ -641,6 +657,7 @@ class Compared:
             "degrees": self.reading.degrees,
             "units": self.units,
             "occasions": self.occasions,
+            "occasion_months": self.months,
         }
 
 
@@ -650,16 +667,17 @@ def compared(
     beside: str,
     share: float = 1.0,
     *,
+    months: int = 1,
     resamples: int = RESAMPLES,
 ) -> Compared:
-    """A model's lift beside ``share`` of another's, read over the turbines and their months.
+    """A model's lift beside ``share`` of another's, read over the turbines and their occasions.
 
     Raises:
         ValueError: If the turns hold no segment.
     """
     if not turns:
         raise ValueError(f"{model} beside {beside}: no segment is read")
-    groups = crossed(turns, model, beside, share)
+    groups = crossed(turns, model, beside, share, months)
     return Compared(
         model=model,
         beside=beside,
@@ -667,6 +685,7 @@ def compared(
         reading=CrossedUnitBootstrap(resamples=resamples).read(groups),
         units=sum(len(group.units) for group in groups),
         occasions=len({occasion for group in groups for occasion in group.occasions}),
+        months=months,
     )
 
 
@@ -680,6 +699,8 @@ class Candidate:
         detects: Its lift beside ``FLOOR_SHARE`` of the trees'.
         leads: Its lift beside its control's.
         trees: Its lift beside the trees'.
+        detects_by_half_years: ``detects``, its occasions half-years.
+        leads_by_half_years: ``leads``, its occasions half-years.
     """
 
     model: str
@@ -687,6 +708,8 @@ class Candidate:
     detects: Compared
     leads: Compared
     trees: Compared
+    detects_by_half_years: Compared
+    leads_by_half_years: Compared
 
     @classmethod
     def read(
@@ -699,6 +722,12 @@ class Candidate:
             detects=compared(turns, model, TREES, FLOOR_SHARE, resamples=resamples),
             leads=compared(turns, model, control, resamples=resamples),
             trees=compared(turns, model, TREES, resamples=resamples),
+            detects_by_half_years=compared(
+                turns, model, TREES, FLOOR_SHARE, months=HALF_YEAR, resamples=resamples
+            ),
+            leads_by_half_years=compared(
+                turns, model, control, months=HALF_YEAR, resamples=resamples
+            ),
         )
 
     @property
@@ -711,13 +740,19 @@ class Candidate:
         return self.trees.edges()[1] >= 0.0
 
 
-def floor_passed(candidates: Sequence[Candidate]) -> tuple[bool, ...]:
+def floor_passed(candidates: Sequence[Candidate], *, half_years: bool = False) -> tuple[bool, ...]:
     """Per candidate, whether it passes the floor, the family held to the level together.
 
     A candidate enters by the larger chance of its two claims, to detect and to lead its
-    control, and the candidates are held under Holm's correction.
+    control, and the candidates are held under Holm's correction. With ``half_years`` the
+    claims are those read by half-years: whether the floor holds where months are not apart.
     """
-    rows = [(candidate.detects.reading, candidate.leads.reading) for candidate in candidates]
+    rows = [
+        (c.detects_by_half_years.reading, c.leads_by_half_years.reading)
+        if half_years
+        else (c.detects.reading, c.leads.reading)
+        for c in candidates
+    ]
     return CrossedUnitRules(alpha=ALPHA).leads(rows)
 
 
@@ -840,6 +875,7 @@ def confirmed_share(
     lead: float,
     *,
     carry: float = 0.0,
+    months: int = 1,
     alpha: float = ALPHA,
     draws: int = 1000,
     resamples: int = 500,
@@ -849,9 +885,9 @@ def confirmed_share(
 
     Each simulated reading draws a level for every turbine, one for every month of a farm and
     one for every cell, about the lead planted, with the spreads given, and is read as a real
-    one is. A month's level takes ``carry`` of the level of the month before it, where the
-    calendar holds one, and keeps its spread. A lead of nought shows how often the level is
-    exceeded where nothing is there.
+    one is, by occasions of ``months`` months. A month's level takes ``carry`` of the level of
+    the month before it, where the calendar holds one, and keeps its spread. A lead of nought
+    shows how often the level is exceeded where nothing is there.
     """
     unit_spread, month_spread, cell_spread = spreads
     layout = [
@@ -859,7 +895,7 @@ def confirmed_share(
     ]
     units = sorted({unit for _, unit, _ in layout})
     # In the calendar's order, so the month before a month is drawn before it.
-    months = sorted(
+    in_order = sorted(
         {occasion for _, _, occasion in layout},
         key=lambda name: (name.rpartition("/")[0], int(name.rpartition("/")[2])),
     )
@@ -868,22 +904,33 @@ def confirmed_share(
     for draw in range(draws):
         of_unit = dict(zip(units, random.normal(scale=unit_spread, size=len(units)), strict=True))
         of_month: dict[str, float] = {}
-        for month in months:
+        for month in in_order:
             fresh = float(random.normal(scale=month_spread))
             before = of_month.get(month_before(month))
             of_month[month] = (
                 fresh if before is None else carry * before + np.sqrt(1.0 - carry**2) * fresh
             )
         own = random.normal(scale=cell_spread, size=len(layout))
-        by_farm: dict[str, list[CrossedCell]] = {}
+        by_farm: dict[str, dict[tuple[str, str], list[float]]] = {}
         for (farm, unit, occasion), extra in zip(layout, own, strict=True):
             value = lead + of_unit[unit] + of_month[occasion] + extra
-            by_farm.setdefault(farm, []).append(
-                CrossedCell(unit=UnitKey(unit), occasion=occasion, windows=1, sums=(-value,))
-            )
+            cell = (unit, spanning(occasion, months))
+            by_farm.setdefault(farm, {}).setdefault(cell, []).append(value)
         reading = CrossedUnitBootstrap(resamples=resamples, seed=seed + draw).read(
             [
-                CrossedUnits(group=farm, members=("beside",), cells=tuple(of_farm))
+                CrossedUnits(
+                    group=farm,
+                    members=("beside",),
+                    cells=tuple(
+                        CrossedCell(
+                            unit=UnitKey(unit),
+                            occasion=occasion,
+                            windows=1,
+                            sums=(-float(np.mean(values)),),
+                        )
+                        for (unit, occasion), values in sorted(of_farm.items())
+                    ),
+                )
                 for farm, of_farm in sorted(by_farm.items())
             ]
         )
@@ -1340,6 +1387,8 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
             ("detects", candidate.detects),
             ("leads", candidate.leads),
             ("trees", candidate.trees),
+            ("detects", candidate.detects_by_half_years),
+            ("leads", candidate.leads_by_half_years),
         )
         readings += [{"claim": claim, "without": ""} | read.row() for claim, read in claims]
         for farm in sorted({turn.farm for turn in own}):
@@ -1351,16 +1400,18 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
             )
             readings.append({"claim": "leads", "without": farm} | without.row())
         low, high = candidate.leads.edges()
+        firm, _ = candidate.leads_by_half_years.edges()
         print(
             f"{candidate.model} beside {candidate.control}: lead {candidate.leads.lead:.3f} "
-            f"[{low:.3f}; {high:.3f}], beside the trees {candidate.trees.lead:.3f}",
+            f"[{low:.3f}; {high:.3f}], from {firm:.3f} by half-years, "
+            f"beside the trees {candidate.trees.lead:.3f}",
             flush=True,
         )
         for claim, read in claims[:2] if arguments.power else ():
             groups = crossed(own, read.model, read.beside, read.share)
             spreads = spreads_of(groups)
             simulated = [(planted, 0.0) for planted in PLANTED] + [(0.0, c) for c in CARRIES]
-            for planted, carry in simulated:
+            for (planted, carry), months in itertools.product(simulated, (1, HALF_YEAR)):
                 power.append(
                     {
                         "claim": claim,
@@ -1370,6 +1421,7 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
                         "month_spread": round(spreads[1], 4),
                         "cell_spread": round(spreads[2], 4),
                         "months_carry": carry,
+                        "occasion_months": months,
                         "level": round(level, 5),
                         "planted": planted,
                         "confirmed": confirmed_share(
@@ -1377,6 +1429,7 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
                             spreads,
                             planted,
                             carry=carry,
+                            months=months,
                             alpha=level,
                             draws=arguments.power,
                         ),
@@ -1390,9 +1443,15 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
                 "model": candidate.model,
                 "control": candidate.control,
                 "passes": passes,
+                "holds_by_half_years": holds,
                 "may_lead_the_trees": candidate.may_lead_the_trees,
             }
-            for candidate, passes in zip(candidates, floor_passed(candidates), strict=True)
+            for candidate, passes, holds in zip(
+                candidates,
+                floor_passed(candidates),
+                floor_passed(candidates, half_years=True),
+                strict=True,
+            )
         ],
     )
     if power:

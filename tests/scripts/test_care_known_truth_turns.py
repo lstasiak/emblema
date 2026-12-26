@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from scripts.care_excerpts import Event, Hours
 from scripts.care_known_truth_turns import (
     DAYS,
     FLOOR_SHARE,
+    HALF_YEAR,
     PLACES,
     SIZES,
     STRETCH_FIRST,
@@ -93,6 +95,7 @@ def test_the_instruments_settings_are_the_ones_declared() -> None:
     assert (turns.LEAST_READ, turns.NULL_APART, turns.LEAST_HELD) == (0.5, 0.1, 0.9)
     assert (turns.TABLE_ROWS, turns.RESAMPLES) == (10_000, 10_000)
     assert (turns.PLANTED, turns.CARRIES) == ((0.0, 0.03, 0.05, 0.1), (0.6, 0.8))
+    assert HALF_YEAR == 6
     # A week is laid at four places of a segment, a fortnight at two, a month at one.
     assert PLACES == ((7, 0), (7, 1), (7, 2), (7, 3), (15, 0), (15, 1), (30, 0))
 
@@ -701,6 +704,14 @@ def test_a_model_passes_the_floor_where_it_detects_as_the_trees_do_and_leads_its
 
     assert ahead.leads.lead == pytest.approx(0.08, abs=0.02)
     assert ahead.detects.share == FLOOR_SHARE
+    # Each claim of the floor is read again with half-years for occasions.
+    again = (ahead.detects_by_half_years, ahead.leads_by_half_years)
+    assert [(read.months, read.share, read.beside) for read in again] == [
+        (HALF_YEAR, FLOOR_SHARE, TREES),
+        (HALF_YEAR, 1.0, "control"),
+    ]
+    assert ahead.leads_by_half_years.occasions < ahead.leads.occasions
+    assert ahead.leads_by_half_years.lead == pytest.approx(ahead.leads.lead, abs=0.02)
     assert ahead.detects.lead == pytest.approx(0.28 - 0.5 * 0.33, abs=0.03)
     assert floor_passed([ahead]) == (True,)
     assert floor_passed([level]) == (False,)
@@ -727,8 +738,19 @@ def test_a_family_of_models_is_held_to_the_level_together_by_each_models_weaker_
     # At 17 degrees a lead of 2.3 errors has a chance of 0.017, one of 2.0 errors of 0.031.
     firm, close, short = claimed(0.05), claimed(0.023), claimed(0.020)
 
-    def candidate(detects: Compared, leads: Compared) -> Candidate:
-        return Candidate(model="model", control="control", detects=detects, leads=leads, trees=firm)
+    def candidate(
+        detects: Compared, leads: Compared, by_half_years: tuple[Compared, Compared] | None = None
+    ) -> Candidate:
+        again = by_half_years or (detects, leads)
+        return Candidate(
+            model="model",
+            control="control",
+            detects=detects,
+            leads=leads,
+            trees=firm,
+            detects_by_half_years=again[0],
+            leads_by_half_years=again[1],
+        )
 
     assert 0.0125 < close.reading.p_value() < 0.025 < short.reading.p_value()
     # Alone it is held to the level; one of two is held to half of it.
@@ -738,6 +760,12 @@ def test_a_family_of_models_is_held_to_the_level_together_by_each_models_weaker_
     # Either claim short of the level fails the model, the other however firm.
     assert floor_passed([candidate(firm, short)]) == (False,)
     assert floor_passed([candidate(short, firm)]) == (False,)
+    # By half-years the floor is that of the claims read by half-years.
+    for by_half_years in ((firm, short), (short, firm)):
+        fragile = candidate(firm, firm, by_half_years)
+        assert floor_passed([fragile]) == (True,)
+        assert floor_passed([fragile], half_years=True) == (False,)
+    assert floor_passed([candidate(short, short, (firm, firm))], half_years=True) == (True,)
 
 
 def test_a_model_may_lead_the_trees_unless_its_lift_lies_wholly_below_theirs() -> None:
@@ -1098,12 +1126,24 @@ def test_a_reading_writes_each_segment_each_lead_the_floor_and_what_a_lead_takes
     arguments = reading_arguments(trees, out, "ridge_720:median_720", "extra:median_720")
 
     def simulated(
-        groups: object, spreads: object, lead: float, *, carry: float, alpha: float, draws: int
+        groups: object,
+        spreads: object,
+        lead: float,
+        *,
+        carry: float,
+        months: int,
+        alpha: float,
+        draws: int,
     ) -> float:
         """What a simulation was asked for, in place of what it would find."""
-        return lead + carry + alpha + draws / 1000
+        return lead + carry + alpha + draws / 1000 + months / 100
+
+    def held(candidates: Sequence[Candidate], *, half_years: bool = False) -> tuple[bool, ...]:
+        """Which floor was asked for, in place of who passes it."""
+        return tuple(half_years for _ in candidates)
 
     monkeypatch.setattr(turns, "confirmed_share", simulated)
+    monkeypatch.setattr(turns, "floor_passed", held)
 
     main([*arguments, "--answers", f"extra={trees / 'extra'}", "--power", "20"])
 
@@ -1130,12 +1170,21 @@ def test_a_reading_writes_each_segment_each_lead_the_floor_and_what_a_lead_takes
     assert {row["unit"] for row in segments} == {"A-1", "A-2", "B-3", "B-4"}
     assert {"model_lift", "trees_null_30", "control_ceiling_7"} <= set(segments[0])
     readings = kept(out / "readings.csv")
-    whole = {(row["model"], row["claim"]): row for row in readings if not row["without"]}
+    by_month = [row for row in readings if row["occasion_months"] == "1"]
+    whole = {(row["model"], row["claim"]): row for row in by_month if not row["without"]}
     assert set(whole) == {
         (model, claim)
         for model in ("ridge_720", "extra")
         for claim in ("detects", "leads", "trees")
     }
+    # The two claims of the floor are read by half-years too, on fewer occasions.
+    by_half_year = {(r["model"], r["claim"]): r for r in readings if r["occasion_months"] == "6"}
+    assert set(by_half_year) == {
+        (model, claim) for model in ("ridge_720", "extra") for claim in ("detects", "leads")
+    }
+    assert all(
+        int(row["occasions"]) < int(whole[key]["occasions"]) for key, row in by_half_year.items()
+    )
     # A ridge on the conditions the temperatures follow leads their stretch's median.
     assert float(whole[("ridge_720", "leads")]["lead"]) > 0.05
     assert {row["without"] for row in readings if row["claim"] == "leads"} == {"", "A", "B"}
@@ -1148,15 +1197,21 @@ def test_a_reading_writes_each_segment_each_lead_the_floor_and_what_a_lead_takes
     assert without["A"]["lead"] != without["B"]["lead"]
     floor = {row["model"]: row for row in kept(out / "floor.csv")}
     assert floor["ridge_720"]["control"] == "median_720"
-    # Answers of nought say nothing of a temperature: no detector.
-    assert floor["extra"]["passes"] == "False"
+    # A model passes by the floor read by months, and holds by the one read by half-years.
+    assert {(row["passes"], row["holds_by_half_years"]) for row in floor.values()} == {
+        ("False", "True")
+    }
     power = kept(out / "power.csv")
     # Two models, two claims each: four leads planted, and nought twice more with months that
-    # carry over; the level is shared by the family.
-    assert len(power) == 2 * 2 * 6
+    # carry over, each read by months and by half-years; the level is shared by the family.
+    assert len(power) == 2 * 2 * 6 * 2
     assert {row["level"] for row in power} == {"0.0125"}
     assert {row["claim"] for row in power} == {"detects", "leads"}
-    of_claim = [row for row in power if (row["model"], row["claim"]) == ("extra", "leads")]
+    of_claim = [
+        row
+        for row in power
+        if (row["model"], row["claim"], row["occasion_months"]) == ("extra", "leads", "6")
+    ]
     assert [(row["planted"], row["months_carry"]) for row in of_claim] == [
         ("0.0", "0.0"),
         ("0.03", "0.0"),
@@ -1165,10 +1220,11 @@ def test_a_reading_writes_each_segment_each_lead_the_floor_and_what_a_lead_takes
         ("0.0", "0.6"),
         ("0.0", "0.8"),
     ]
-    # Each row is simulated at the lead, the carry and the level it is written with.
+    # Each row is simulated at the lead, the carry, the occasions and the level it is written
+    # with.
     for row in power:
         asked = float(row["planted"]) + float(row["months_carry"]) + float(row["level"]) + 0.02
-        assert float(row["confirmed"]) == pytest.approx(asked)
+        assert float(row["confirmed"]) == pytest.approx(asked + int(row["occasion_months"]) / 100)
 
 
 def test_a_reading_whose_check_fails_judges_nothing_and_leaves_no_earlier_verdict(
@@ -1493,6 +1549,11 @@ def test_months_that_carry_over_confirm_more_of_nothing_than_months_apart() -> N
     # Months drawn one by one hide what a level carried over adds: more is confirmed of nothing.
     assert plain <= 0.03
     assert carried_over > plain + 0.03
+    # Drawn by half-years, less of it is hidden.
+    by_half_years = confirmed_share(
+        groups, spreads, 0.0, carry=0.8, months=HALF_YEAR, draws=300, resamples=200
+    )
+    assert by_half_years < carried_over - 0.02
 
 
 def test_a_months_level_is_one_for_every_turbine_read_in_it() -> None:
@@ -1526,3 +1587,26 @@ def test_a_turbine_read_on_many_temperatures_weighs_as_one_in_what_must_hold() -
     week = next(c for c in checks if c["check"] == "statistic without a rise beside control")
     assert week["value"] == pytest.approx(0.075)
     assert all(c["passed"] for c in checks)
+
+
+def test_an_occasion_of_half_a_year_holds_the_months_of_one_calendar_that_lie_in_it() -> None:
+    lifts = [("A/0/1", 0.10), ("A/0/5", 0.30), ("A/0/7", 0.50), ("A/1/5", 0.70), ("A/0/-1", 0.90)]
+    read = [turn("A-1", month, {"model": lift, "control": 0.0}) for month, lift in lifts]
+    read += [turn("A-2", "A/0/1", {"model": 0.2, "control": 0.0})]
+
+    by_month = crossed(read, "model", "control")
+    by_half_year = crossed(read, "model", "control", months=HALF_YEAR)
+
+    assert len(by_month[0].cells) == 6
+    cells = {(str(cell.unit), cell.occasion): -cell.sums[0] for cell in by_half_year[0].cells}
+    # Months 1 and 5 share a half-year, month 7 lies in the next, the month before the calendar's
+    # first in the one before it, and another calendar's months are its own.
+    assert cells == {
+        ("A-1", "A/0/0"): pytest.approx(0.20),
+        ("A-1", "A/0/1"): pytest.approx(0.50),
+        ("A-1", "A/1/0"): pytest.approx(0.70),
+        ("A-1", "A/0/-1"): pytest.approx(0.90),
+        ("A-2", "A/0/0"): pytest.approx(0.20),
+    }
+    held = compared(read, "model", "control", months=HALF_YEAR, resamples=200)
+    assert (held.months, held.occasions, held.row()["occasion_months"]) == (6, 4, 6)
