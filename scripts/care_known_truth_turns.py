@@ -1,0 +1,1441 @@
+r"""A known truth read with every month of a fitted year in its turn.
+
+A slow rise added to one temperature is read by the reading's own statistic, the level of the
+rise's hours beside the blocks of the year. Read once, after the year, the statistic rests on one
+block's level: on six excerpts it could not tell two models apart. Here every 30-day segment of
+the year stands in its turn as the hours after it: a rise is laid inside the segment, the rest
+of the year is what it is read beside, and the lift is the mean over the segments. That is sound
+for a model that learns nothing from the excerpt's own year in the order of its hours: the
+farm's trees are fitted on other turbines, and a model that reads a stretch reads the one that
+ends a week before the segment.
+
+The turbines of a farm share their weather, so a month lifts them together. The segments are
+therefore cut on one calendar per farm (``calendar_offsets``, by the wind the excerpts measure,
+as an excerpt's own dates may be moved by whole years) and a lead is read over the turbines and
+the months they share.
+
+    uv run scripts/care_known_truth_turns.py siblings --root data/raw/care/CARE_To_Compare \\
+        --trees DIR
+    uv run scripts/care_known_truth_turns.py plan --root data/raw/care/CARE_To_Compare \\
+        --trees DIR --out DIR
+    uv run scripts/care_known_truth_turns.py tables --root data/raw/care/CARE_To_Compare \\
+        --trees DIR --plan DIR --out DIR [--rows 10000] [--seed 1]
+    uv run scripts/care_known_truth_turns.py read --trees DIR --plan DIR --out DIR \\
+        --compare MODEL:CONTROL... [--answers NAME=DIR[:KEY]...] (--commit SHA | --trial) \\
+        [--tables DIR] [--power DRAWS] [--resamples 10000]
+
+``siblings`` writes ``siblings.npz`` beside the trees' hours: per excerpt, the hours of its
+fitted year holding a row of a fault's lead-up in another excerpt of its turbine, which no model
+is read at. ``plan`` places the excerpts labelled without a fault on their farms' calendars and
+writes ``years.csv``; the labels choose the excerpts and nothing else. ``read`` reads each model
+named beside its control and the farm's trees and writes ``turns.csv`` (each segment),
+``readings.csv`` (each lead with its interval over turbines and months, and without each farm in
+turn) and ``floor.csv`` (which models detect as the trees do and lead their controls, the family
+held to the level together); with ``--power`` also ``power.csv``, how often a lead of a known
+size is confirmed on turbines and months laid out and spread as these, and how often a lead of
+nought is where a month's level carries into the next. ``checks.csv`` holds what must hold of
+every model's turns first: where a check fails, the checks and the turns without their lifts
+are written and nothing is judged, which is all a reading does under ``--trial``. A reading
+begins by clearing what an earlier one wrote, and ``inputs.csv`` says what it read and at
+which commit.
+
+``tables`` writes, per planned excerpt, the hours of the farm's other turbines a model in the
+trees' seat is handed (``table-<farm>-<event>.npz``: at most so many rows of ``features`` and the
+temperatures' ``values`` in them, with the most rows asked and the seed that drew them).
+
+A model is the trees (``trees_fleet``), a stretch's ridge or median (``ridge_<hours>``,
+``median_<hours>``), the trees measured from their level over a stretch
+(``trees_stretch_<hours>``), or answers in a directory named with ``--answers``,
+``answers-<farm>-<event>.npz``, held to what they say they were answered from (``Answers``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+from numpy.typing import NDArray
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from emblema.evaluation.domain.identifiers import UnitKey  # noqa: E402
+from emblema.evaluation.domain.statistics.crossed_unit_bootstrap import (  # noqa: E402
+    CrossedUnitBootstrap,
+)
+from emblema.evaluation.domain.statistics.crossed_unit_reading import (  # noqa: E402
+    CrossedUnitReading,
+)
+from emblema.evaluation.domain.statistics.crossed_unit_rules import CrossedUnitRules  # noqa: E402
+from emblema.evaluation.domain.statistics.crossed_units import (  # noqa: E402
+    CrossedCell,
+    CrossedUnits,
+)
+from emblema.shared.kernel.ordering import seeded_rank  # noqa: E402
+from scripts.care_chronos2_answers import (  # noqa: E402
+    DAY,
+    GAP,
+    RECENT,
+    SEGMENT,
+    Reference,
+    chunks_of,
+    clean_source,
+    holds_stop,
+    least_known,
+    planned_rows,
+    stops_of,
+)
+from scripts.care_detection_reading import (  # noqa: E402
+    SETTLING,
+    SPAN,
+    Reading,
+    running_medians,
+    settled,
+    written,
+)
+from scripts.care_excerpts import (  # noqa: E402
+    ROTOR_SPEED,
+    Event,
+    Excerpt,
+    Hours,
+    read_events,
+    read_excerpt,
+)
+from scripts.care_normal_behaviour_scores import others_of, ridge_fit, scale_of  # noqa: E402
+
+Floats = NDArray[np.float64]
+Ints = NDArray[np.int64]
+Bools = NDArray[np.bool_]
+
+DAYS = (7, 15, 30)
+# Each rise as it is laid: its days, and how many of its lengths before the segment's end it ends.
+PLACES = tuple((days, back) for days in DAYS for back in range(SEGMENT // (days * DAY)))
+# A rise's sizes, in robust deviations of the trees' residual.
+SIZES = (1.0, 2.0, 4.0)
+# The year's blocks are read every so many hours: a block an hour on shares all but one of its
+# running medians, each over twelve hours.
+STRIDE = 12
+# The blocks a rise is read beside must cover this many times its own length.
+LEAST_BESIDE = 1.0
+# Two excerpts lie on one calendar where their winds agree this well over this many hours.
+LEAST_AGREEMENT = 0.8
+LEAST_SHARED = 1000
+# A series holds a spread over the shared hours where it exceeds this share of its mean square.
+LEAST_SPREAD = 1e-9
+# The farm's trees, the yardstick every model is read beside.
+TREES = "trees_fleet"
+# A model must lift the statistic by this share of the trees' lift to count as a detector.
+FLOOR_SHARE = 0.5
+# A span without a rise reads at the ceiling from here: a rise can lift it no further.
+CEILING = 0.95
+# The one-sided level a model's lead is held to, and the draws of the months it is read by.
+ALPHA = 0.025
+RESAMPLES = 10_000
+# A model must be read on this share of the segments the trees are read on alone.
+LEAST_READ = 0.5
+# How far a model's statistic without a rise, and its share at the ceiling, may lie from its
+# control's and the trees' on a farm's turbines, at each length of rise: a lift is capped by
+# what the span reads before the rise.
+NULL_APART = 0.1
+# The earliest hour a segment begins at: the longest stretch and the week before it lie before,
+# and the hours a forecaster's stretch is moved back by to end at an hour of the day.
+STRETCH_FIRST = SEGMENT + GAP + DAY - 1
+# The share of the turbine's scored hours a temperature's residual must hold to carry a rise.
+LEAST_HELD = 0.9
+# The most of the other turbines' hours a model in the trees' seat is handed.
+TABLE_ROWS = 10_000
+# The leads planted where a claim's power is simulated, and how much of a month's level the next
+# month is given where a lead of nought is simulated with months that carry over.
+PLANTED = (0.0, 0.03, 0.05, 0.1)
+CARRIES = (0.6, 0.8)
+
+
+def agreement(first: Floats, second: Floats, lag: int) -> tuple[float, int]:
+    """How two series agree with the second begun ``lag`` hours after the first, and on how many.
+
+    The correlation over the hours both hold; nought with fewer than two.
+    """
+    start, shift = max(lag, 0), max(-lag, 0)
+    overlap = min(len(first) - start, len(second) - shift)
+    if overlap < 2:
+        return 0.0, 0
+    one, other = first[start : start + overlap], second[shift : shift + overlap]
+    both = np.isfinite(one) & np.isfinite(other)
+    if both.sum() < 2 or one[both].std() == 0.0 or other[both].std() == 0.0:
+        return 0.0, int(both.sum())
+    return float(np.corrcoef(one[both], other[both])[0, 1]), int(both.sum())
+
+
+def lag_between(first: Floats, second: Floats) -> tuple[int, float] | None:
+    """The hours the second series begins after the first on the clock they share, or None.
+
+    The lag at which they agree most over the hours both hold, where those are at least
+    ``LEAST_SHARED`` and the agreement at least ``LEAST_AGREEMENT``. Every lag is ranked by sums
+    over the shared hours, but for those at which a series does not vary, where such a sum is
+    round-off; the highest is then measured on the hours themselves.
+    """
+    size = len(first) + len(second) - 1
+
+    def summed(one: Floats, other: Floats) -> Floats:
+        """Per lag, the sum over the shared hours of the products of two series."""
+        product = np.fft.irfft(np.fft.rfft(one, size) * np.conj(np.fft.rfft(other, size)), size)
+        return np.asarray(product, dtype=np.float64)
+
+    held, kept = np.isfinite(first), np.isfinite(second)
+    one, other = np.where(held, first, 0.0), np.where(kept, second, 0.0)
+    ones, others = held.astype(np.float64), kept.astype(np.float64)
+    hours = np.rint(summed(ones, others))
+    count = np.maximum(hours, 1.0)
+    of_one, of_other = summed(one, others), summed(ones, other)
+    square, other_square = summed(one * one, others), summed(ones, other * other)
+    spread, other_spread = square - of_one**2 / count, other_square - of_other**2 / count
+    varies = (
+        (hours >= LEAST_SHARED)
+        & (spread > LEAST_SPREAD * square)
+        & (other_spread > LEAST_SPREAD * other_square)
+    )
+    if not varies.any():
+        return None
+    with np.errstate(invalid="ignore", divide="ignore"):
+        agreed = (summed(one, other) - of_one * of_other / count) / np.sqrt(spread * other_spread)
+    place = int(np.argmax(np.where(varies, agreed, -np.inf)))
+    # A sum's place k is the lag k, and the places from the end are the lags below nought.
+    lag = place if place < len(first) else place - size
+    measured, _ = agreement(first, second, lag)
+    return (lag, measured) if measured >= LEAST_AGREEMENT else None
+
+
+def calendar_offsets(winds: Mapping[str, Floats]) -> dict[str, tuple[int, int]]:
+    """Each excerpt's calendar and the hour of it the excerpt begins at.
+
+    Excerpts whose winds agree lie on one calendar, numbered from nought in the order of the
+    names; an excerpt agreeing with none has its own. The offsets are counted from the calendar's
+    first excerpt by name, so the months are those of the excerpts handed and move with them.
+
+    Raises:
+        ValueError: If two paths between excerpts of a calendar give different offsets.
+    """
+    names = sorted(winds)
+    lags = {
+        (a, b): found
+        for i, a in enumerate(names)
+        for b in names[i + 1 :]
+        if (found := lag_between(winds[a], winds[b])) is not None
+    }
+    placed: dict[str, tuple[int, int]] = {}
+    calendar = 0
+    for root in names:
+        if root in placed:
+            continue
+        placed[root] = (calendar, 0)
+        reached = [root]
+        while reached:
+            at = reached.pop()
+            for (a, b), (lag, _) in lags.items():
+                if at not in (a, b):
+                    continue
+                other, offset = (b, placed[at][1] + lag) if at == a else (a, placed[at][1] - lag)
+                if other not in placed:
+                    placed[other] = (calendar, offset)
+                    reached.append(other)
+                elif placed[other][1] != offset:
+                    raise ValueError(
+                        f"{a} and {b}: {lag} hours apart by their winds, "
+                        f"{placed[b][1] - placed[a][1]} by the excerpts between them"
+                    )
+        calendar += 1
+    return placed
+
+
+def segment_starts(offset: int, fitted: int, first: int = 0) -> list[int]:
+    """The first hours of the calendar's segments that lie whole in the hours read of a year.
+
+    ``first`` is the earliest hour a segment may begin at, so a model's stretch lies before it.
+    """
+    start = (-offset) % SEGMENT
+    while start < first:
+        start += SEGMENT
+    return list(range(start, fitted - SEGMENT + 1, SEGMENT))
+
+
+def shared(residuals: Sequence[Floats]) -> list[Floats]:
+    """Each model's residuals, missing wherever any of them is.
+
+    Raises:
+        ValueError: If no residuals are handed, or they differ in shape.
+    """
+    if not residuals or len({residual.shape for residual in residuals}) != 1:
+        raise ValueError("models are compared on residuals of one shape")
+    held = np.all([np.isfinite(residual) for residual in residuals], axis=0)
+    return [np.where(held, residual, np.nan) for residual in residuals]
+
+
+def block_levels(medians: Floats, reach: int, held: Ints, stride: int = STRIDE) -> Floats:
+    """The level of each of a year's blocks read as an event is: at the hours it holds a median.
+
+    A block is left out where it holds one at fewer than half of them, as the reading leaves it.
+    """
+    if len(medians) < reach or not len(held):
+        return np.empty(0)
+    blocks = sliding_window_view(medians, reach)[::stride][:, held]
+    alike = blocks[(~np.isnan(blocks)).sum(axis=1) * 2 >= len(held)]
+    return Reading.LEVEL.of(alike) if len(alike) else np.empty(0)
+
+
+def turn_statistics(
+    residual: Floats,
+    starts: Sequence[int],
+    spread: float,
+    *,
+    stride: int = STRIDE,
+    least_beside: float = LEAST_BESIDE,
+) -> tuple[Floats, Floats]:
+    """The reading's statistic of each segment in its turn, without a rise and with each one.
+
+    Args:
+        residual: A model's residual of one temperature over a fitted year, missing where an
+            hour is not read.
+        starts: The first hour of each segment.
+        spread: What a rise of size one comes to in the temperature's unit.
+        stride: The hours between the year's blocks read.
+        least_beside: How many times a rise's length the blocks it is read beside must cover.
+
+    Returns:
+        ``[segments, places]`` without a rise and ``[segments, places, sizes]`` with one, in the
+        order of ``PLACES`` and ``SIZES``; missing where the rise's hours hold no settled span
+        or the rest of the year too few blocks alike.
+
+    Raises:
+        ValueError: If a segment does not lie in the residual's hours.
+    """
+    hours = len(residual)
+    if any(not 0 <= start <= hours - SEGMENT for start in starts):
+        raise ValueError(f"a segment of {SEGMENT} hours does not lie in {hours}")
+    nulls = np.full((len(starts), len(PLACES)), np.nan)
+    risen = np.full((len(starts), len(PLACES), len(SIZES)), np.nan)
+    for at, start in enumerate(starts):
+        end = start + SEGMENT
+        outside = np.ones(hours, dtype=np.bool_)
+        outside[start:end] = False
+        scale = scale_of(np.where(outside, residual, np.nan), hours)
+        if scale is None:
+            continue
+        centre, deviation = scale
+        far = settled(np.abs(residual - centre) / deviation, SETTLING)
+        # The year without the segment. No block spans the gap: the medians are missing over
+        # more hours than a block holds.
+        rest = np.concatenate([far[:start], np.full(SEGMENT, np.nan), far[end:]])
+        beside = running_medians(rest)[SPAN - 1 :]
+        for place, (days, back) in enumerate(PLACES):
+            length = days * DAY
+            last = end - back * length
+            first = last - length
+            event = running_medians(far[first:last])[SPAN - 1 :]
+            held = np.flatnonzero(~np.isnan(event))
+            if not len(held):
+                continue
+            levels = block_levels(beside, length - SPAN + 1, held, stride)
+            if not len(levels) or len(levels) * stride < least_beside * length:
+                continue
+            level = Reading.LEVEL.of(event[None, held])[0]
+            nulls[at, place] = 1.0 - float((levels >= level).mean())
+            grown = np.arange(1, length + 1) / length
+            for z, size in enumerate(SIZES):
+                lifted = np.abs(residual[first:last] + size * spread * grown - centre) / deviation
+                # A rise moves no hour in or out of the hours read: the settled hours stand.
+                within = np.where(np.isnan(far[first:last]), np.nan, lifted)
+                level = Reading.LEVEL.of(running_medians(within)[SPAN - 1 :][None, held])[0]
+                risen[at, place, z] = 1.0 - float((levels >= level).mean())
+    return nulls, risen
+
+
+def lift_of(nulls: Floats, risen: Floats) -> Floats:
+    """Per segment, the mean lift over the lengths read, each the mean over its places and sizes.
+
+    Missing where no place of the segment is read.
+    """
+
+    def mean_of_read(values: Floats) -> Floats:
+        read = np.isfinite(values)
+        total = np.where(read, values, 0.0).sum(axis=1)
+        return np.where(read.any(axis=1), total / np.maximum(read.sum(axis=1), 1), np.nan)
+
+    lifts = risen - nulls[:, :, None]
+    by_length = [
+        mean_of_read(
+            lifts[:, [place for place, (of, _) in enumerate(PLACES) if of == days]].reshape(
+                len(lifts), -1
+            )
+        )
+        for days in DAYS
+    ]
+    return mean_of_read(np.stack(by_length, axis=1))
+
+
+def stretch_models(
+    features: Floats, targets: Floats, starts: Sequence[int], length: int, held: Bools
+) -> tuple[Floats, Floats]:
+    """What a stretch alone says of each segment's hours: its median, and a ridge fitted on it.
+
+    Both ``[hours, temperatures]``, missing outside the segments. A segment's stretch is the
+    ``length`` hours that end a week before it, and a temperature is answered where enough of
+    them are known, as a forecaster handed the stretch answers it. Both are fitted on the
+    stretch's hours no stop holds: those are the hours a model is read at, and every model is
+    handed the rotor's speed that says which they are. The ridge reads what the trees read,
+    the conditions and the loads before the hour: the cheapest model of a stretch. A
+    forecaster's stretch ends up to 23 hours earlier, at the hour of the day of the hour it
+    answers, so these read hours a little nearer the segment than it does.
+    """
+    median = np.full(targets.shape, np.nan)
+    ridge = np.full(targets.shape, np.nan)
+    whole = np.isfinite(features).all(axis=1)
+    for start in starts:
+        end = start - GAP
+        if end - length < 0:
+            continue
+        stretch, segment = slice(end - length, end), slice(start, start + SEGMENT)
+        read = np.arange(start, start + SEGMENT)[whole[segment]]
+        for t in range(targets.shape[1]):
+            known = np.isfinite(targets[stretch, t])
+            if known.sum() < least_known(length):
+                continue
+            rows = known & ~held[stretch]
+            if not rows.any():
+                continue
+            median[segment, t] = np.median(targets[stretch, t][rows])
+            rows &= whole[stretch]
+            if rows.any():
+                fit = ridge_fit(features[stretch][rows], targets[stretch, t][rows], 0)
+                ridge[read, t] = fit(features[read])
+    return median, ridge
+
+
+def recentred(residuals: Floats, starts: Sequence[int], length: int) -> Floats:
+    """A model's residuals with each segment's measured from the median of its stretch.
+
+    What a turbine's own earlier hours can add to a model that never read it: the level its
+    residual stood at over the ``length`` hours that end a week before the segment. Missing
+    outside the segments and where the stretch holds too few residuals.
+    """
+    moved = np.full(residuals.shape, np.nan)
+    for start in starts:
+        end = start - GAP
+        if end - length < 0:
+            continue
+        stretch = residuals[end - length : end]
+        known = np.isfinite(stretch)
+        level = np.full(residuals.shape[1], np.nan)
+        for t in np.flatnonzero(known.sum(axis=0) >= least_known(length)):
+            level[t] = np.median(stretch[known[:, t], t])
+        moved[start : start + SEGMENT] = residuals[start : start + SEGMENT] - level
+    return moved
+
+
+@dataclass(frozen=True)
+class Year:
+    """An excerpt's fitted year as the test reads it.
+
+    Attributes:
+        label: The excerpt's name.
+        farm: Its farm.
+        turbine: Its turbine, the unit a lead is read over.
+        calendar: Which of the farm's calendars it lies on.
+        offset: The hour of that calendar it begins at.
+        starts: The first hour of each segment read.
+        temperatures: The temperatures a rise is laid into.
+        spreads: Per such temperature, what a rise of size one comes to.
+        residuals: Per model, ``[hours, temperatures]`` over the year, missing where an hour
+            is not read.
+    """
+
+    label: str
+    farm: str
+    turbine: int
+    calendar: int
+    offset: int
+    starts: tuple[int, ...]
+    temperatures: tuple[int, ...]
+    spreads: tuple[float, ...]
+    residuals: Mapping[str, Floats]
+
+    @property
+    def unit(self) -> str:
+        return f"{self.farm}-{self.turbine}"
+
+    def occasion(self, start: int) -> str:
+        """The calendar's month a segment lies in, by its middle hour."""
+        month = (self.offset + start + SEGMENT // 2) // SEGMENT
+        return f"{self.farm}/{self.calendar}/{month}"
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One temperature's segment in its turn, read by several models on the hours they share.
+
+    Attributes:
+        label: The excerpt.
+        unit: Its turbine.
+        farm: Its farm.
+        occasion: The calendar's month.
+        temperature: The temperature the rises are laid into.
+        start: The segment's first hour.
+        lifts: Per model, the segment's mean lift.
+        nulls: Per model and length of rise, its mean statistic without a rise; missing where
+            the length is not read.
+        ceilings: Per model and length, the share of its places read at the ceiling without
+            a rise.
+    """
+
+    label: str
+    unit: str
+    farm: str
+    occasion: str
+    temperature: int
+    start: int
+    lifts: Mapping[str, float]
+    nulls: Mapping[str, tuple[float, ...]]
+    ceilings: Mapping[str, tuple[float, ...]]
+
+
+def by_length(values: Floats) -> tuple[float, ...]:
+    """The mean over each length's places read; missing where a length has none."""
+    means = []
+    for days in DAYS:
+        of = values[[place for place, (length, _) in enumerate(PLACES) if length == days]]
+        read = of[np.isfinite(of)]
+        means.append(float(read.mean()) if len(read) else float("nan"))
+    return tuple(means)
+
+
+def turns_of(year: Year, models: Sequence[str]) -> list[Turn]:
+    """Every segment of a year read by the models named, each temperature on their shared hours.
+
+    A segment none of whose places is read is left out: sharing their hours, the models are
+    read at the same places or not at all.
+    """
+    turns: list[Turn] = []
+    for temperature, spread in zip(year.temperatures, year.spreads, strict=True):
+        masked = shared([year.residuals[model][:, temperature] for model in models])
+        read = {
+            model: turn_statistics(residual, year.starts, spread)
+            for model, residual in zip(models, masked, strict=True)
+        }
+        lifts = {model: lift_of(*statistics) for model, statistics in read.items()}
+        for at, start in enumerate(year.starts):
+            if not np.isfinite(lifts[models[0]][at]):
+                continue
+            nulls = {model: read[model][0][at] for model in models}
+            at_ceiling = {
+                model: np.where(np.isfinite(null), null >= CEILING, np.nan)
+                for model, null in nulls.items()
+            }
+            turns.append(
+                Turn(
+                    label=year.label,
+                    unit=year.unit,
+                    farm=year.farm,
+                    occasion=year.occasion(start),
+                    temperature=temperature,
+                    start=start,
+                    lifts={model: float(lifts[model][at]) for model in models},
+                    nulls={model: by_length(null) for model, null in nulls.items()},
+                    ceilings={model: by_length(share) for model, share in at_ceiling.items()},
+                )
+            )
+    return turns
+
+
+def over_turbines(values: Sequence[tuple[str, str, float]]) -> float:
+    """The mean over turbines of each turbine's mean over its months, a month the mean of its turns.
+
+    Each value comes with its turbine and month; missing ones are left out, and the mean is
+    missing where none is left. The weights are those a lead is read with.
+    """
+    cells: dict[tuple[str, str], list[float]] = {}
+    for unit, occasion, value in values:
+        if np.isfinite(value):
+            cells.setdefault((unit, occasion), []).append(value)
+    units: dict[str, list[float]] = {}
+    for (unit, _), of_cell in cells.items():
+        units.setdefault(unit, []).append(float(np.mean(of_cell)))
+    return float(np.mean([np.mean(of_unit) for of_unit in units.values()])) if units else np.nan
+
+
+def crossed(
+    turns: Sequence[Turn], model: str, beside: str, share: float = 1.0
+) -> list[CrossedUnits]:
+    """A model's lift over ``share`` of another's, as cells of a turbine in a calendar's month.
+
+    A group is a farm. A cell is the mean over the turns of its turbine and month, each excerpt
+    and temperature weighing alike, of the other's lift less the model's: a lead lies below
+    nought, as a reading on crossed units takes it.
+    """
+    cells: dict[str, dict[tuple[str, str], list[float]]] = {}
+    for turn in turns:
+        behind = share * turn.lifts[beside] - turn.lifts[model]
+        cells.setdefault(turn.farm, {}).setdefault((turn.unit, turn.occasion), []).append(behind)
+    return [
+        CrossedUnits(
+            group=farm,
+            members=(beside,),
+            cells=tuple(
+                CrossedCell(
+                    unit=UnitKey(unit), occasion=occasion, windows=1, sums=(float(np.mean(values)),)
+                )
+                for (unit, occasion), values in sorted(of_farm.items())
+            ),
+        )
+        for farm, of_farm in sorted(cells.items())
+    ]
+
+
+@dataclass(frozen=True)
+class Compared:
+    """A model's lift beside another's over the turbines and the months they share.
+
+    Attributes:
+        model: The model read.
+        beside: The model it is read beside.
+        share: The share of the other's lift it is held to.
+        reading: The lead as a reading on crossed units takes it, below nought.
+        units: How many turbines it is read on.
+        occasions: How many months.
+    """
+
+    model: str
+    beside: str
+    share: float
+    reading: CrossedUnitReading
+    units: int
+    occasions: int
+
+    @property
+    def lead(self) -> float:
+        """The model's mean lift less the share of the other's, over the turbines."""
+        return -self.reading.log_ratio
+
+    def edges(self) -> tuple[float, float]:
+        """Where the lead lies, each tail the level a claim is held to."""
+        low, high = self.reading.edges(1.0 - 2.0 * ALPHA)
+        return -high, -low
+
+    def row(self) -> dict[str, object]:
+        low, high = self.edges()
+        return {
+            "model": self.model,
+            "beside": self.beside,
+            "share": self.share,
+            "lead": round(self.lead, 4),
+            "error": round(self.reading.standard_error, 4),
+            "low": round(low, 4),
+            "high": round(high, 4),
+            "chance": round(self.reading.p_value(), 5),
+            "degrees": self.reading.degrees,
+            "units": self.units,
+            "occasions": self.occasions,
+        }
+
+
+def compared(
+    turns: Sequence[Turn],
+    model: str,
+    beside: str,
+    share: float = 1.0,
+    *,
+    resamples: int = RESAMPLES,
+) -> Compared:
+    """A model's lift beside ``share`` of another's, read over the turbines and their months.
+
+    Raises:
+        ValueError: If the turns hold no segment.
+    """
+    if not turns:
+        raise ValueError(f"{model} beside {beside}: no segment is read")
+    groups = crossed(turns, model, beside, share)
+    return Compared(
+        model=model,
+        beside=beside,
+        share=share,
+        reading=CrossedUnitBootstrap(resamples=resamples).read(groups),
+        units=sum(len(group.units) for group in groups),
+        occasions=len({occasion for group in groups for occasion in group.occasions}),
+    )
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """A model held to the floor: a detector as the trees are one, and ahead of its control.
+
+    Attributes:
+        model: The model.
+        control: The cheapest model of what it reads.
+        detects: Its lift beside ``FLOOR_SHARE`` of the trees'.
+        leads: Its lift beside its control's.
+        trees: Its lift beside the trees'.
+    """
+
+    model: str
+    control: str
+    detects: Compared
+    leads: Compared
+    trees: Compared
+
+    @classmethod
+    def read(
+        cls, turns: Sequence[Turn], model: str, control: str, *, resamples: int = RESAMPLES
+    ) -> Candidate:
+        """A model read on the turns it shares with its control and the trees."""
+        return cls(
+            model=model,
+            control=control,
+            detects=compared(turns, model, TREES, FLOOR_SHARE, resamples=resamples),
+            leads=compared(turns, model, control, resamples=resamples),
+            trees=compared(turns, model, TREES, resamples=resamples),
+        )
+
+    @property
+    def may_lead_the_trees(self) -> bool:
+        """Whether its lift beside the trees' does not lie wholly below theirs.
+
+        Each model is held to the level on its own here, not the family together: this denies
+        a claim, and denies it a little too readily where several models are read.
+        """
+        return self.trees.edges()[1] >= 0.0
+
+
+def floor_passed(candidates: Sequence[Candidate]) -> tuple[bool, ...]:
+    """Per candidate, whether it passes the floor, the family held to the level together.
+
+    A candidate enters by the larger chance of its two claims, to detect and to lead its
+    control, and the candidates are held under Holm's correction.
+    """
+    rows = [(candidate.detects.reading, candidate.leads.reading) for candidate in candidates]
+    return CrossedUnitRules(alpha=ALPHA).leads(rows)
+
+
+def gates(
+    turns: Sequence[Turn], model: str, control: str, alone: Mapping[str, int]
+) -> list[dict[str, object]]:
+    """What must hold of a model's turns before its lead is judged.
+
+    ``alone`` is, per farm, how many segments the trees are read on by themselves. A model read
+    on few of a farm's, on one turbine or in one month, or whose spans without a rise read
+    apart from its control's or the trees', is not laid out as they are: its lift is no measure
+    of what it detects. The spans are compared farm by farm and length by length, over the
+    turbines as a lead is; a length that under half a farm's turns read is reported and holds
+    nothing back, as it weighs little in a lift and its spans are few.
+    """
+    checks: list[dict[str, object]] = []
+
+    def check(name: str, value: float, bound: float, passed: bool, **where: object) -> None:
+        checks.append(
+            {"model": model, "check": name, "farm": "", "days": "", "read": ""}
+            | where
+            | {"value": round(value, 4), "bound": bound, "passed": bool(passed)}
+        )
+
+    units, months = {t.unit for t in turns}, {t.occasion for t in turns}
+    check("turbines read", len(units), 2, len(units) >= 2)
+    check("months read", len(months), 2, len(months) >= 2)
+    for farm, segments in sorted(alone.items()):
+        own = [turn for turn in turns if turn.farm == farm]
+        share = len(own) / max(segments, 1)
+        check(
+            "segments read beside the trees' own", share, LEAST_READ, share >= LEAST_READ, farm=farm
+        )
+        for at, days in enumerate(DAYS):
+            read = float(np.mean([np.isfinite(t.nulls[model][at]) for t in own])) if own else 0.0
+            for beside in (control, TREES):
+                for name, of in (
+                    ("statistic without a rise", "nulls"),
+                    ("share at the ceiling", "ceilings"),
+                ):
+                    apart = over_turbines(
+                        [
+                            (
+                                t.unit,
+                                t.occasion,
+                                getattr(t, of)[model][at] - getattr(t, of)[beside][at],
+                            )
+                            for t in own
+                        ]
+                    )
+                    check(
+                        f"{name} beside {beside}",
+                        apart,
+                        NULL_APART,
+                        read < LEAST_READ or abs(apart) <= NULL_APART,
+                        farm=farm,
+                        days=days,
+                        read=round(read, 4),
+                    )
+    return checks
+
+
+def spreads_of(groups: Sequence[CrossedUnits]) -> tuple[float, float, float]:
+    """How far a lead's cells spread between turbines, between a farm's months and beyond both.
+
+    The months held by two turbines or more are fitted as a turbine's level and a month's; what
+    is left over is the cells' own spread. A month's spread is its levels' within a farm less
+    what the cells' own puts into them, and a turbine's is its means' over every month it is
+    read in less what the months and the cells put into those.
+    """
+    cells = [
+        (group.group, str(cell.unit), cell.occasion, -cell.sums[0])
+        for group in groups
+        for cell in group.cells
+    ]
+    held = {occasion: sum(o == occasion for _, _, o, _ in cells) for _, _, occasion, _ in cells}
+    paired = [cell for cell in cells if held[cell[2]] >= 2]
+    units = sorted({unit for _, unit, _, _ in paired})
+    months = sorted({occasion for _, _, occasion, _ in paired})
+    design = np.zeros((len(paired), len(units) + len(months)))
+    for row, (_, unit, occasion, _) in enumerate(paired):
+        design[row, units.index(unit)] = 1.0
+        design[row, len(units) + months.index(occasion)] = 1.0
+    values = np.asarray([value for *_, value in paired])
+    fitted, _, rank, _ = np.linalg.lstsq(design, values, rcond=None)
+    left = values - design @ fitted
+    freedom = len(paired) - int(rank)
+    own = float(left @ left / freedom) if freedom > 0 else 0.0
+    farm_of = {occasion: farm for farm, _, occasion, _ in paired}
+    levels: dict[str, list[tuple[float, int]]] = {}
+    for at, occasion in enumerate(months):
+        levels.setdefault(farm_of[occasion], []).append(
+            (float(fitted[len(units) + at]), held[occasion])
+        )
+    between, noise, count = 0.0, 0.0, 0
+    for of_farm in levels.values():
+        if len(of_farm) < 2:
+            continue
+        between += float(np.var([level for level, _ in of_farm], ddof=1)) * len(of_farm)
+        noise += sum(own / turbines for _, turbines in of_farm)
+        count += len(of_farm)
+    month = max(between / count - noise / count, 0.0) if count else 0.0
+    every = sorted({unit for _, unit, _, _ in cells})
+    read = {unit: [value for _, u, _, value in cells if u == unit] for unit in every}
+    means = [float(np.mean(of_unit)) for of_unit in read.values()]
+    within = float(np.mean([(month + own) / len(of_unit) for of_unit in read.values()]))
+    turbine = max(float(np.var(means, ddof=1)) - within, 0.0) if len(means) > 1 else 0.0
+    return float(np.sqrt(turbine)), float(np.sqrt(month)), float(np.sqrt(own))
+
+
+def month_before(occasion: str) -> str:
+    """The calendar's month before a month, as the months are named."""
+    calendar, _, month = occasion.rpartition("/")
+    return f"{calendar}/{int(month) - 1}"
+
+
+def confirmed_share(
+    groups: Sequence[CrossedUnits],
+    spreads: tuple[float, float, float],
+    lead: float,
+    *,
+    carry: float = 0.0,
+    alpha: float = ALPHA,
+    draws: int = 1000,
+    resamples: int = 500,
+    seed: int = 1,
+) -> float:
+    """How often a lead of a known size is confirmed on turbines and months laid out as these.
+
+    Each simulated reading draws a level for every turbine, one for every month of a farm and
+    one for every cell, about the lead planted, with the spreads given, and is read as a real
+    one is. A month's level takes ``carry`` of the level of the month before it, where the
+    calendar holds one, and keeps its spread. A lead of nought shows how often the level is
+    exceeded where nothing is there.
+    """
+    unit_spread, month_spread, cell_spread = spreads
+    layout = [
+        (group.group, str(cell.unit), cell.occasion) for group in groups for cell in group.cells
+    ]
+    units = sorted({unit for _, unit, _ in layout})
+    # In the calendar's order, so the month before a month is drawn before it.
+    months = sorted(
+        {occasion for _, _, occasion in layout},
+        key=lambda name: (name.rpartition("/")[0], int(name.rpartition("/")[2])),
+    )
+    random = np.random.default_rng(seed)
+    confirmed = 0
+    for draw in range(draws):
+        of_unit = dict(zip(units, random.normal(scale=unit_spread, size=len(units)), strict=True))
+        of_month: dict[str, float] = {}
+        for month in months:
+            fresh = float(random.normal(scale=month_spread))
+            before = of_month.get(month_before(month))
+            of_month[month] = (
+                fresh if before is None else carry * before + np.sqrt(1.0 - carry**2) * fresh
+            )
+        own = random.normal(scale=cell_spread, size=len(layout))
+        by_farm: dict[str, list[CrossedCell]] = {}
+        for (farm, unit, occasion), extra in zip(layout, own, strict=True):
+            value = lead + of_unit[unit] + of_month[occasion] + extra
+            by_farm.setdefault(farm, []).append(
+                CrossedCell(unit=UnitKey(unit), occasion=occasion, windows=1, sums=(-value,))
+            )
+        reading = CrossedUnitBootstrap(resamples=resamples, seed=seed + draw).read(
+            [
+                CrossedUnits(group=farm, members=("beside",), cells=tuple(of_farm))
+                for farm, of_farm in sorted(by_farm.items())
+            ]
+        )
+        confirmed += reading.p_value() < alpha
+    return confirmed / draws
+
+
+def carrying(trees: Floats, conditions: int) -> list[int]:
+    """The temperatures a rise is laid into: of the first chunk, those the trees answer enough.
+
+    A temperature's share is of the hours in which any temperature is scored, so a turbine's
+    stops do not count against its sensors. The first chunk is what a forecaster answers in one
+    call, so every model is read on the same temperatures.
+    """
+    scored = np.isfinite(trees)
+    known = scored[scored.any(axis=1)].mean(axis=0) >= LEAST_HELD
+    return [int(t) for t in chunks_of(trees.shape[1], conditions)[0] if known[t]]
+
+
+def named_stretch(model: str, kind: str) -> int | None:
+    """The hours of the stretch a model's name ends in, if it is of the kind.
+
+    Raises:
+        ValueError: If the name is of the kind and ends in no number of hours above nought,
+            or in more than a segment's: the first segment begins where such a stretch ends.
+    """
+    prefix = f"{kind}_"
+    if not model.startswith(prefix):
+        return None
+    hours = model.removeprefix(prefix)
+    if not hours.isdigit() or not 1 <= int(hours) <= SEGMENT:
+        raise ValueError(f"{model} names no stretch of a segment's hours or fewer")
+    return int(hours)
+
+
+@dataclass(frozen=True)
+class Answers:
+    """Where a model's answers lie.
+
+    Attributes:
+        directory: The directory of its ``answers-<farm>-<event>.npz``.
+        key: The array of answers in each file, ``[hours, temperatures]``.
+        name: The model's name, which a file that says the form it was answered in must say.
+        commit: The commit every file must say it was answered at, on a clean tree, with what
+            it was answered from; empty in a trial, which takes a file that says neither.
+    """
+
+    directory: Path
+    key: str
+    name: str = ""
+    commit: str = ""
+
+    @classmethod
+    def named(cls, spec: str, commit: str = "") -> tuple[str, Answers]:
+        """A model's name and its answers, from ``NAME=DIR`` or ``NAME=DIR:KEY``.
+
+        The key is what follows the last colon after the directory's last separator.
+
+        Raises:
+            ValueError: If the spec names no model or no directory.
+        """
+        name, _, where = spec.partition("=")
+        directory, colon, key = where.rpartition(":")
+        if not colon or "/" in key:
+            directory, key = where, "answers"
+        if not name or not directory or not key:
+            raise ValueError(f"{spec} names no model and directory of answers")
+        return name, cls(Path(directory), key, name, commit)
+
+    def of(self, label: str, starts: Sequence[int], digests: Sequence[str] = ()) -> Floats:
+        """An excerpt's answers.
+
+        ``digests`` are those of what the excerpt's answers may have been answered from.
+
+        Raises:
+            ValueError: If the file says it was answered from something else, for other
+                segments than the plan's or in another form than the model's name; if a
+                forecaster's form says no segments; or, where a commit is held to, if the file
+                does not say that commit on a clean tree and what it was answered from.
+        """
+        held = np.load(self.directory / f"answers-{label}.npz")
+        here = f"{label}: the answers in {self.directory}"
+        if self.commit:
+            if "commit" not in held or "hourly_sha256" not in held:
+                raise ValueError(f"{here} do not say what they were answered from and at")
+            if str(held["commit"]) != self.commit or bool(held["dirty"]):
+                raise ValueError(f"{here} are of another commit")
+        if "hourly_sha256" in held and str(held["hourly_sha256"]) not in digests:
+            raise ValueError(f"{here} are of other hours or another table")
+        if self.name and "form" in held and str(held["form"]) != self.name:
+            raise ValueError(f"{here} are {held['form']}'s, not {self.name}'s")
+        framed = self.name.startswith("reference-") or "starts" in held
+        if framed and (
+            "starts" not in held or [int(start) for start in held["starts"]] != list(starts)
+        ):
+            raise ValueError(f"{here} are of other segments")
+        return np.asarray(held[self.key], dtype=np.float64)
+
+
+def year_of(
+    trees: Path,
+    row: Mapping[str, str],
+    siblings: Bools,
+    models: Sequence[str],
+    answers: Mapping[str, Answers],
+    tables: Path | None = None,
+) -> Year:
+    """A planned excerpt's year with the residuals of the models named.
+
+    Answers that say what they were answered from are held to the hours read here: with the
+    excerpt's mask of a sibling's fault hours, as a forecaster's are, or with its table in
+    ``tables``, as a tabular model's.
+
+    Every model is read off the hours held by a stop within a day and off a sibling excerpt's
+    fault hours alike, and the rises are sized and the temperatures chosen on the hours read.
+
+    Raises:
+        ValueError: If a model is neither built here nor named with its answers.
+    """
+    label = row["label"]
+    hours = (trees / f"hourly-{label}.npz").read_bytes()
+    beside = [np.asarray(siblings, dtype=np.bool_).tobytes()]
+    if tables is not None:
+        beside.append((tables / f"table-{label}.npz").read_bytes())
+    digests = [hashlib.sha256(hours + extra).hexdigest() for extra in beside]
+    hourly = np.load(io.BytesIO(hours))
+    fitted = int(hourly["fitted"])
+    targets = np.where(siblings[:, None], np.nan, hourly["targets"])
+    speed = hourly["context"][:, targets.shape[1] + ROTOR_SPEED]
+    held = holds_stop(stops_of(speed, fitted), RECENT)
+    fleet = np.where(
+        held[:, None], np.nan, targets - np.load(trees / f"answers-{label}.npz")["fleet"]
+    )
+    starts = [int(start) for start in row["starts"].split()]
+    of_stretch: dict[int, tuple[Floats, Floats]] = {}
+    residuals: dict[str, Floats] = {}
+    for model in dict.fromkeys([TREES, *models]):
+        if model == TREES:
+            residual = fleet
+        elif model in answers:
+            residual = targets - answers[model].of(label, starts, digests)
+        elif (length := named_stretch(model, "trees_stretch")) is not None:
+            residual = recentred(fleet, starts, length)
+        elif (
+            length := named_stretch(model, "ridge") or named_stretch(model, "median")
+        ) is not None:
+            if length not in of_stretch:
+                of_stretch[length] = stretch_models(
+                    hourly["features"], targets, starts, length, held
+                )
+            median, ridge = of_stretch[length]
+            residual = targets - (ridge if model.startswith("ridge") else median)
+        else:
+            raise ValueError(f"{model} is neither built here nor named with its answers")
+        residuals[model] = np.where(held[:fitted, None], np.nan, residual[:fitted])
+    temperatures = carrying(residuals[TREES], len(hourly["conditions"]))
+    return Year(
+        label=label,
+        farm=row["farm"],
+        turbine=int(row["turbine"]),
+        calendar=int(row["calendar"]),
+        offset=int(row["offset"]),
+        starts=tuple(starts),
+        temperatures=tuple(temperatures),
+        spreads=tuple(
+            (scale_of(residuals[TREES][:, t], fitted) or (0.0, np.nan))[1] for t in temperatures
+        ),
+        residuals=residuals,
+    )
+
+
+def sibling_hours(own: Excerpt, hours: Hours, faults: Sequence[Excerpt]) -> Bools:
+    """Per hour, whether the fitted year holds a row of a fault's lead-up in another excerpt.
+
+    A row is the same row when every average it holds is, whatever its stamp: the benchmark's
+    excerpts of one turbine overlap, shifted by whole years.
+    """
+    inside = {
+        row.tobytes()
+        for fault in faults
+        for row in fault.values[
+            (fault.ids >= fault.event.first_row) & (fault.ids <= fault.event.last_row)
+        ]
+    }
+    matched = np.asarray([row.tobytes() in inside for row in own.values], dtype=np.bool_)
+    matched &= own.fitted & ~np.isnan(own.values).all(axis=1)
+    held: Bools = np.bincount(hours.of_row, weights=matched, minlength=hours.count) > 0
+    return held
+
+
+def faults_beside(event: Event, every: Sequence[Event]) -> list[Event]:
+    """The excerpts of the same turbine whose event is a fault's lead-up."""
+    return [
+        other
+        for other in every
+        if other.farm == event.farm
+        and other.turbine == event.turbine
+        and other.event != event.event
+        and other.anomaly
+    ]
+
+
+def sibling_masks(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads files
+    """Each read excerpt's fitted hours that hold a sibling's fault rows, turbine by turbine."""
+    events = read_events(arguments.root)
+    masks: dict[str, Bools] = {}
+    for turbine in sorted({(e.farm, e.turbine) for e in events}):
+        own = [e for e in events if (e.farm, e.turbine) == turbine]
+        read = {e.event: read_excerpt(arguments.root, e) for e in own}
+        for event in own:
+            faults = [read[other.event] for other in faults_beside(event, own)]
+            excerpt = read[event.event]
+            masks[f"{event.farm}-{event.event}"] = sibling_hours(excerpt, Hours.of(excerpt), faults)
+    by_excerpt: dict[str, Any] = dict(masks)
+    np.savez_compressed(arguments.trees / "siblings.npz", **by_excerpt)
+    held = sum(bool(mask.any()) for mask in masks.values())
+    print(f"{held} of {len(masks)} excerpts hold a sibling's fault hours", flush=True)
+
+
+def fleet_table(
+    features: Sequence[Floats], targets: Sequence[Floats], rows: int, seed: int, label: str
+) -> tuple[Floats, Floats]:
+    """The hours of a farm's other turbines a model that never read this one is handed.
+
+    Their fitted hours whose conditions are whole and in which a temperature is scored, each
+    once, as two excerpts of a turbine can hold the same year; of those at most ``rows``, the
+    ones the seed ranks first for the excerpt, in the order they were read. A row is ranked by
+    its place among them, so the draw is that of these excerpts in this order.
+    """
+    width = features[0].shape[1]
+    table = np.ascontiguousarray(
+        np.column_stack([np.concatenate(features), np.concatenate(targets)])
+    )
+    held = np.isfinite(table[:, :width]).all(axis=1) & np.isfinite(table[:, width:]).any(axis=1)
+    table = table[held]
+    # Rows alike to the last bit, a missing temperature for a missing one.
+    as_bytes = table.view(np.dtype((np.void, table.dtype.itemsize * table.shape[1]))).ravel()
+    table = table[np.sort(np.unique(as_bytes, return_index=True)[1])]
+    if len(table) > rows:
+        ranked = sorted(range(len(table)), key=lambda at: seeded_rank(seed, "table", label, at))
+        table = table[np.sort(ranked[:rows])]
+    return table[:, :width], table[:, width:]
+
+
+def write_tables(
+    rows: Sequence[Mapping[str, str]],
+    others: Mapping[str, Sequence[str]],
+    hourly: Path,
+    out: Path,
+    *,
+    most: int = TABLE_ROWS,
+    seed: int = 1,
+) -> None:
+    """Each planned excerpt's table: fitted hours of the excerpts named for it, and how drawn.
+
+    ``others`` names, per planned excerpt, the excerpts of its farm's other turbines.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    for row in rows:
+        label = row["label"]
+        held = [np.load(hourly / f"hourly-{other}.npz") for other in others[label]]
+        features, values = fleet_table(
+            [other["features"][: int(other["fitted"])] for other in held],
+            [other["targets"][: int(other["fitted"])] for other in held],
+            most,
+            seed,
+            label,
+        )
+        np.savez_compressed(
+            out / f"table-{label}.npz", features=features, values=values, rows=most, seed=seed
+        )
+        print(f"{label}: {len(features)} rows of {len(held)} excerpts", flush=True)
+
+
+def tabled(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads the benchmark
+    """Each planned excerpt's table of the farm's other turbines."""
+    plan = planned_rows(arguments.plan)
+    events = {f"{event.farm}-{event.event}": event for event in read_events(arguments.root)}
+    others = {
+        row["label"]: [
+            f"{other.farm}-{other.event}"
+            for other in others_of(events[row["label"]], list(events.values()))
+        ]
+        for row in plan
+    }
+    write_tables(
+        plan, others, arguments.trees, arguments.out, most=arguments.rows, seed=arguments.seed
+    )
+
+
+def planned(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads the benchmark
+    """The excerpts labelled without a fault, each on its farm's calendar."""
+    quiet = [event for event in read_events(arguments.root) if event.ranked and not event.anomaly]
+    hours = {
+        f"{event.farm}-{event.event}": np.load(
+            arguments.trees / f"hourly-{event.farm}-{event.event}.npz"
+        )
+        for event in quiet
+    }
+    rows: list[dict[str, object]] = []
+    for farm in sorted({event.farm for event in quiet}):
+        winds = {
+            label: held["context"][:, held["targets"].shape[1]]
+            for label, held in hours.items()
+            if label.startswith(f"{farm}-")
+        }
+        placed = calendar_offsets(winds)
+        for event in quiet:
+            label = f"{event.farm}-{event.event}"
+            if event.farm != farm:
+                continue
+            calendar, offset = placed[label]
+            fitted = int(hours[label]["fitted"])
+            rows.append(
+                {
+                    "label": label,
+                    "farm": farm,
+                    "turbine": event.turbine,
+                    "calendar": calendar,
+                    "offset": offset,
+                    "fitted": fitted,
+                    "starts": " ".join(
+                        str(start) for start in segment_starts(offset, fitted, first=STRETCH_FIRST)
+                    ),
+                }
+            )
+        print(f"{farm}: {len(winds)} excerpts on {len({c for c, _ in placed.values()})} calendars")
+    arguments.out.mkdir(parents=True, exist_ok=True)
+    written(arguments.out / "years.csv", rows)
+
+
+def turn_row(turn: Turn, model: str, control: str, *, judged: bool) -> dict[str, object]:
+    """A turn as it is written: with its lifts only where the models are judged."""
+    row: dict[str, object] = {
+        "model": model,
+        "control": control,
+        "label": turn.label,
+        "unit": turn.unit,
+        "occasion": turn.occasion,
+        "temperature": turn.temperature,
+        "start": turn.start,
+    }
+    for name, of in (("model", model), ("control", control), ("trees", TREES)):
+        if judged:
+            row[f"{name}_lift"] = round(turn.lifts[of], 4)
+        for at, days in enumerate(DAYS):
+            row[f"{name}_null_{days}"] = round(turn.nulls[of][at], 4)
+            row[f"{name}_ceiling_{days}"] = round(turn.ceilings[of][at], 4)
+    return row
+
+
+# Everything a reading writes: one that is refused leaves nothing of an earlier one behind.
+WRITTEN = ("inputs.csv", "turns.csv", "checks.csv", "readings.csv", "floor.csv", "power.csv")
+
+
+def laid_out(
+    arguments: argparse.Namespace,
+    plan: Sequence[Mapping[str, str]],
+    pairs: Sequence[tuple[str, str]],
+    answers: Mapping[str, Answers],
+) -> tuple[dict[tuple[str, str], list[Turn]], list[dict[str, object]]]:  # pragma: no cover
+    """Each pair's turns beside the trees, and what must hold of them all before any is judged."""
+    siblings = dict(np.load(arguments.trees / "siblings.npz"))
+    models = sorted({model for pair in pairs for model in pair})
+    years = [
+        year_of(arguments.trees, row, siblings[row["label"]], models, answers, arguments.tables)
+        for row in plan
+    ]
+    alone: dict[str, int] = {}
+    for year in years:
+        alone[year.farm] = alone.get(year.farm, 0) + len(turns_of(year, (TREES,)))
+    turns = {
+        (model, control): [t for year in years for t in turns_of(year, (model, control, TREES))]
+        for model, control in pairs
+    }
+    checks = [check for pair, own in turns.items() for check in gates(own, *pair, alone)]
+    return turns, checks
+
+
+def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads files
+    """Each model named read beside its control and the trees, and the floor over the family."""
+    pairs = []
+    for pair in arguments.compare:
+        model, colon, control = pair.partition(":")
+        if not model or not colon or not control or ":" in control or model == control:
+            raise SystemExit(f"{pair} names no model and control")
+        pairs.append((model, control))
+    answers = dict(Answers.named(spec, arguments.commit) for spec in arguments.answers)
+    if TREES in answers:
+        raise SystemExit(f"{TREES} are the trees: their answers lie with --trees")
+    for model, control in pairs:
+        if model.startswith("reference-"):
+            try:
+                stretch = Reference.named(model).length
+            except ValueError as error:
+                raise SystemExit(str(error)) from error
+            if control != f"ridge_{stretch}":
+                raise SystemExit(
+                    f"{model} is read beside ridge_{stretch}, the ridge of its stretch"
+                )
+    commit, dirty = clean_source(arguments.trial)
+    arguments.out.mkdir(parents=True, exist_ok=True)
+    for name in WRITTEN:
+        (arguments.out / name).unlink(missing_ok=True)
+    plan = planned_rows(arguments.plan)
+    of_trees = hashlib.sha256()
+    for row in plan:
+        for kind in ("hourly", "answers"):
+            of_trees.update((arguments.trees / f"{kind}-{row['label']}.npz").read_bytes())
+    written(
+        arguments.out / "inputs.csv",
+        [
+            {"input": "read at", "value": commit + (" with changes" if dirty else "")},
+            {"input": "answers held to", "value": arguments.commit or "none: a trial"},
+            {"input": "compare", "value": " ".join(arguments.compare)},
+            {"input": "answers", "value": " ".join(arguments.answers)},
+            {"input": "tables", "value": str(arguments.tables or "")},
+            {"input": "the trees' hours and answers", "value": of_trees.hexdigest()},
+        ]
+        + [
+            {"input": path.name, "value": hashlib.sha256(path.read_bytes()).hexdigest()}
+            for path in (arguments.plan / "years.csv", arguments.trees / "siblings.npz")
+        ],
+    )
+    turns, checks = laid_out(arguments, plan, pairs, answers)
+    failed = [check for check in checks if not check["passed"]]
+    written(
+        arguments.out / "turns.csv",
+        [
+            turn_row(t, *pair, judged=not failed and not arguments.trial)
+            for pair, own in turns.items()
+            for t in own
+        ],
+    )
+    written(arguments.out / "checks.csv", checks)
+    if arguments.trial:
+        print(f"a trial: {len(checks) - len(failed)} of {len(checks)} checks hold", flush=True)
+        return
+    if failed:
+        # Nothing that judges is computed or left behind: the layout is mended and read again.
+        raise SystemExit(
+            f"{len(failed)} checks fail, the first: {failed[0]['model']}: "
+            f"{failed[0]['check']} ({failed[0]['farm']} {failed[0]['days']}); nothing is judged"
+        )
+    candidates = [
+        Candidate.read(own, *pair, resamples=arguments.resamples) for pair, own in turns.items()
+    ]
+    readings: list[dict[str, object]] = []
+    power: list[dict[str, object]] = []
+    # The level a claim is simulated at: the family's, shared evenly by the models read here.
+    level = ALPHA / len(candidates)
+    for candidate, own in zip(candidates, turns.values(), strict=True):
+        claims = (
+            ("detects", candidate.detects),
+            ("leads", candidate.leads),
+            ("trees", candidate.trees),
+        )
+        readings += [{"claim": claim, "without": ""} | read.row() for claim, read in claims]
+        for farm in sorted({turn.farm for turn in own}):
+            rest = [turn for turn in own if turn.farm != farm]
+            if len({turn.unit for turn in rest}) < 2:
+                continue
+            without = compared(
+                rest, candidate.model, candidate.control, resamples=arguments.resamples
+            )
+            readings.append({"claim": "leads", "without": farm} | without.row())
+        low, high = candidate.leads.edges()
+        print(
+            f"{candidate.model} beside {candidate.control}: lead {candidate.leads.lead:.3f} "
+            f"[{low:.3f}; {high:.3f}], beside the trees {candidate.trees.lead:.3f}",
+            flush=True,
+        )
+        for claim, read in claims[:2] if arguments.power else ():
+            groups = crossed(own, read.model, read.beside, read.share)
+            spreads = spreads_of(groups)
+            simulated = [(planted, 0.0) for planted in PLANTED] + [(0.0, c) for c in CARRIES]
+            for planted, carry in simulated:
+                power.append(
+                    {
+                        "claim": claim,
+                        "model": read.model,
+                        "beside": read.beside,
+                        "unit_spread": round(spreads[0], 4),
+                        "month_spread": round(spreads[1], 4),
+                        "cell_spread": round(spreads[2], 4),
+                        "months_carry": carry,
+                        "level": round(level, 5),
+                        "planted": planted,
+                        "confirmed": confirmed_share(
+                            groups,
+                            spreads,
+                            planted,
+                            carry=carry,
+                            alpha=level,
+                            draws=arguments.power,
+                        ),
+                    }
+                )
+    written(arguments.out / "readings.csv", readings)
+    written(
+        arguments.out / "floor.csv",
+        [
+            {
+                "model": candidate.model,
+                "control": candidate.control,
+                "passes": passes,
+                "may_lead_the_trees": candidate.may_lead_the_trees,
+            }
+            for candidate, passes in zip(candidates, floor_passed(candidates), strict=True)
+        ],
+    )
+    if power:
+        written(arguments.out / "power.csv", power)
+
+
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads files
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("siblings", "plan", "tables", "read"):
+        command = commands.add_parser(name)
+        command.add_argument("--trees", type=Path, required=True)
+        if name != "read":
+            command.add_argument("--root", type=Path, required=True)
+        if name != "siblings":
+            command.add_argument("--out", type=Path, required=True)
+    tables = commands.choices["tables"]
+    tables.add_argument("--plan", type=Path, required=True)
+    tables.add_argument("--rows", type=int, default=TABLE_ROWS)
+    tables.add_argument("--seed", type=int, default=1)
+    read = commands.choices["read"]
+    read.add_argument("--plan", type=Path, required=True)
+    read.add_argument("--compare", nargs="+", required=True, metavar="MODEL:CONTROL")
+    read.add_argument("--answers", nargs="*", default=[], metavar="NAME=DIR[:KEY]")
+    read.add_argument(
+        "--tables", type=Path, help="a tabular model's tables, to hold its answers to"
+    )
+    source = read.add_mutually_exclusive_group(required=True)
+    source.add_argument("--commit", default="", help="the declaration's")
+    source.add_argument("--trial", action="store_true", help="the checks alone, nothing judged")
+    read.add_argument("--resamples", type=int, default=RESAMPLES)
+    read.add_argument("--power", type=int, default=0, metavar="DRAWS")
+    arguments = parser.parse_args(argv)
+    if arguments.command == "read" and not arguments.trial and not arguments.commit:
+        parser.error("a reading that judges needs the declaration's --commit")
+    commands_by_name = {
+        "siblings": sibling_masks,
+        "plan": planned,
+        "tables": tabled,
+        "read": read_turns,
+    }
+    commands_by_name[arguments.command](arguments)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

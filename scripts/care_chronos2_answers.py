@@ -28,19 +28,18 @@ The forecaster is not a dependency of this package, so this runs in its own envi
 
     UV_OFFLINE=1 HF_HUB_OFFLINE=1 uv run --isolated --no-project --python 3.12 \\
         --with chronos-forecasting==2.3.2 python -I scripts/care_chronos2_answers.py \\
-        ramps --hourly DIR --plan DIR --out DIR --variant reference-HOURS \\
+        years --hourly DIR --plan DIR --out DIR --variant reference-HOURS \\
         [--event FARM NUMBER]... [--trial] [--device mps] [--batch 32]
     ... time --hourly DIR --event FARM NUMBER --hours A B --variant reference-HOURS
 
-``ramps``, for the slow rises ``care_known_truth.py`` plans, writes a reference form's clean
-answers of each planned excerpt over its span (``clean-<form>-<farm>-<event>.npz``, the chunks
-its rises lie in, ``answers`` ``[hours, temperatures]`` with what they were answered from,
-``Provenance``) and refuses a tree with changes but under ``--trial``: a rise that begins where the
-year ends is in nothing the form is handed, so the clean answers stand through it. A rise half
-grown by then is in the stretch, and its hours after the year are answered anew
-(``early-<form>-<farm>-<event>-<temperature>.npz``). Both pass over a file already written only
-if this very run would write the same from the same. ``time`` prints a form's seconds over the
-hours named and how far answers drift with the batch they are handed in.
+``years``, for the years ``care_known_truth_turns.py`` plans, writes a reference form's answers
+over each planned year's segments (``answers-<farm>-<event>.npz``: ``answers``
+``[hours, temperatures]`` of the first chunk, the ``starts`` of the segments they were answered
+for and what they were answered from, ``Provenance``) and refuses a tree with changes but under
+``--trial``. An hour holding a row of a fault's lead-up in another excerpt of the turbine is
+handed as missing, as no model reads it. It passes over a file already written only if this
+very run would write the same from the same. ``time`` prints a form's seconds over the hours
+named and how far answers drift with the batch they are handed in.
 """
 
 from __future__ import annotations
@@ -75,10 +74,10 @@ Bools = NDArray[np.bool_]
 Input = dict[str, Any]
 Predict = Callable[[Sequence[Input], int], list[NDArray[np.float32]]]
 
-# The forecaster's name in the files of its answers and in its detectors' names.
-FORECASTER = "chronos2"
 # Chronos-2 was pretrained on groups of at most 32 series.
 MOST_VARIATES = 32
+# A segment of a planned year: its hours read one stretch.
+SEGMENT = 30 * 24
 # The reference form: a call's stretch ends this many hours before the segment it answers, and
 # the temperatures' last hours before the hour are handed as missing.
 GAP = 168
@@ -169,23 +168,16 @@ class Reference:
 class Frame:
     """An excerpt's hours cut into segments, each reading the stretch before its own start.
 
-    The hours from ``anchor`` on are one segment, the hours read after the year. The year is cut
-    back from the anchor into segments of ``segment`` hours, so an hour of the year lies as far
-    from its stretch as an hour after the year does from its own.
+    The hours are cut back from ``anchor`` into segments of ``segment`` hours, and the hours
+    from the anchor on are one more: an hour lies as far from its stretch in every one.
 
     Attributes:
-        anchor: The first hour after the year.
-        segment: The hours of a segment of the year.
+        anchor: The hour the last whole segment ends before.
+        segment: The hours of a segment.
     """
 
     anchor: int
     segment: int
-
-    @classmethod
-    def planned(cls, row: Mapping[str, str]) -> Frame:
-        """The frame of a planned excerpt: its year ends where its longest rise begins."""
-        anchor = int(row["reference_last"]) + 1
-        return cls(anchor, int(row["last"]) - anchor + 1)
 
     def start_of(self, hour: int) -> int:
         """The first hour of the segment an hour lies in."""
@@ -244,14 +236,14 @@ class Provenance:
     """What a file of answers was answered from, kept beside the answers.
 
     Attributes:
-        hourly_sha256: The digest of the hours file answered.
-        form: The reference form the temperatures were handed in.
+        hourly_sha256: The digest of what was answered: the hours file and what was handed
+            beside it.
+        form: The form the temperatures were handed in, or the model that answered.
         commit: The commit the scripts ran at.
         dirty: Whether a tracked file differed from it.
         span: The first and the last hour answered; None for every hour.
-        rise: The rise laid in, as its ``Ramp``'s fields; None for the clean hours.
         frame: The form's ``Frame``, as its fields.
-        runtime: The model, the library, the device and the batch; empty where not recorded.
+        runtime: The model, the library and the device; empty where not recorded.
     """
 
     hourly_sha256: str
@@ -259,7 +251,6 @@ class Provenance:
     commit: str
     dirty: bool
     span: tuple[int, int] | None = None
-    rise: tuple[float, ...] | None = None
     frame: tuple[int, int] | None = None
     runtime: str = ""
 
@@ -271,14 +262,12 @@ class Provenance:
             values = held[name] if name in held else np.empty(0)
             return (int(values[0]), int(values[1])) if values.size else None
 
-        rise = held["rise"] if "rise" in held else np.empty(0)
         return cls(
             hourly_sha256=str(held["hourly_sha256"]),
             form=str(held["form"]),
             commit=str(held["commit"]),
             dirty=bool(held["dirty"]),
             span=pair("span"),
-            rise=tuple(float(value) for value in rise) if rise.size else None,
             frame=pair("frame"),
             runtime=str(held["runtime"]) if "runtime" in held else "",
         )
@@ -289,22 +278,20 @@ class Provenance:
         The runtime is held to only where the one wanted names it: a reading takes any.
         """
         if self.hourly_sha256 != wanted.hourly_sha256:
-            return "the forecaster answered other hours than the trees read"
+            return "the model answered other hours than the trees read"
         if self.form != wanted.form:
-            return f"the forecaster was handed the form {self.form}, not {wanted.form}"
+            return f"the model was handed the form {self.form}, not {wanted.form}"
         if self.frame != wanted.frame:
-            return f"the forecaster cut the hours as {self.frame}, not {wanted.frame}"
+            return f"the model cut the hours as {self.frame}, not {wanted.frame}"
         if self.span != wanted.span:
-            return f"the forecaster answered the hours {self.span}, not {wanted.span}"
-        if self.rise != wanted.rise:
-            return f"the forecaster answered the rise {self.rise}, not {wanted.rise}"
+            return f"the model answered the hours {self.span}, not {wanted.span}"
         if self.commit != wanted.commit:
-            return f"the forecaster ran at {self.commit[:9]}, not {wanted.commit[:9]}"
+            return f"the model ran at {self.commit[:9]}, not {wanted.commit[:9]}"
         if self.dirty != wanted.dirty:
             changed = "with tracked changes" if self.dirty else "on a clean tree, not a trial's"
-            return f"the forecaster ran {changed}"
+            return f"the model ran {changed}"
         if wanted.runtime and self.runtime != wanted.runtime:
-            return f"the forecaster ran as {self.runtime}, not {wanted.runtime}"
+            return f"the model ran as {self.runtime}, not {wanted.runtime}"
         return None
 
 
@@ -318,7 +305,6 @@ def saved(path: Path, provenance: Provenance, **arrays: Any) -> None:
         commit=provenance.commit,
         dirty=provenance.dirty,
         span=np.asarray(provenance.span or (), dtype=np.int64),
-        rise=np.asarray(provenance.rise or (), dtype=np.float64),
         frame=np.asarray(provenance.frame or (), dtype=np.int64),
         runtime=provenance.runtime,
         **arrays,
@@ -326,35 +312,22 @@ def saved(path: Path, provenance: Provenance, **arrays: Any) -> None:
     partial.replace(path)
 
 
-def kept(path: Path, wanted: Provenance, *, any_source: bool = False) -> Mapping[str, NDArray[Any]]:
-    """A file of answers, refused unless it was answered from what is wanted.
-
-    ``any_source`` lets the commit and its changes be any: a trial reads what a trial wrote.
+def kept(path: Path, wanted: Provenance) -> None:
+    """Refuses a file of answers unless it was answered from what is wanted.
 
     Raises:
-        SystemExit: If it was answered from other hours, another form, span, rise or source.
+        SystemExit: If it was answered from other hours, another form, span or source.
     """
-    held: Mapping[str, NDArray[Any]] = np.load(path)
-    found = Provenance.of(held)
-    if any_source:
-        wanted = replace(wanted, commit=found.commit, dirty=found.dirty)
-    if refusal := found.refusal(wanted):
+    if refusal := Provenance.of(np.load(path)).refusal(wanted):
         raise SystemExit(f"{path.name}: {refusal}")
-    return held
 
 
-def file_digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def clean_name(form: str, label: str) -> str:
-    """The file of a form's answers over the span an excerpt's rises are read in."""
-    return f"clean-{form}-{label}.npz"
-
-
-def early_name(form: str, row: Mapping[str, str]) -> str:
-    """The file of a form's answers after the year through a rise half grown by its end."""
-    return f"early-{form}-{row['farm']}-{row['event']}-{row['temperature']}.npz"
+def planned_rows(plan: Path, events: Sequence[Sequence[str]] = ()) -> list[dict[str, str]]:
+    """The plan's excerpts, or those of them named by farm and number."""
+    with (plan / "years.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    named = {f"{farm}-{number}" for farm, number in events}
+    return [row for row in rows if not named or row["label"] in named]
 
 
 def chunks_of(temperatures: int, conditions: int) -> list[Ints]:
@@ -485,83 +458,6 @@ def reference_answers(
     return answers
 
 
-@dataclass(frozen=True)
-class Ramp:
-    """A slow rise laid into one temperature, a fault's lead-up with a known size.
-
-    Attributes:
-        temperature: Which temperature rises.
-        first: The rise's first hour.
-        last: Its last hour, where it reaches ``amplitude``.
-        amplitude: How far it rises, in the temperature's unit.
-    """
-
-    temperature: int
-    first: int
-    last: int
-    amplitude: float
-
-    @classmethod
-    def planned(cls, row: Mapping[str, str]) -> Ramp:
-        """The rise a row of ``ramps.csv`` plans."""
-        return cls(
-            temperature=int(row["temperature"]),
-            first=int(row["first"]),
-            last=int(row["last"]),
-            amplitude=float(row["amplitude"]),
-        )
-
-    def over(self, hours: int) -> Floats:
-        """``[hours]``: the rise in each hour, nought outside it."""
-        rise = np.zeros(hours)
-        length = self.last - self.first + 1
-        rise[self.first : self.last + 1] = self.amplitude * np.arange(1, length + 1) / length
-        return rise
-
-    def laid_into(self, hourly: HourlyInputs) -> HourlyInputs:
-        """The excerpt with the rise added to the temperature where it is read, read and scored."""
-        rise = self.over(len(hourly.targets))
-        context, targets = hourly.context.copy(), hourly.targets.copy()
-        context[:, self.temperature] += rise
-        targets[:, self.temperature] += rise
-        return HourlyInputs(context=context, targets=targets, whole=hourly.whole)
-
-
-def chunk_holding(temperatures: int, conditions: int, temperature: int) -> Ints:
-    """The chunk a temperature is handed in."""
-    (chunk,) = [
-        part for part in chunks_of(temperatures, conditions) if temperature in part.tolist()
-    ]
-    return chunk
-
-
-def early_rows(rows: Sequence[Mapping[str, str]]) -> list[Mapping[str, str]]:
-    """Of an excerpt's planned rises, each temperature's longest of the middle size."""
-    longest = max(int(row["days"]) for row in rows)
-    sizes = sorted({float(row["amplitude_sd"]) for row in rows})
-    return [
-        row
-        for row in rows
-        if int(row["days"]) == longest and float(row["amplitude_sd"]) == sizes[len(sizes) // 2]
-    ]
-
-
-def early_rise(row: Mapping[str, str]) -> Ramp:
-    """A planned row's rise moved back so that it is half grown where the year ends.
-
-    The fault a reference form cannot keep whole: the part grown before the stretch ends is
-    read as the temperature's normal level.
-    """
-    frame = Frame.planned(row)
-    half = frame.segment // 2
-    return Ramp(
-        temperature=int(row["temperature"]),
-        first=frame.anchor - half,
-        last=frame.anchor + half - 1,
-        amplitude=float(row["amplitude"]),
-    )
-
-
 def source_state() -> tuple[str, bool]:  # pragma: no cover - asks git
     """The commit the scripts run at, and whether a tracked file differs from it."""
 
@@ -605,14 +501,7 @@ def runtime_of(model: str, device: str, batch: int) -> str:  # pragma: no cover 
     return f"{model} chronos-forecasting {version('chronos-forecasting')} {device} batch {batch}"
 
 
-def hourly_files(directory: Path, events: Sequence[Sequence[str]]) -> list[Path]:
-    """The hours files named, or every one in the directory."""
-    if events:
-        return [directory / f"hourly-{farm}-{number}.npz" for farm, number in events]
-    return sorted(directory.glob("hourly-*.npz"))
-
-
-def write_rises(
+def write_years(
     rows: Sequence[Mapping[str, str]],
     hourly: Path,
     out: Path,
@@ -624,71 +513,43 @@ def write_rises(
     runtime: str = "",
     batch: int = 32,
 ) -> None:
-    """A reference form's clean answers over each planned excerpt's span, then its early rises'.
+    """A reference form's answers over the segments of each planned year.
 
-    The year ends where the excerpt's longest rise begins, and the hours after it are one
-    segment. Only the chunks the rises lie in are answered.
+    A segment's hours read the stretch before it, so the answers are those of the plan's
+    segments and say which they are. Only the first chunk's temperatures are answered, and an
+    hour holding a sibling excerpt's fault is handed as missing.
 
     Raises:
-        SystemExit: If a file found was answered from other hours, another plan or source.
+        SystemExit: If a file found was answered from other hours, other segments or another
+            source, or the plan's segments are not cut a segment's hours apart.
     """
-    for farm, event in dict.fromkeys((row["farm"], row["event"]) for row in rows):
-        label = f"{farm}-{event}"
+    siblings = np.load(hourly / "siblings.npz")
+    for row in rows:
+        label = row["label"]
         path = hourly / f"hourly-{label}.npz"
-        inputs = HourlyInputs.read(path)
-        own = [row for row in rows if (row["farm"], row["event"]) == (farm, event)]
-        span = (int(own[0]["reference_first"]), int(own[0]["last"]))
-        frame = Frame.planned(own[0])
-        anchor = frame.anchor
-        chunks = {
-            int(chunk[0]): chunk
-            for chunk in (
-                chunk_holding(inputs.temperatures, inputs.conditions, int(row["temperature"]))
-                for row in own
-            )
-        }
+        starts = [int(start) for start in row["starts"].split()]
+        if not starts or starts != list(range(starts[0], starts[-1] + 1, SEGMENT)):
+            raise SystemExit(f"{label}: the plan's segments do not lie {SEGMENT} hours apart")
+        read = HourlyInputs.read(path)
+        fault = np.asarray(siblings[label], dtype=np.bool_)
+        inputs = replace(read, targets=np.where(fault[:, None], np.nan, read.targets))
+        frame = Frame(starts[-1] + SEGMENT, SEGMENT)
+        span = (starts[0], frame.anchor - 1)
+        digest = hashlib.sha256(path.read_bytes() + fault.tobytes()).hexdigest()
         wanted = Provenance(
-            file_digest(path), form.name, *source, span=span, frame=astuple(frame), runtime=runtime
+            digest, form.name, *source, span=span, frame=astuple(frame), runtime=runtime
         )
-        clean_path = out / clean_name(form.name, label)
+        target = out / f"answers-{label}.npz"
+        if target.exists():
+            kept(target, wanted)
+            continue
         started = time.monotonic()
-        if clean_path.exists():
-            kept(clean_path, wanted)
-        else:
-            clean = reference_answers(
-                inputs,
-                form,
-                frame,
-                predict,
-                median,
-                batch=batch,
-                span=span,
-                chunks=list(chunks.values()),
-            )
-            saved(clean_path, wanted, answers=clean)
-        early = early_rows(own)
-        for row in early:
-            ramp = early_rise(row)
-            after = (anchor, ramp.last)
-            risen = replace(wanted, span=after, rise=astuple(ramp))
-            target = out / early_name(form.name, row)
-            if target.exists():
-                kept(target, risen)
-                continue
-            chunk = chunk_holding(inputs.temperatures, inputs.conditions, ramp.temperature)
-            answers = reference_answers(
-                ramp.laid_into(inputs),
-                form,
-                frame,
-                predict,
-                median,
-                batch=batch,
-                span=after,
-                chunks=[chunk],
-            )
-            saved(target, risen, answers=answers[anchor : ramp.last + 1][:, chunk], chunk=chunk)
-        seconds = time.monotonic() - started
-        print(f"{form.name}-{label}: clean and {len(early)} early rises in {seconds:.0f} s")
+        (chunk, *_) = chunks_of(inputs.temperatures, inputs.conditions)
+        answers = reference_answers(
+            inputs, form, frame, predict, median, batch=batch, span=span, chunks=[chunk]
+        )
+        saved(target, wanted, answers=answers, starts=np.asarray(starts, dtype=np.int64))
+        print(f"{form.name}-{label}: {len(starts)} segments in {time.monotonic() - started:.0f} s")
 
 
 def clean_source(trial: bool) -> tuple[str, bool]:  # pragma: no cover - asks git
@@ -702,8 +563,8 @@ def clean_source(trial: bool) -> tuple[str, bool]:  # pragma: no cover - asks gi
 def timed(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
     """A reference form's seconds over the hours named, and its drift with the batch."""
     predict, median = loaded(arguments.model, arguments.device)
-    (path,) = hourly_files(arguments.hourly, [arguments.event])
-    hourly = HourlyInputs.read(path)
+    farm, number = arguments.event
+    hourly = HourlyInputs.read(arguments.hourly / f"hourly-{farm}-{number}.npz")
     form: Reference = arguments.variant
     span = (arguments.hours[0], arguments.hours[1])
     frame = Frame(span[0], span[1] - span[0] + 1)
@@ -731,16 +592,12 @@ def timed(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs th
     print(f"batch drift: {drift:.2e}", flush=True)
 
 
-def risen(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
+def planned_years(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs the model
     source = clean_source(arguments.trial)
-    with (arguments.plan / "ramps.csv").open(newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    if arguments.event:
-        named = {(farm, number) for farm, number in arguments.event}
-        rows = [row for row in rows if (row["farm"], row["event"]) in named]
+    rows = planned_rows(arguments.plan, arguments.event)
     arguments.out.mkdir(parents=True, exist_ok=True)
     predict, median = loaded(arguments.model, arguments.device)
-    write_rises(
+    write_years(
         rows,
         arguments.hourly,
         arguments.out,
@@ -756,22 +613,22 @@ def risen(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs th
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - needs the model
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("ramps", "time"):
+    for name in ("years", "time"):
         command = commands.add_parser(name)
         command.add_argument("--hourly", type=Path, required=True)
         command.add_argument("--model", default="amazon/chronos-2")
         command.add_argument("--device", default="mps")
         command.add_argument("--batch", type=int, default=32, help="hours handed at once")
         command.add_argument("--variant", type=Reference.named, required=True)
-    ramps = commands.choices["ramps"]
-    ramps.add_argument("--out", type=Path, required=True)
-    ramps.add_argument("--event", nargs=2, action="append", default=[])
-    ramps.add_argument("--trial", action="store_true", help="answer with tracked changes")
-    ramps.add_argument("--plan", type=Path, required=True, help="ramps.csv's")
+    years = commands.choices["years"]
+    years.add_argument("--out", type=Path, required=True)
+    years.add_argument("--event", nargs=2, action="append", default=[])
+    years.add_argument("--trial", action="store_true", help="answer with tracked changes")
+    years.add_argument("--plan", type=Path, required=True, help="years.csv's")
     commands.choices["time"].add_argument("--event", nargs=2, required=True)
     commands.choices["time"].add_argument("--hours", nargs=2, type=int, required=True)
     arguments = parser.parse_args(argv)
-    {"ramps": risen, "time": timed}[arguments.command](arguments)
+    {"years": planned_years, "time": timed}[arguments.command](arguments)
 
 
 if __name__ == "__main__":  # pragma: no cover
