@@ -130,7 +130,8 @@ LEAST_BESIDE = 1.0
 # Two excerpts lie on one calendar where their winds agree this well over this many hours.
 LEAST_AGREEMENT = 0.8
 LEAST_SHARED = 1000
-# A series holds a spread over the shared hours where it exceeds this share of its mean square.
+# A series varies over the hours shared at a lag where its spread there exceeds this share of
+# its whole sum of squares: the round-off of the sums over the lags is of that sum's size.
 LEAST_SPREAD = 1e-9
 # The farm's trees, the yardstick every model is read beside.
 TREES = "trees_fleet"
@@ -185,8 +186,9 @@ def lag_between(first: Floats, second: Floats) -> tuple[int, float] | None:
 
     The lag at which they agree most over the hours both hold, where those are at least
     ``LEAST_SHARED`` and the agreement at least ``LEAST_AGREEMENT``. Every lag is ranked by sums
-    over the shared hours, but for those at which a series does not vary, where such a sum is
-    round-off; the highest is then measured on the hours themselves.
+    over the shared hours, but for those at which a series does not vary: there the sums are
+    round-off, whose size is set by the whole series and not by the hours shared. The highest
+    is then measured on the hours themselves.
     """
     size = len(first) + len(second) - 1
 
@@ -205,8 +207,8 @@ def lag_between(first: Floats, second: Floats) -> tuple[int, float] | None:
     spread, other_spread = square - of_one**2 / count, other_square - of_other**2 / count
     varies = (
         (hours >= LEAST_SHARED)
-        & (spread > LEAST_SPREAD * square)
-        & (other_spread > LEAST_SPREAD * other_square)
+        & (spread > LEAST_SPREAD * float(one @ one))
+        & (other_spread > LEAST_SPREAD * float(other @ other))
     )
     if not varies.any():
         return None

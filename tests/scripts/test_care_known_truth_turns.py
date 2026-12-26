@@ -141,12 +141,15 @@ def test_a_lag_longer_than_the_shorter_excerpt_is_found_on_either_side() -> None
     assert (found[0], back[0]) == (-5000, 5000)
 
 
-def test_a_stretch_that_does_not_vary_hides_no_lag() -> None:
+@pytest.mark.parametrize("stuck", [1200, 1600, 2400])
+@pytest.mark.parametrize("level", [0.0, 7.5])
+def test_a_stretch_that_does_not_vary_hides_no_lag(stuck: int, level: float) -> None:
     wind = weather(14_000)
     first, second = wind[:9000].copy(), wind[3100:12_000].copy()
-    # A sensor stuck over 1,200 hours of each: at some lag only those hours are shared.
-    first[:1200] = 0.0
-    second[-1200:] = 0.0
+    # A sensor stuck over the first hours of one and the last of the other: at some lags only
+    # those hours are shared, and the sums over them are round-off, at nought of either sign.
+    first[:stuck] = level
+    second[-stuck:] = level
 
     found = lag_between(first, second)
 
