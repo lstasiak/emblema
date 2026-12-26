@@ -916,3 +916,127 @@ has 0.52 of the tree model's error and a lift of 0.007, as predicted.
   spans happen to read high is lifted less.
 - The limitations declared on 2026-12-23 hold, and so does that of the section measured
   that day: scoring an hour reads the rotor speed up to five hours later.
+
+## 2026-12-26 — declared before the run: every month in its turn, and a tabular model in the tree model's seat
+
+**Question.** Does a tabular foundation model, given the farm's other turbines as the tree model
+is, detect an added slow rise at least half as well as the tree model, and better than a ridge
+on the same rows? The answer decides whether it is read on the faults of the read half.
+
+**Why the test changed.** The test of 2026-12-22 read one block after the year on six excerpts
+and could not tell the forecaster's form from its ridge. Here every 30-day segment of every
+fault-free year takes the rise in turn. No candidate was read with this test before this
+section was committed. The forecaster without a temperature's recent hours is not read: its
+lift was close to its stretch's median's, which a ridge leads below. It returns if the tabular
+model passes, or as the baseline of a fine-tuning.
+
+**Conditions.** The commit of this section, clean tree; M1 Pro, MPS, fp32; validation numbers.
+`scripts/care_known_truth_turns.py plan`, `tables` and `read`; `scripts/care_tabular_answers.py
+answer`. Built with PriorLabs-TabPFN. The reading is one command, which takes only answers that
+say this commit, a clean tree and the input files read here.
+
+**The test.**
+
+| | |
+| --- | --- |
+| Excerpts | The 27 labelled without a fault, on the 18 read turbines (farms A, B, C: 3, 4, 11) |
+| Calendar | One per farm, found by aligning the excerpts' wind speed (agreement of 0.8 or more over 1,000 shared hours or more). Farm C has two, which no lag aligns; 87 months in all |
+| Segments | 30 days, cut on the farm's calendar, none earlier than 911 hours into the excerpt: 9 or 10 per excerpt, 267 in all |
+| Rises | Linear, of 7, 15 and 30 days and of 1, 2 and 4 robust deviations of the tree model's residual, laid at each place they fit end to end inside the segment: four, two and one |
+| Statistic | The reading's, of the rise's hours against the blocks of the year without the segment, every 12 hours |
+| Lift | The statistic with the rise minus without it: the mean over places and sizes of each length, then over lengths |
+| Temperatures | The 24 or 25 of the forecaster's first call that the tree model answers in 0.9 of the scored hours |
+| Hours | None with a stop in the last 24 hours or with a fault in another excerpt of the turbine. A model, its control and the tree model are read on the hours all three answer |
+| Lead | The mean over turbines of each turbine's mean over its occasions. Its interval draws the occasions again 10,000 times and adds the spread between turbines ([ADR-0087](../adr/0087-a-lead-on-a-few-units-is-held-to-their-spread-as-well-as-the-occasions.md)) |
+| Occasions | The calendar's 30-day months; and, read a second time, half-years of up to six of them (20, of which 11 are whole) |
+
+**Candidate and control.**
+
+| | What it receives |
+| --- | --- |
+| `tabpfn-v2` | TabPFN v2's regressor (`tabpfn` 10.5.0), one estimator, its mean. As context, at most 10,000 fitted hours of the farm's other turbines, drawn by seed: the tree model's inputs and the temperature |
+| `ridge_table` | A ridge on the same rows, written by the same command |
+
+**Checks before a model is judged.**
+
+| Check | Rule |
+| --- | --- |
+| Units | At least two turbines and two months |
+| Coverage | On each farm, at least half the segments the tree model is read on alone |
+| Statistic without a rise | On each farm and at each length, within 0.1 of its control's and of the tree model's |
+| Share at the ceiling | The share of places that read 0.95 or more without a rise: the same rule |
+
+A length that under half a farm's turns read stops nothing.
+
+**Floor.**
+
+| | Rule |
+| --- | --- |
+| F1 | The lift exceeds half the tree model's: lower edge above zero |
+| F2 | The lift exceeds the control's: lower edge above zero |
+| Level | One-sided 2.5 %, on the larger of the two p-values. The candidate is the only pair in the command, so the level is not divided |
+| By months | Decides whether the candidate passes |
+| By half-years | The same two claims. Decides how a pass is worded |
+| Beside the tree model | A later claim of a lead over the tree model needs an interval beside it, by months, that does not lie wholly below zero |
+
+**Why two readings.** Months drawn one by one are taken to be independent. They probably are
+not: the tree model's lead over `ridge_table` has an error of 0.0142 by months and 0.0199 by
+half-years. A pass costs one more reading on the read half, so the more powerful reading
+decides it; the stricter one decides what is claimed.
+
+**What the test resolves**, on models that are not candidates, read at `d25bdca97`:
+
+| Lead | By months | By half-years |
+| --- | --- | --- |
+| `ridge_720` over the median of its stretch | 0.132 [0.103; 0.160] | 0.121 [0.084; 0.158] |
+| `ridge_168` over the median of its stretch | 0.109 [0.083; 0.134] | 0.108 [0.080; 0.136] |
+| The tree model over `ridge_table` | 0.061 [0.032; 0.091] | 0.067 [0.025; 0.109] |
+| The tree model from its level over a 720-hour stretch, over `ridge_720` | 0.026 [−0.003; 0.055] | 0.024 [−0.017; 0.065] |
+| `ridge_720` beside the tree model | −0.027 [−0.062; +0.008] | |
+
+All 246 checks passed. The largest distance of a statistic without a rise was 0.052; on farm C
+at 30 days, read in under 40 % of the turns and so exempt, 0.114. A simulation on this layout,
+with the spreads of the tree model's lead over `ridge_table` (turbine 0.017, month 0.076, cell
+0.097; 400 readings each), confirms a lead in:
+
+| Lead planted | By months | By half-years |
+| --- | --- | --- |
+| None | 1.0 % | 1.0 % |
+| None, a month's level carrying 0.6 into the next | 7.0 % | 3.0 % |
+| None, carrying 0.8 | 10.8 % | 6.0 % |
+| 0.03 | 48 % | 43 % |
+| 0.05 | 93 % | 92 % |
+| 0.10 | 100 % | 100 % |
+
+**What each outcome changes.**
+
+| Outcome | Next step |
+| --- | --- |
+| A check fails | A cause in the layout or the scripts is fixed and the reading repeated. With a cause in the candidate's answers, it does not pass |
+| The candidate passes by months and by half-years | It leads its ridge. It is read on the faults of the read half under its own declaration, then on the held-out turbines |
+| It passes by months only | The same next step, worded as a pass whose lead does not hold if months depend on each other; the next declaration predicts from the interval by half-years |
+| It does not pass by months, whatever the half-years say | No foundation model has passed the floor. The held-out reading waits for a decision on fine-tuning the forecaster without those hours |
+
+**Trials before this declaration.**
+
+- Tests run the path from plan to floor on synthetic excerpts; 145 deliberate breakages of the
+  three scripts were each caught.
+- The candidate's command and the reading were run on one excerpt per farm with `--trial`:
+  200 to 264 seconds an excerpt, all 41 checks passed. The candidate's error is 0.91 to 0.99
+  of the tree model's, the ridge's 1.13 to 1.52.
+
+**Prediction.** The candidate's error is the tree model's or a little under, so its lead over
+`ridge_table` is near the tree model's: 0.03 to 0.09 by months and 0.03 to 0.11 by half-years,
+the intervals above. It passes F1, which `ridge_table` itself clears (0.066 [0.040; 0.092]).
+At a lead of 0.05 F2 is confirmed in 93 % of simulations by months, at 0.03 in under half.
+
+**Limitations.**
+
+- The rises are linear and affect one temperature. The reading of faults reduces every
+  temperature to one score, which dilutes them; hence that reading comes next.
+- Whether a month's level persists or follows the season cannot be told from 18 to 28 months
+  a calendar. If it carries 0.8 into the next, the reading by half-years still confirms a lead
+  that is not there in 6 %.
+- The simulation takes its spreads from a pair that is not the candidate's.
+- Eighteen turbines, eleven on one farm: the result holds for turbines and farms like these.
+- A half-year is counted from the calendar's origin: another origin would cut it elsewhere.
