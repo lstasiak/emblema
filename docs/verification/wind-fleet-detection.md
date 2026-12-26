@@ -1040,3 +1040,140 @@ At a lead of 0.05 F2 is confirmed in 93 % of simulations by months, at 0.03 in u
 - The simulation takes its spreads from a pair that is not the candidate's.
 - Eighteen turbines, eleven on one farm: the result holds for turbines and farms like these.
 - A half-year is counted from the calendar's origin: another origin would cut it elsewhere.
+
+## 2026-12-26 — measured: the tabular model leads its ridge and is level with the tree model
+
+**Question.** The declaration of 2026-12-26 above: does a tabular foundation model, given the
+farm's other turbines, detect an added slow rise at least half as well as the tree model, and
+better than a ridge on the same rows?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `a5874d6a5`, clean tree; M1 Pro, MPS, fp32. All numbers are validation numbers |
+| Candidate | TabPFN v2's regressor (`tabpfn` 10.5.0, torch 2.15.0), one estimator, its mean; 10,000 context rows an excerpt, drawn by seed 1. Built with PriorLabs-TabPFN |
+| Answers | `scripts/care_known_truth_turns.py plan` and `tables`, then `scripts/care_tabular_answers.py answer` for `ridge_table` (seconds) and for `tabpfn-v2`: 27 excerpts, 200 to 278 seconds each, 109 minutes |
+| Reading | `scripts/care_known_truth_turns.py read --commit a5874d6a5… --tables … --compare tabpfn-v2:ridge_table --answers tabpfn-v2=… ridge_table=… --power 400`, once, 8 minutes |
+
+**Checks.** All 41 passed: 18 turbines, 87 months, every segment the tree model reads. Of the
+267 planned segments 262 were read; five gave no model a statistic, the tree model included.
+The largest distance of a statistic without a rise from the control's or the tree model's
+was 0.008, and of a share at the ceiling 0.010 (at most 0.1). Farm C's 30-day rises were read
+in 37 % of the turns and so stop nothing; their distance was 0.058.
+
+**Floor.**
+
+| Claim | By months | By half-years |
+| --- | --- | --- |
+| F1: lift minus half the tree model's | 0.133 [0.116; 0.151] | 0.131 [0.113; 0.150] |
+| F2: lift minus `ridge_table`'s | 0.064 [0.031; 0.097], p 0.0004 | 0.072 [0.026; 0.119], p 0.002 |
+| Passes | yes | holds |
+| Beside the tree model | +0.003 [−0.007; +0.013] | |
+
+Intervals are 95 %, those of this table on 17 degrees of freedom; the error of F2 is 0.016
+by months and 0.022 by half-years. The candidate may later claim a lead over the tree model:
+its interval beside it does not lie wholly below zero.
+
+**Lift and error.** Mean over turbines; the error is the summed absolute error on the fitted
+hours all three answer, divided by the tree model's. Without the hours within 24 hours of a
+stop, which the reading does not score, it is 0.97 for the candidate and 1.10 for the ridge.
+
+| | `tabpfn-v2` | `ridge_table` | Tree model |
+| --- | --- | --- | --- |
+| Lift, 18 turbines | 0.264 | 0.200 | 0.261 |
+| Lift, farm A (3 turbines) | 0.300 | 0.216 | 0.302 |
+| Lift, farm B (4) | 0.297 | 0.214 | 0.291 |
+| Lift, farm C (11) | 0.242 | 0.190 | 0.239 |
+| Error, 27 excerpts | 0.93 | 1.09 | 1 |
+| Error, farms A, B, C | 0.98, 0.96, 0.89 | 1.14, 1.07, 1.06 | 1 |
+
+| F2 without a farm | Lead | Turbines, months, degrees of freedom |
+| --- | --- | --- |
+| Without A | 0.060 [0.021; 0.100] | 15, 69, 14 |
+| Without B | 0.059 [0.017; 0.101] | 14, 59, 13 |
+| Without C | 0.083 [0.060; 0.106] | 7, 46, 6 |
+
+The candidate's lift exceeds its ridge's on 15 of the 18 turbines and in 70 of the 87 months.
+On the other three turbines, all of farm C with one excerpt each, the tree model leads the
+ridge on one:
+
+| Turbine | Candidate over ridge | Tree model over ridge | Ridge's error |
+| --- | --- | --- | --- |
+| C-2 | −0.034 | −0.023 | 1.02 |
+| C-12 | −0.011 | +0.024 | 0.61 |
+| C-14 | −0.007 | −0.016 | 1.08 |
+
+**Two defects found after the reading**, by a review of its inputs. Neither changes the
+outcome.
+
+- Farms B and C share their weather: their winds agree by 0.93 to 0.98 at a fixed lag, so 18
+  of their months are the same months. The layout draws them as separate occasions.
+- One temperature of farm C (`sensor_153_avg`) reads −3,276.7 in 100 fitted hours of excerpt
+  C-89 and below −100 in 21 more. Those hours reach 7 to 14 rows of every other farm-C table
+  and the tree model's fit. The ridge's lift on that temperature is 0.018 against 0.197 on
+  the farm's others; the tree model answers below −100 in 7 to 270 hours of an excerpt; the
+  candidate's lowest answer is −52.
+
+| F2, computed outside the reading's script from `turns.csv` | By months | By half-years |
+| --- | --- | --- |
+| Farms B and C on one clock (69 months; 14 half-years, 13 degrees of freedom) | 0.064 [0.031; 0.097] | 0.068 [0.018; 0.118] |
+| Without that temperature of farm C | 0.059 [0.026; 0.093] | 0.068 [0.021; 0.114] |
+| Both | 0.059 [0.026; 0.093] | 0.063 [0.013; 0.114], p 0.009 |
+
+The interval beside the tree model moves by less than 0.001 in each row.
+
+**Power on the candidate's own spreads.** The simulation of the declaration, with the spreads
+of the candidate's lead over `ridge_table` (turbine 0.029, month 0.080, cell 0.100; 400
+readings each), confirms a lead in:
+
+| Lead planted | By months | By half-years |
+| --- | --- | --- |
+| None | 1.0 % | 1.5 % |
+| None, a month's level carrying 0.6 into the next | 6.8 % | 3.5 % |
+| None, carrying 0.8 | 10.3 % | 6.0 % |
+| 0.03 | 38 % | 35 % |
+| 0.05 | 85 % | 82 % |
+| 0.10 | 100 % | 100 % |
+
+**Conclusions.**
+
+1. The candidate passes the floor by months and by half-years. It leads a ridge on the same
+   rows by 0.064 [0.031; 0.097], and by 0.072 [0.026; 0.119] by half-years. By the declared
+   table it is read next on the faults of the read half, under its own declaration, and
+   then on the held-out turbines.
+2. It is level with the tree model: +0.003 [−0.007; +0.013]. On this test the interval
+   leaves no room for a lead over the tree model above 0.013. A model that is not fitted
+   detects an added rise as the trees fitted on the farm's other turbines do, at 0.93 to
+   0.97 of their error.
+3. The prediction held: 0.03 to 0.09 by months and 0.03 to 0.11 by half-years.
+4. The lead does not rest on one farm, nor on farm C's faulty values: without farm C it is
+   0.083 [0.060; 0.106], and 0.079 [0.051; 0.107] by half-years. It is smallest on farm C,
+   where three turbines show none; there the tree model leads the ridge on one.
+5. Dependence between months does not carry the result: the lead holds by half-years, also
+   with farms B and C on one clock. The error grows by 1.4 from months to half-years, as
+   for the pair of the declaration.
+6. The next declaration puts farms B and C on one calendar and reads the benchmark's
+   impossible values as missing before any model is fitted.
+
+**Limitations.**
+
+- The rises are linear and affect one temperature. The reading of faults reduces every
+  temperature to one score; a lead here does not predict one there.
+- One estimator and one draw of the context rows were read. Excerpt A-25 answered again on
+  the CPU (17 minutes) differs by 0.04 °C on average, against a median residual of 1.6 °C.
+- The control is linear, so F2 says the candidate does what the tree model does (0.061
+  over the same ridge), not more. A ridge on the turbine's own last 720 hours lifts more
+  than `ridge_table` (by 0.036 [0.002; 0.069] at `d25bdca97`), and the tree model's lead over
+  it is not resolved (0.027 [−0.008; 0.062]). The candidate was not read against it.
+- One input of farm C (`sensor_177_avg`) reads far above its range, 850 in most hours, in
+  about 5 % of the rows of 15 farm-C tables, all of excerpt C-78. They were not removed.
+  Every model read the same rows; the lead without farm C does not rest on them.
+- The errors, the counts of turbines and months with a lead and the rows of the two defects
+  were computed after the reading, outside its script, from `turns.csv` and the answers; the
+  stops by a reconstruction of the reading's rule. On one clock a segment of farm C counts
+  in the 720-hour month of farm B's calendar that its start falls in. Over 72 other origins
+  of the months and half-years the half-year lead runs from 0.055 to 0.077, its lower edge
+  from 0.007 to 0.026.
+- The limitations declared above hold, and so does that of 2026-12-23: scoring an hour reads
+  the rotor speed up to five hours later.
