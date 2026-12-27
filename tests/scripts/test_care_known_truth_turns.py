@@ -35,9 +35,12 @@ from scripts.care_known_truth_turns import (
     by_length,
     calendar_offsets,
     carrying,
+    clocks_of,
     compared,
     confirmed_share,
     crossed,
+    error_band,
+    error_checks,
     faults_beside,
     fleet_table,
     floor_passed,
@@ -50,6 +53,7 @@ from scripts.care_known_truth_turns import (
     recentred,
     segment_starts,
     shared,
+    shift_between,
     sibling_hours,
     spreads_of,
     stretch_models,
@@ -213,6 +217,89 @@ def test_excerpts_two_paths_place_differently_are_refused(monkeypatch: pytest.Mo
 
     with pytest.raises(ValueError, match=r"hours apart by their winds, \d+ by the excerpts"):
         calendar_offsets({"A-1": np.ones(1), "A-2": np.full(1, 2.0), "A-3": np.full(1, 3.0)})
+
+
+def test_two_calendars_lie_apart_by_their_excerpts_commonest_lag() -> None:
+    assert shift_between([-17_375, -17_375, -17_374]) == -17_375
+    # Of the commonest lags the one nearest nought, whichever way the calendars are named.
+    assert shift_between([-340, -339]) == -339
+    assert shift_between([339, 340]) == 339
+    assert shift_between([6186]) == 6186
+
+
+def test_excerpts_that_place_two_calendars_hours_apart_are_refused() -> None:
+    with pytest.raises(ValueError, match="6186 hours apart by most of their excerpts and 6188"):
+        shift_between([6186, 6186, 6188])
+
+
+def placed_on_calendars(winds: dict[str, NDArray[np.float64]]) -> dict[str, tuple[str, int, int]]:
+    """Each excerpt's farm, calendar and hour, the farms placed one at a time."""
+    placed = {}
+    for farm in sorted({name[0] for name in winds}):
+        of_farm = {name: wind for name, wind in winds.items() if name[0] == farm}
+        for name, (calendar, offset) in calendar_offsets(of_farm).items():
+            placed[name] = (farm, calendar, offset)
+    return placed
+
+
+def test_two_farms_in_one_weather_lie_on_one_clock_and_a_farm_apart_on_its_own() -> None:
+    wind = weather(40_000)
+    winds = {
+        "A-1": weather(9000, seed=7),
+        "B-1": wind[10_000:19_000],
+        "B-2": wind[14_000:23_000],
+        # The third farm's excerpts lie in two stretches that share no hour with each other.
+        "C-1": wind[2000:11_000],
+        "C-2": wind[3000:12_000],
+        "C-3": wind[21_500:30_500],
+    }
+    placed = placed_on_calendars(winds)
+    assert {placed[name][1] for name in ("C-1", "C-2", "C-3")} == {0, 1}
+
+    clocks = clocks_of(placed, winds)
+
+    assert clocks["A-1"] == ("A/0", 0)
+    # The clock is counted from the first farm on it, whose excerpts keep their hours.
+    assert clocks["B-1"] == ("B+C/0", 0)
+    assert clocks["B-2"] == ("B+C/0", 4000)
+    assert clocks["C-1"] == ("B+C/0", -8000)
+    assert clocks["C-2"] == ("B+C/0", -7000)
+    assert clocks["C-3"] == ("B+C/0", 11_500)
+    # On one clock the excerpts' segments are cut on one grid of months.
+    grids = {(offset + segment_starts(offset, 9000)[0]) % SEGMENT for _, offset in clocks.values()}
+    assert grids == {0}
+
+
+def test_a_farm_whose_calendars_no_other_farm_links_keeps_them_as_clocks_of_its_own() -> None:
+    winds = {
+        "A-1": weather(9000, seed=1),
+        "A-2": weather(9000, seed=2),
+        "B-1": weather(9000, seed=3),
+    }
+
+    clocks = clocks_of(placed_on_calendars(winds), winds)
+
+    assert clocks == {"A-1": ("A/0", 0), "A-2": ("A/1", 0), "B-1": ("B/0", 0)}
+
+
+def test_farms_placed_an_hour_apart_by_some_excerpts_share_a_clock_and_further_do_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    placed = {"B-1": ("B", 0, 0), "B-2": ("B", 0, 100), "C-1": ("C", 0, 0), "C-2": ("C", 0, 50)}
+    winds = {name: np.full(1, float(at)) for at, name in enumerate(placed)}
+    # The second farm's calendar begins 300 hours into the first's by three pairs, 301 by one.
+    lags = {(0.0, 2.0): 300, (0.0, 3.0): 350, (1.0, 2.0): 200, (1.0, 3.0): 251}
+
+    def lag(first: NDArray[np.float64], second: NDArray[np.float64]) -> tuple[int, float]:
+        return lags[(float(first[0]), float(second[0]))], 0.95
+
+    monkeypatch.setattr(turns, "lag_between", lag)
+
+    assert clocks_of(placed, winds)["C-1"] == ("B+C/0", 300)
+    assert clocks_of(placed, winds)["C-2"] == ("B+C/0", 350)
+    lags[(1.0, 3.0)] = 255
+    with pytest.raises(ValueError, match="300 hours apart by most of their excerpts and 305"):
+        clocks_of(placed, winds)
 
 
 def test_the_segments_are_the_calendars_whole_months_inside_the_hours_read() -> None:
@@ -519,14 +606,17 @@ def test_residuals_measured_from_their_level_over_the_stretch_lose_a_level_that_
 
 
 def year(
-    residuals: dict[str, NDArray[np.float64]], offset: int = 0, turbine: int = 1, calendar: int = 0
+    residuals: dict[str, NDArray[np.float64]],
+    offset: int = 0,
+    turbine: int = 1,
+    clock: str = "A/0",
 ) -> Year:
     hours = len(next(iter(residuals.values())))
     return Year(
         label=f"A-{turbine}",
         farm="A",
         turbine=turbine,
-        calendar=calendar,
+        clock=clock,
         offset=offset,
         starts=tuple(segment_starts(offset, hours, first=STRETCH_FIRST)),
         temperatures=(0, 1),
@@ -544,9 +634,64 @@ def test_a_years_segments_are_named_by_the_calendars_month_and_its_turbine() -> 
     # A segment off the grid is named by the month its middle lies in.
     assert read.occasion(1340 + 300) == "A/0/2"
     assert read.occasion(1340 + 400) == "A/0/3"
-    # The same month of the farm's other calendar is another month.
-    other = year({TREES: np.zeros((YEAR, 2))}, offset=100, calendar=1)
+    # The same month of another clock is another month, and a clock two farms share names
+    # the month for both.
+    other = year({TREES: np.zeros((YEAR, 2))}, offset=100, clock="A/1")
     assert other.occasion(1340) == "A/1/2"
+    assert year({TREES: np.zeros((YEAR, 2))}, offset=100, clock="B+C/0").occasion(1340) == "B+C/0/2"
+
+
+def test_a_models_error_is_read_beside_the_trees_on_the_hours_all_three_answer() -> None:
+    draws = np.random.default_rng(3)
+    trees = draws.normal(size=(YEAR, 2))
+    # Twice the trees' distance from its own median, about a constant offset that counts for
+    # nothing; unanswered in a stretch where the trees' residuals are far larger.
+    model = 5.0 + 2.0 * trees
+    trees[:500] *= 100.0
+    model[:500] = np.nan
+    read = year({TREES: trees, "model": model, "control": draws.normal(size=(YEAR, 2))})
+
+    (check,) = error_checks([read], "model", "control", None)
+
+    assert check["check"] == "error beside the trees"
+    assert check["farm"] == "A"
+    assert check["value"] == pytest.approx(2.0, abs=0.01)
+    assert check["passed"] is True
+    assert check["bound"] == ""
+
+
+def test_an_error_outside_the_band_named_for_the_model_fails_its_check() -> None:
+    draws = np.random.default_rng(3)
+    trees = draws.normal(size=(YEAR, 2))
+    read = year({TREES: trees, "model": 2.0 * trees, "control": trees.copy()})
+
+    inside = error_checks([read], "model", "control", (1.5, 2.5))
+    outside = error_checks([read], "model", "control", (0.8, 1.2))
+
+    assert [(check["passed"], check["bound"]) for check in inside] == [(True, "1.5 to 2.5")]
+    assert [(check["passed"], check["bound"]) for check in outside] == [(False, "0.8 to 1.2")]
+
+
+def test_the_farms_errors_are_summed_over_their_years_before_they_are_compared() -> None:
+    draws = np.random.default_rng(5)
+    quiet, loud = draws.normal(size=(YEAR, 2)), 10.0 * draws.normal(size=(YEAR, 2))
+    years = [
+        year({TREES: quiet, "model": quiet.copy(), "control": quiet.copy()}, turbine=1),
+        year({TREES: loud, "model": 3.0 * loud, "control": loud.copy()}, turbine=2),
+    ]
+
+    (check,) = error_checks(years, "model", "control", None)
+
+    # The loud year carries ten times the error of the quiet one, so the ratio is near three,
+    # not the mean of one and three.
+    assert check["value"] == pytest.approx((1.0 + 30.0) / 11.0, rel=0.03)
+
+
+def test_a_band_is_a_models_name_and_two_numbers_in_order() -> None:
+    assert error_band("tabpfn-v2=0.85:1.1") == ("tabpfn-v2", (0.85, 1.1))
+    for spec in ("tabpfn-v2", "tabpfn-v2=1.1:0.85", "=0.8:1.1", "tabpfn-v2=low:high"):
+        with pytest.raises(SystemExit, match="names no band"):
+            error_band(spec)
 
 
 def test_models_are_read_on_the_segments_and_hours_they_share() -> None:
@@ -673,6 +818,26 @@ def test_a_lead_is_the_mean_over_the_turbines_of_each_turbines_mean_over_its_mon
     assert held.lead == pytest.approx((0.225 - 0.10 + 0.40) / 3)
     with pytest.raises(ValueError, match="no segment is read"):
         compared([], "model", "control")
+
+
+def test_a_month_two_farms_share_is_one_occasion_and_each_farm_keeps_its_group() -> None:
+    turns = [
+        turn("B-1", "B+C/0/1", {"model": 0.30, "control": 0.10}, farm="B"),
+        turn("B-1", "B+C/0/2", {"model": 0.20, "control": 0.10}, farm="B"),
+        turn("B-2", "B+C/0/2", {"model": 0.20, "control": 0.10}, farm="B"),
+        turn("C-1", "B+C/0/1", {"model": 0.40, "control": 0.10}, farm="C"),
+        turn("C-1", "B+C/0/3", {"model": 0.10, "control": 0.10}, farm="C"),
+    ]
+
+    groups = crossed(turns, "model", "control")
+    read = compared(turns, "model", "control", resamples=200)
+
+    assert [group.group for group in groups] == ["B", "C"]
+    # Three turbines over three months: the month both farms read is counted once.
+    assert (read.units, read.occasions) == (3, 3)
+    # Without the second farm the months are the first's alone.
+    alone = compared([of for of in turns if of.farm != "C"], "model", "control", resamples=200)
+    assert (alone.units, alone.occasions) == (2, 2)
 
 
 def family(lead: float, seed: int = 0, behind_trees: float = 0.05) -> list[Turn]:
@@ -896,6 +1061,35 @@ def unbalanced(spreads: tuple[float, float, float], lead: float, seed: int) -> l
     return groups
 
 
+def test_a_months_spread_is_found_where_two_farms_share_the_months_of_one_clock() -> None:
+    truth = (0.02, 0.05, 0.03)
+    found = []
+    for seed in range(40):
+        draws = np.random.default_rng(seed)
+        of_month = draws.normal(scale=truth[1], size=30)
+        groups = []
+        for farm, units in (("B", 4), ("C", 11)):
+            cells = []
+            for unit in range(units):
+                level = draws.normal(scale=truth[0])
+                first = int(draws.integers(0, 20))
+                for month in range(first, first + 10):
+                    value = level + of_month[month] + draws.normal(scale=truth[2])
+                    cells.append(
+                        CrossedCell(
+                            unit=UnitKey(f"{farm}-{unit}"),
+                            occasion=f"B+C/0/{month}",
+                            windows=1,
+                            sums=(-value,),
+                        )
+                    )
+            groups.append(CrossedUnits(group=farm, members=("beside",), cells=tuple(cells)))
+        found.append(spreads_of(groups))
+
+    # The months' levels are the clock's, the same for both farms' turbines.
+    assert np.mean(found, axis=0) == pytest.approx(truth, rel=0.3, abs=0.01)
+
+
 @pytest.mark.parametrize("truth", [(0.03, 0.03, 0.04), (0.01, 0.01, 0.06), (0.05, 0.02, 0.02)])
 def test_the_spreads_of_a_leads_cells_are_found_on_turbines_read_in_different_months(
     truth: tuple[float, float, float],
@@ -1017,7 +1211,7 @@ def planned_files(directory: Path) -> Path:
                 "label": label,
                 "farm": farm,
                 "turbine": turbine,
-                "calendar": "0",
+                "clock": f"{farm}/0",
                 "offset": str(n * 50),
                 "starts": " ".join(str(start) for start in starts),
             }
