@@ -17,16 +17,23 @@ Beside, descriptively, the turbine with no history: the same model fitted on the
 the farm's other turbines that are read and none of the excerpt's own rows; its residuals are
 still centred and scaled over the excerpt's own year, as the event is still read beside it.
 
+A condition can fail inside its range: an outside temperature that reads ninety degrees. An hour
+in which a condition's mean lies beyond what the farm's other turbines read (``held_to_spans``)
+is answered by no model and fitted on by none, so an excerpt whose condition failed for good has
+no score. What a failed sensor wrote is not lost: the share of an hour's readings the reader took
+for a failed sensor's is written beside the models as an answer with no model (``ALARM``).
+
     uv run scripts/care_normal_behaviour_scores.py --root data/raw/care/CARE_To_Compare \\
         --out DIR --form trees [--farm A B C] [--event FARM NUMBER]... [--seed 1] [--jobs 8] \\
         [--answers]
 
 Writes ``hourly-<farm>-<event>.npz``, each excerpt's hours as the model reads them and, for a
 forecaster, every row's hourly means with the sensors' names, anew for every excerpt of the
-farms named, since a farm's model reads them all; then ``behaviour-<farm>-<event>.npz`` per
-excerpt, as ``care_departure_scores.py`` writes its files, and with ``--answers`` beside it
-``answers-<farm>-<event>.npz``, every temperature's answers by both models; and prints per
-excerpt the share of the temperatures' variance the out-of-fold answers explain.
+farms named, since a farm's model reads them all and a condition is held to the others' span;
+then ``behaviour-<farm>-<event>.npz`` per excerpt, as ``care_departure_scores.py`` writes its
+files, and with ``--answers`` beside it ``answers-<farm>-<event>.npz``, every temperature's
+answers by both models; and prints per excerpt the share of the temperatures' variance the
+out-of-fold answers explain.
 The excerpts run side by side, a fit on one thread. Refuses to run where torch is loaded, whose
 OpenMP the trees' must not meet.
 """
@@ -36,7 +43,7 @@ from __future__ import annotations
 import argparse
 import sys
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +57,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from emblema.catalog.domain.channels.channel_statistics import MAD_TO_DEVIATION  # noqa: E402
+from scripts.care_chronos2_answers import source_state  # noqa: E402
 from scripts.care_excerpts import (  # noqa: E402
     FARMS,
     POWER,
@@ -57,10 +65,12 @@ from scripts.care_excerpts import (  # noqa: E402
     Excerpt,
     Hours,
     Sensors,
+    beyond_span,
     chosen,
     read_events,
     read_excerpt,
     sensors_of,
+    typical_span,
 )
 from scripts.cold_start_cells import Ridge  # noqa: E402
 from scripts.fleet_tree_answers import MOST_ROWS, Fit, xgboost_fit  # noqa: E402
@@ -70,6 +80,9 @@ Ints = NDArray[np.int64]
 
 FAMILY = "normal_behaviour"
 FLEET = "normal_behaviour_fleet"
+# The answer with no model: the share of an hour's readings that were a failed sensor's.
+ALARM = "range_alarm"
+ALARM_SHARE = f"{ALARM}/share"
 # The hours before an hour over which the power's mean is known to the model.
 LOADS = (3, 6, 24)
 FOLDS = 6
@@ -81,8 +94,9 @@ class Hourly:
     """An excerpt as a normal-behaviour model reads it.
 
     Attributes:
-        features: ``[hours, conditions + loads]``, missing where an hour is not whole or the
-            hours before it hold too little power.
+        features: ``[hours, conditions + loads]``, missing where an hour is not whole, the
+            hours before it hold too little power, or a condition lies beyond the span the
+            farm's other turbines keep to.
         targets: ``[hours, temperatures]``, the whole hours' means.
         fitted: How many hours, from the first, the model may be fitted on.
     """
@@ -329,6 +343,82 @@ def others_of(event: Event, every: Sequence[Event]) -> list[Event]:
     return [other for other in every if other.farm == event.farm and other.turbine != event.turbine]
 
 
+def other_spans(
+    turbine: int, years: Mapping[int, Sequence[Floats]]
+) -> list[tuple[float, float]] | None:
+    """Per condition, the typical span of the farm's other turbines over their fitted hours.
+
+    ``years`` holds, per turbine, its excerpts' fitted hours, ``[hours, conditions]`` each. A
+    turbine that is not among them is held to them all, as one held unread is to its farm's
+    read turbines. None where there is no other turbine: then no condition can be held to
+    anything.
+    """
+    others = [np.concatenate(parts) for other, parts in years.items() if other != turbine]
+    if not others:
+        return None
+    return [
+        typical_span([year[:, condition] for year in others])
+        for condition in range(others[0].shape[1])
+    ]
+
+
+def held_to(
+    features: Floats, context: Floats, temperatures: int, spans: Sequence[tuple[float, float]]
+) -> tuple[Floats, Floats, int, int]:
+    """An excerpt's hours with the conditions beyond the other turbines' spans made missing.
+
+    An hour whose features hold such a condition loses every feature, so no model answers it or
+    is fitted on it; in ``context``, laid ``[hours, temperatures + conditions]`` over every row
+    whatever its status, the condition alone goes missing. Also returns how many hours with
+    whole features were lost and how many of the context's conditions were made missing.
+    """
+    beyond = np.column_stack(
+        [beyond_span(features[:, condition], span) for condition, span in enumerate(spans)]
+    )
+    lost = beyond.any(axis=1)
+    whole = ~np.isnan(features).any(axis=1)
+    held = np.where(lost[:, None], np.nan, features)
+    read = context.copy()
+    removed = 0
+    for condition, span in enumerate(spans):
+        column = temperatures + condition
+        out = beyond_span(context[:, column], span)
+        read[out, column] = np.nan
+        removed += int(out.sum())
+    return held, read, int((lost & whole).sum()), removed
+
+
+def held_to_spans(paths: Mapping[tuple[str, int], Path], every: Sequence[Event]) -> list[str]:
+    """Every laid excerpt held to its farm's other turbines' spans, in place; what each lost."""
+    years: dict[str, dict[int, list[Floats]]] = {}
+    for event in every:
+        held = np.load(paths[event.farm, event.event])
+        conditions = len(held["conditions"])
+        years.setdefault(event.farm, {}).setdefault(event.turbine, []).append(
+            held["features"][: int(held["fitted"]), :conditions]
+        )
+    lines: list[str] = []
+    for event in every:
+        path = paths[event.farm, event.event]
+        # A file held before says what it lost then; it is counted anew.
+        held = {name: array for name, array in np.load(path).items() if name != "unanswered"}
+        spans = other_spans(event.turbine, years[event.farm])
+        lost = removed = 0
+        if spans is not None:
+            held["features"], held["context"], lost, removed = held_to(
+                held["features"], held["context"], held["targets"].shape[1], spans
+            )
+        partial = path.with_name(f"partial-{path.name}")
+        np.savez_compressed(partial, **held, unanswered=lost)
+        partial.replace(path)
+        if lost or removed:
+            lines.append(
+                f"{event.farm}-{event.event}: {lost} hours answered by no model and {removed} "
+                "conditions of hours of any status, beyond the other turbines' span"
+            )
+    return lines
+
+
 def laid(root: Path, event: Event, out: Path) -> Path:  # pragma: no cover - reads files
     """An excerpt's hours as the model reads them, written anew by every run."""
     path = out / f"hourly-{event.farm}-{event.event}.npz"
@@ -348,15 +438,29 @@ def laid(root: Path, event: Event, out: Path) -> Path:  # pragma: no cover - rea
         context=context_of(excerpt, hours, sensors),
         temperatures=np.asarray(sensors.temperatures),
         conditions=np.asarray(sensors.conditions),
+        alarm=hours.failed_share(
+            excerpt.failed[:, excerpt.columns_at([*sensors.temperatures, *sensors.conditions])]
+        ),
     )
     partial.replace(path)
     return path
 
 
 def written(
-    own: Path, others: Sequence[Path], out: Path, form: str, seed: int, keep_answers: bool
+    own: Path,
+    others: Sequence[Path],
+    out: Path,
+    form: str,
+    seed: int,
+    keep_answers: bool,
+    commit: str,
+    dirty: bool,
 ) -> str:  # pragma: no cover - reads files
-    """One excerpt's score file from its hours and the other turbines', and its answers if kept."""
+    """One excerpt's score file from its hours and the other turbines', and its answers if kept.
+
+    The file says the commit it was scored at and whether a tracked file differed from it, so
+    a reading can refuse the scores of other code.
+    """
     if "torch" in sys.modules:
         raise SystemExit("torch is loaded: XGBoost's OpenMP must not share its process")
     fit = xgboost_fit(1) if form == "trees" else ridge_fit
@@ -368,6 +472,7 @@ def written(
         beside.append(Hourly(other["features"], other["targets"], int(other["fitted"])))
     answered = temperature_answers(hourly, beside, fit, seed)
     scores, shares = scored(answered, hourly), answered.shares
+    scores[ALARM_SHARE] = held["alarm"]
     names = sorted(scores)
     name = own.name.removeprefix("hourly-")
     if keep_answers:
@@ -383,6 +488,8 @@ def written(
         first=held["first"],
         last=held["last"],
         explained=shares,
+        commit=np.asarray(commit),
+        dirty=np.asarray(dirty),
     )
     return (
         f"{name.removesuffix('.npz')}: {hourly.targets.shape[1]} temperatures, median share "
@@ -411,7 +518,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
                 strict=True,
             )
         )
+        for line in held_to_spans(paths, every):
+            print(line, flush=True)
         read = chosen(every, arguments.farm, arguments.event)
+        commit, dirty = source_state()
         lines = pool.map(
             written,
             [paths[event.farm, event.event] for event in read],
@@ -423,6 +533,8 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
             [arguments.form] * len(read),
             [arguments.seed] * len(read),
             [arguments.answers] * len(read),
+            [commit] * len(read),
+            [dirty] * len(read),
         )
         for line in lines:
             print(line, flush=True)

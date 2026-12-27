@@ -18,6 +18,14 @@ only, so the count of a channel's readings in an hour is the same everywhere.
 A reading is missing where the file holds none and in a row with half its averages or more at
 exactly nought, which is how two farms' loggers wrote a dropped row; a channel is read in an
 hour only when all six of its readings are.
+
+A reading of a sensor in degrees Celsius outside ``TEMPERATURE_RANGE`` is a failed sensor's (850.0
+of an open thermometer, -3,276.7, a ceiling of 205.0) and is missing too, with an average whose
+own least or largest reading of the ten minutes lies outside it; the excerpt keeps which
+readings those were. Other units are read as written: no range tells a failed sensor from load
+or a standstill there. A condition a model of normal behaviour is handed can also fail inside
+the range, an outside temperature at ninety degrees; ``typical_span`` and ``beyond_span`` say
+which hours' conditions lie beyond what the farm's other turbines read.
 """
 
 from __future__ import annotations
@@ -25,7 +33,7 @@ from __future__ import annotations
 import csv
 import sys
 import warnings
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -62,6 +70,16 @@ ROWS_PER_HOUR = 6
 # The share of a row's averages at exactly nought from which the row is a logger's dropped one.
 DROPPED_ROW = 0.5
 AVERAGE = "_avg"
+LEAST = "_min"
+LARGEST = "_max"
+# What a working thermometer on a turbine reads, in degrees Celsius. Below it lie a failed
+# sensor's codes; above it a sensor's ceiling and its codes. A transformer's cell reads up to
+# 191 degrees in ordinary rows, so the range ends above that and below the ceiling of 205.
+TEMPERATURE_RANGE = (-50.0, 200.0)
+# How far beyond the other turbines' typical span, in the span's own width, a condition's
+# hourly mean may lie before its hour is answered by no model: wide enough to take no hour of a
+# turbine whose sensor works.
+SPAN_MARGIN = 0.5
 # What a normal-behaviour model knows of an hour, per farm, by the benchmark's descriptions: the
 # wind speed, the active power, the rotor's speed, the blades' pitch and the temperatures
 # outside. The component temperatures are every other sensor in degrees Celsius.
@@ -144,14 +162,24 @@ def held_unread(farm: str, turbines: Iterable[int]) -> frozenset[int]:
     return frozenset(int(name) for name in held_out(farm, names, len(names) // 2, SEED))
 
 
-def read_events(root: Path, farms: Sequence[str] = FARMS) -> list[Event]:
-    """The events of the turbines that are read, farm after farm in the tables' order."""
+def events_held(root: Path, farms: Sequence[str], *, unread: bool) -> list[Event]:
+    """The events of the turbines held unread, or of the others, in the tables' order."""
     kept: list[Event] = []
     for farm in farms:
         events = events_of(root, farm)
         held = held_unread(farm, (event.turbine for event in events))
-        kept += [event for event in events if event.turbine not in held]
+        kept += [event for event in events if (event.turbine in held) == unread]
     return kept
+
+
+def read_events(root: Path, farms: Sequence[str] = FARMS) -> list[Event]:
+    """The events of the turbines that are read, farm after farm in the tables' order."""
+    return events_held(root, farms, unread=False)
+
+
+def held_events(root: Path, farms: Sequence[str] = FARMS) -> list[Event]:
+    """The events of the turbines held unread, from the farms' tables: their layout, no file."""
+    return events_held(root, farms, unread=True)
 
 
 def chosen(
@@ -249,6 +277,66 @@ def sensors_of(root: Path, farm: str) -> Sensors:  # pragma: no cover - reads th
     return Sensors.described(farm, rows, [name for name in header if name.endswith(AVERAGE)])
 
 
+def failed_readings(
+    values: Floats,
+    degrees: Sequence[bool],
+    least: Floats | None = None,
+    largest: Floats | None = None,
+) -> Bools:
+    """``[rows, columns]``: the readings a failed sensor wrote.
+
+    A reading of a column in degrees Celsius outside ``TEMPERATURE_RANGE``, or one whose least or
+    largest reading of the same ten minutes lies outside it: an average over a sensor that failed
+    part-way lies between its code and the temperature. ``least`` and ``largest`` are laid as
+    ``values`` and missing where the file holds none; a missing reading has not failed.
+    """
+    low, high = TEMPERATURE_RANGE
+    ranged = np.asarray(degrees, dtype=np.bool_)[None, :]
+    with np.errstate(invalid="ignore"):
+        failed = (values < low) | (values > high)
+        if least is not None:
+            failed |= least < low
+        if largest is not None:
+            failed |= largest > high
+    return failed & ranged & ~np.isnan(values)
+
+
+def typical_span(turbines: Sequence[Floats]) -> tuple[float, float]:
+    """The span of a condition's hourly means most turbines keep to.
+
+    The median, over the turbines, of each one's least mean and of each one's largest. Among
+    three turbines or more, one with a failed sensor moves neither end; of two the median is
+    their middle, and a failed one moves both.
+
+    Raises:
+        ValueError: If no turbine holds a mean.
+    """
+    ends = [
+        (float(np.nanmin(means)), float(np.nanmax(means)))
+        for means in turbines
+        if not np.isnan(means).all()
+    ]
+    if not ends:
+        raise ValueError("no turbine holds an hour of the condition")
+    low, high = np.asarray(ends).T
+    return float(np.median(low)), float(np.median(high))
+
+
+def beyond_span(means: Floats, span: tuple[float, float], margin: float = SPAN_MARGIN) -> Bools:
+    """Where a condition's means lie beyond a span widened by a share of its own width.
+
+    A span with no width is of a condition that stands still on the typical turbine: it says
+    nothing of where a working sensor may read, and nothing lies beyond it.
+    """
+    low, high = span
+    width = high - low
+    if width <= 0.0:
+        return np.zeros(means.shape, dtype=np.bool_)
+    with np.errstate(invalid="ignore"):
+        beyond: Bools = (means < low - margin * width) | (means > high + margin * width)
+    return beyond
+
+
 @dataclass(frozen=True)
 class Excerpt:
     """One excerpt's rows in time order.
@@ -263,6 +351,7 @@ class Excerpt:
         read: Whether a detector reads the row and the benchmark's score counts it: of normal
             operation, or any row of the scored window in a farm whose status says nothing there.
         values: ``[rows, columns]``, missing where a reading is.
+        failed: ``[rows, columns]``, whether a reading was a failed sensor's and so is missing.
     """
 
     event: Event
@@ -273,6 +362,7 @@ class Excerpt:
     normal: Bools
     read: Bools
     values: Floats
+    failed: Bools
 
     @classmethod
     def of(
@@ -285,8 +375,14 @@ class Excerpt:
         training: Sequence[str],
         status: Ints,
         values: Floats,
+        degrees: Sequence[bool],
+        least: Floats | None = None,
+        largest: Floats | None = None,
     ) -> Excerpt:
-        """An excerpt from its file's columns, the dropped rows' readings made missing.
+        """An excerpt from its file's columns, its dropped rows and failed readings made missing.
+
+        ``degrees`` says which columns are in degrees Celsius: only theirs can be a failed
+        sensor's readings. An audit names none and reads the file as it is written.
 
         Raises:
             ValueError: If the rows are not in time order, or the fitted year does not come
@@ -301,6 +397,7 @@ class Excerpt:
             )
         dropped = (values == 0.0).mean(axis=1) >= DROPPED_ROW
         normal = np.isin(status, NORMAL_STATUSES)
+        failed = failed_readings(values, degrees, least, largest) & ~dropped[:, None]
         return cls(
             event=event,
             columns=tuple(columns),
@@ -309,7 +406,8 @@ class Excerpt:
             fitted=fitted,
             normal=normal,
             read=normal | ~fitted if event.farm in STATUS_UNREAD_WHEN_SCORED else normal,
-            values=np.where(dropped[:, None], np.nan, values),
+            values=np.where(dropped[:, None] | failed, np.nan, values),
+            failed=failed,
         )
 
     def columns_at(self, names: Sequence[str]) -> Ints:
@@ -318,19 +416,54 @@ class Excerpt:
         return np.asarray([place[name] for name in names], dtype=np.int64)
 
 
+def units_of(root: Path, farm: str) -> dict[str, str]:  # pragma: no cover - reads the benchmark
+    """Each sensor's unit by the farm's table of descriptions."""
+    with (folder_of(root, farm) / "feature_description.csv").open(
+        encoding="utf-8", errors="replace", newline=""
+    ) as source:
+        return {row["sensor_name"]: row["unit"] for row in csv.DictReader(source, delimiter=";")}
+
+
+def extremes_of(
+    held: Mapping[str, Floats], averages: Sequence[str], suffix: str, rows: int
+) -> Floats:
+    """``[rows, averages]``: each average's least or largest reading, missing where none is held.
+
+    ``held`` holds the file's columns of extremes by name; an average ``sensor_1_avg`` has its
+    least reading in ``sensor_1_min`` and its largest in ``sensor_1_max``.
+    """
+    laid = np.full((rows, len(averages)), np.nan)
+    for column, name in enumerate(averages):
+        extreme = f"{name.removesuffix(AVERAGE)}{suffix}"
+        if extreme in held:
+            laid[:, column] = held[extreme]
+    return laid
+
+
 def read_excerpt(root: Path, event: Event) -> Excerpt:  # pragma: no cover - reads the benchmark
-    """An excerpt with every average its file holds."""
+    """An excerpt with every average its file holds, a failed sensor's readings made missing."""
     import pandas as pd
 
     path = file_of(root, event)
     header: Frame = pd.read_csv(path, sep=";", nrows=0).columns
     averages = [name for name in header if name.endswith(AVERAGE)]
+    units = units_of(root, event.farm)
+    degrees = [units.get(name.removesuffix(AVERAGE), "") in CELSIUS for name in averages]
+    stems = {
+        name.removesuffix(AVERAGE) for name, ranged in zip(averages, degrees, strict=True) if ranged
+    }
+    extremes = [
+        name
+        for name in header
+        if name.endswith((LEAST, LARGEST)) and name.rsplit("_", 1)[0] in stems
+    ]
     frame: Frame = pd.read_csv(
         path,
         sep=";",
-        usecols=["time_stamp", "id", "train_test", "status_type_id", *averages],
+        usecols=["time_stamp", "id", "train_test", "status_type_id", *averages, *extremes],
         parse_dates=["time_stamp"],
     )
+    held = {name: frame[name].to_numpy(dtype=np.float64) for name in extremes}
     return Excerpt.of(
         event,
         averages,
@@ -339,6 +472,9 @@ def read_excerpt(root: Path, event: Event) -> Excerpt:  # pragma: no cover - rea
         training=frame.train_test.tolist(),
         status=frame.status_type_id.to_numpy(dtype=np.int64),
         values=frame[averages].to_numpy(dtype=np.float64),
+        degrees=degrees,
+        least=extremes_of(held, averages, LEAST, len(frame)),
+        largest=extremes_of(held, averages, LARGEST, len(frame)),
     )
 
 
@@ -413,6 +549,17 @@ class Hours:
         laid[~self.whole] = np.nan
         lacking = np.isnan(laid).any(axis=1, keepdims=True)
         return np.where(lacking, np.nan, laid).transpose(0, 2, 1)
+
+    def failed_share(self, failed: Bools) -> Floats:
+        """Per hour, the share of its readings that were a failed sensor's; missing with no row.
+
+        ``failed`` holds the columns the share is taken over, ``[rows, columns]``.
+        """
+        rows = np.bincount(self.of_row, minlength=self.count)
+        held = np.bincount(self.of_row, weights=failed.sum(axis=1), minlength=self.count)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            share: Floats = np.where(rows > 0, held / (rows * failed.shape[1]), np.nan)
+        return share
 
     def abnormal_share(self, normal: Bools) -> Floats:
         """Per hour, the share of its rows not of normal operation; one where it holds no row."""

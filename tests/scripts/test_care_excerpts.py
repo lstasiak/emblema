@@ -10,18 +10,24 @@ from emblema.catalog.domain.channels.normalisation import Normalisation
 from emblema.shared.adapters.arrays.binned_tokens import BinnedTokens
 from scripts.care_excerpts import (
     CONDITIONS,
+    SPAN_MARGIN,
     Event,
     Excerpt,
     HeldUnreadError,
     Hours,
     Sensors,
+    beyond_span,
     cells_of,
     chosen,
     events_of,
+    extremes_of,
+    failed_readings,
     file_of,
+    held_events,
     held_unread,
     read_events,
     robust_scores,
+    typical_span,
 )
 
 FARM_C = (2, 5, 12, 13, 14, 15, 16, 21, 23, 32, 33, 34, 35, 38, 42, 43, 44, 50, 52, 53, 55, 56)
@@ -120,6 +126,23 @@ def test_a_read_turbines_file_is_named_by_its_event(tmp_path: Path) -> None:
     assert file_of(root, event) == root / "Wind Farm B" / "datasets" / f"{event.event}.csv"
 
 
+def test_the_held_turbines_events_are_every_event_the_reading_does_not_take(
+    tmp_path: Path,
+) -> None:
+    root = benchmark(tmp_path)
+
+    held, read = held_events(root, ("A", "B")), read_events(root, ("A", "B"))
+
+    every = {(event.farm, event.event) for farm in ("A", "B") for event in events_of(root, farm)}
+    assert {(event.farm, event.event) for event in held} | {
+        (event.farm, event.event) for event in read
+    } == every
+    assert not {event.turbine for event in held if event.farm == "B"} & {
+        event.turbine for event in read if event.farm == "B"
+    }
+    assert held
+
+
 def test_the_excerpt_lying_inside_a_fault_is_left_out_of_rankings() -> None:
     inside = Event("B", 87, 7, False, 52475, 54779)
     other = Event("B", 27, 7, True, 52619, 61403)
@@ -142,6 +165,9 @@ def excerpt(
     keep: np.ndarray | None = None,
     starts: np.datetime64 = START,
     farm: str = "B",
+    degrees: list[bool] | None = None,
+    least: np.ndarray | None = None,
+    largest: np.ndarray | None = None,
 ) -> Excerpt:
     """Rows every ten minutes from ``starts``, the first ``fitted_rows`` the fitted year."""
     rows = len(values)
@@ -156,6 +182,9 @@ def excerpt(
         training=["train" if row < fitted_rows else "prediction" for row in ids],
         status=(np.zeros(rows, dtype=np.int64) if status is None else status)[kept],
         values=values[kept],
+        degrees=[False] * values.shape[1] if degrees is None else degrees,
+        least=None if least is None else least[kept],
+        largest=None if largest is None else largest[kept],
     )
 
 
@@ -215,6 +244,7 @@ def test_rows_out_of_time_order_are_refused() -> None:
             training=["train"] * 12,
             status=np.zeros(12, dtype=np.int64),
             values=read.values,
+            degrees=[False] * len(read.columns),
         )
 
 
@@ -230,6 +260,7 @@ def test_a_fitted_row_after_a_scored_one_is_refused() -> None:
             training=["train"] * 5 + ["prediction"] + ["train"] * 6,
             status=np.zeros(12, dtype=np.int64),
             values=read.values,
+            degrees=[False] * len(read.columns),
         )
 
 
@@ -395,3 +426,155 @@ def test_the_cells_come_in_chunks_of_hours() -> None:
     readings = np.zeros((5, 1, 6))
 
     assert [len(chunk) for chunk in cells_of(readings, chunk=2)] == [2, 2, 1]
+
+
+# --- readings a failed sensor wrote -------------------------------------------------------------
+
+
+def test_a_thermometer_s_reading_outside_its_range_is_a_failed_sensor_s() -> None:
+    values = np.array([[-50.0, 850.0], [-50.1, 850.0], [200.0, 0.0], [200.1, 0.0], [np.nan, 5.0]])
+
+    failed = failed_readings(values, [True, False])
+
+    # The range's ends are inside it; the second column is no temperature, whatever it reads.
+    assert failed[:, 0].tolist() == [False, True, False, True, False]
+    assert not failed[:, 1].any()
+
+
+def test_an_average_whose_own_least_or_largest_reading_is_outside_the_range_has_failed() -> None:
+    values = np.full((5, 1), 120.0)
+    values[4] = np.nan
+    least = np.array([[100.0], [-3276.7], [100.0], [np.nan], [100.0]])
+    largest = np.array([[140.0], [140.0], [850.0], [np.nan], [850.0]])
+
+    failed = failed_readings(values, [True], least, largest)
+
+    # A row whose file holds no least or largest reading is judged by its average alone, and
+    # an average that is missing has not failed, whatever its largest reading.
+    assert failed[:, 0].tolist() == [False, True, True, False, False]
+
+
+def test_a_failed_reading_is_missing_and_the_excerpt_keeps_which_it_was() -> None:
+    values = level(12)
+    values[3, 0] = 850.0
+    values[4, 1] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True, False])
+
+    assert np.isnan(read.values[3, 0])
+    assert read.values[4, 1] == 850.0
+    assert np.argwhere(read.failed).tolist() == [[3, 0]]
+
+
+def test_an_excerpt_with_no_column_in_degrees_takes_no_reading_for_a_failed_sensor_s() -> None:
+    values = level(12)
+    values[3, 0] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[False, False])
+
+    assert read.values[3, 0] == 850.0
+    assert not read.failed.any()
+
+
+def test_a_dropped_row_s_readings_are_missing_but_not_a_failed_sensor_s() -> None:
+    values = level(12, columns=4)
+    values[2] = [0.0, 0.0, 0.0, 850.0]
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True] * 4)
+
+    assert np.isnan(read.values[2]).all()
+    assert not read.failed[2].any()
+
+
+def test_an_hour_reads_the_channels_that_did_not_fail_in_it() -> None:
+    values = level(12)
+    values[8, 0] = -3276.7
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True, True])
+
+    readings = Hours.of(read).readings(read.values)
+
+    assert np.isnan(readings[1, 0]).all()
+    assert not np.isnan(readings[1, 1]).any()
+    assert not np.isnan(readings[0]).any()
+
+
+def test_the_share_of_an_hour_s_readings_that_failed_is_taken_over_the_columns_handed() -> None:
+    values = level(18, columns=3)
+    values[:3, 0] = 850.0
+    values[6:12, 1] = 850.0
+    keep = np.ones(18, dtype=np.bool_)
+    keep[12:] = False
+    keep[17] = True
+    read = excerpt(
+        values, fitted_rows=6, event_rows=(6, 17), keep=keep, degrees=[True, True, False]
+    )
+    hours = Hours.of(read)
+
+    share = hours.failed_share(read.failed[:, :2])
+
+    # Three of the first hour's twelve temperature readings, six of the second's; the third
+    # hour holds one row and none failed.
+    assert share.tolist() == [0.25, 0.5, 0.0]
+
+
+def test_an_hour_with_no_row_has_no_share_of_failed_readings() -> None:
+    values = level(24)
+    keep = np.ones(24, dtype=np.bool_)
+    keep[6:12] = False
+    read = excerpt(values, fitted_rows=6, event_rows=(12, 23), keep=keep, degrees=[True, True])
+
+    share = Hours.of(read).failed_share(read.failed)
+
+    assert np.isnan(share[1])
+    assert share[[0, 2, 3]].tolist() == [0.0, 0.0, 0.0]
+
+
+# --- a condition beyond what the other turbines read ----------------------------------------------
+
+
+def test_one_turbine_with_a_failed_sensor_moves_neither_end_of_the_typical_span() -> None:
+    healthy = [np.array([0.0, 30.0]), np.array([2.0, 34.0]), np.array([4.0, 38.0])]
+
+    assert typical_span(healthy) == (2.0, 34.0)
+    assert typical_span([*healthy, np.array([58.6, 150.0]), np.array([np.nan, np.nan])]) == (
+        3.0,
+        36.0,
+    )
+    # Of two turbines the median is their middle, so a failed one moves both ends.
+    assert typical_span([healthy[0], np.array([58.6, 150.0])]) == (29.3, 90.0)
+
+
+def test_a_condition_no_turbine_holds_has_no_typical_span() -> None:
+    with pytest.raises(ValueError, match="no turbine holds"):
+        typical_span([np.array([np.nan])])
+
+
+def test_a_mean_is_beyond_a_span_past_half_its_width_on_either_side() -> None:
+    means = np.array([-0.1, 0.0, 15.0, 40.0, 40.1, np.nan])
+
+    assert SPAN_MARGIN == 0.5
+    assert beyond_span(means, (10.0, 30.0)).tolist() == [True, False, False, False, True, False]
+    assert beyond_span(means, (10.0, 30.0), 0.0).tolist() == [True, True, False, True, True, False]
+
+
+def test_nothing_lies_beyond_a_span_with_no_width() -> None:
+    assert not beyond_span(np.array([0.9, 1.0, 1.1, np.nan]), (1.0, 1.0)).any()
+
+
+def test_an_average_takes_its_least_and_largest_reading_from_the_columns_of_its_sensor() -> None:
+    held = {
+        "sensor_1_min": np.array([10.0, 11.0]),
+        "sensor_1_max": np.array([30.0, 850.0]),
+        "sensor_12_max": np.array([5.0, 6.0]),
+    }
+    averages = ["sensor_1_avg", "sensor_2_avg", "sensor_12_avg"]
+
+    least = extremes_of(held, averages, "_min", 2)
+    largest = extremes_of(held, averages, "_max", 2)
+
+    assert least[:, 0].tolist() == [10.0, 11.0]
+    assert largest[:, 0].tolist() == [30.0, 850.0]
+    assert largest[:, 2].tolist() == [5.0, 6.0]
+    # A sensor whose file holds no such column has none, and one's is never another's.
+    assert np.isnan(least[:, 1:]).all()
+    assert np.isnan(largest[:, 1]).all()
