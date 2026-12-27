@@ -50,6 +50,7 @@ from emblema.evaluation.adapters.detection.channel_local_detector import (  # no
 from emblema.evaluation.domain.detection.channel_history import ChannelHistory  # noqa: E402
 from emblema.evaluation.domain.detection.channel_reduction import ChannelReduction  # noqa: E402
 from emblema.evaluation.domain.detection.departure_cells import DepartureCells  # noqa: E402
+from scripts.care_chronos2_answers import source_state  # noqa: E402
 from scripts.care_excerpts import (  # noqa: E402
     FARMS,
     Event,
@@ -168,11 +169,16 @@ def arrays_of(excerpt: Excerpt, hours: Hours, scores: dict[str, Floats]) -> dict
     }
 
 
-def written(root: Path, event: Event, out: Path) -> str:  # pragma: no cover - reads files
+def written(
+    root: Path, event: Event, out: Path, commit: str, dirty: bool
+) -> str:  # pragma: no cover - reads files
     excerpt = read_excerpt(root, event)
     hours, scores = excerpt_scores(excerpt, sensors_of(root, event.farm))
     np.savez_compressed(
-        out / f"departures-{event.farm}-{event.event}.npz", **arrays_of(excerpt, hours, scores)
+        out / f"departures-{event.farm}-{event.event}.npz",
+        **arrays_of(excerpt, hours, scores),
+        commit=np.asarray(commit),
+        dirty=np.asarray(dirty),
     )
     answered = int((~np.isnan(scores[f"{FAMILY}/{names_of_family()[0]}"])).sum())
     return (
@@ -201,9 +207,15 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     arguments = parser.parse_args(argv)
     arguments.out.mkdir(parents=True, exist_ok=True)
     events = chosen(read_events(arguments.root), arguments.farm, arguments.event)
+    commit, dirty = source_state()
     with ProcessPoolExecutor(max_workers=arguments.jobs) as pool:
         lines = pool.map(
-            written, [arguments.root] * len(events), events, [arguments.out] * len(events)
+            written,
+            [arguments.root] * len(events),
+            events,
+            [arguments.out] * len(events),
+            [commit] * len(events),
+            [dirty] * len(events),
         )
         for line in lines:
             print(line, flush=True)

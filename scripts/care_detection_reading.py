@@ -38,20 +38,24 @@ Beside the verdict, descriptively: every detector's own area and its approximate
 turbines drawn again, and how far its statistic follows the event's length and the share of the
 event's rows not read; the answer with no model, the event's length and that share alone, which
 a detector must stand above to have read a fault and not a stop or the benchmark's layout;
+the share of an hour's readings that were a failed sensor's (``range_alarm/share``, written by
+``care_normal_behaviour_scores.py``), which is read as a detector is, settled hours and all;
 named detectors' differences, their chance from swapping the two inside each turbine; each
 family's best with the excerpt no ranking reads ranked too; and the benchmark's own score at
 alarms set on the fitted year, from a half to ten hours in a hundred above, none of them chosen.
 
     uv run scripts/care_detection_reading.py power --root data/raw/care/CARE_To_Compare \\
-        [--draws 20000] [--seed 1]
+        [--draws 20000] [--seed 1] [--held]
     uv run scripts/care_detection_reading.py read --root data/raw/care/CARE_To_Compare \\
-        --scores DIR --out DIR/read [--pair NAME NAME]... [--trial SEED]
+        --scores DIR --out DIR/read [--pair NAME NAME]... (--commit SHA | --trial SEED)
 
-``power`` reads only the benchmark's tables of events: on the layout of the excerpts read it
-draws scores with no fault in them and with a planted one, and prints what area a family's best
-must reach and how often a true area reaches it. ``read`` joins ``departures-`` and
-``behaviour-<farm>-<event>.npz`` from ``--scores`` and writes ``excerpts.csv``, ``areas.csv``,
-``verdicts.csv``, ``care.csv`` and, for a pair, ``pair.csv`` under ``--out``. It refuses to read
+``power`` reads only the benchmark's tables of events: on the layout of the excerpts read, or
+with ``--held`` of the turbines held unread, it draws scores with no fault in them and with a
+planted one, and prints what area a family's best must reach and how often a true area reaches
+it. ``read`` joins ``departures-`` and ``behaviour-<farm>-<event>.npz`` from ``--scores`` and
+writes ``excerpts.csv``, ``areas.csv``, ``verdicts.csv``, ``care.csv``, ``inputs.csv`` and, for
+a pair, ``pair.csv`` under ``--out``. It is held to a commit: it runs at that commit with no
+tracked change and takes only score files that say they were scored at it. It refuses to read
 unless every excerpt that is read has both files, since a family missing from one excerpt
 would leave the reading and take its share of the level with it; ``--trial`` reads the excerpts
 that are there, shuffles the labels inside each farm before anything is computed, writes its
@@ -83,7 +87,13 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from emblema.evaluation.domain.statistics.holm_correction import HolmCorrection  # noqa: E402
 from scripts import care_departure_scores, care_normal_behaviour_scores  # noqa: E402
-from scripts.care_excerpts import STATUS_UNREAD_WHEN_SCORED, Event, read_events  # noqa: E402
+from scripts.care_chronos2_answers import source_state  # noqa: E402
+from scripts.care_excerpts import (  # noqa: E402
+    STATUS_UNREAD_WHEN_SCORED,
+    Event,
+    held_events,
+    read_events,
+)
 from scripts.care_score import CareReading, CareScore  # noqa: E402
 from scripts.reporting import table  # noqa: E402
 
@@ -974,11 +984,25 @@ def missing_files(events: Sequence[Event], scores: Path) -> list[Path]:
     ]
 
 
-def loaded(root: Path, scores: Path, *, partial: bool) -> list[Scored]:  # pragma: no cover
+def unstamped(held: Mapping[str, object], commit: str) -> str | None:
+    """Why a score file is not this reading's, or None: scored at another commit, or none."""
+    if "commit" not in held or "dirty" not in held:
+        return "says no commit it was scored at"
+    if str(held["commit"]) != commit:
+        return f"was scored at {str(held['commit'])[:9]}, not at {commit[:9]}"
+    if bool(held["dirty"]):
+        return "was scored with tracked changes"
+    return None
+
+
+def loaded(
+    root: Path, scores: Path, *, partial: bool, commit: str | None = None
+) -> list[Scored]:  # pragma: no cover
     """The excerpts read with their score files, the departures' first.
 
     Raises:
-        SystemExit: If a file is missing and the reading is not a partial one.
+        SystemExit: If a file is missing and the reading is not a partial one, or a file is not
+            of the commit the reading is held to.
     """
     events = read_events(root)
     if missing := missing_files(events, scores):
@@ -989,13 +1013,20 @@ def loaded(root: Path, scores: Path, *, partial: bool) -> list[Scored]:  # pragm
             )
         lacking = {path.name.split("-", 1)[1] for path in missing}
         events = [event for event in events if f"{event.farm}-{event.event}.npz" not in lacking]
-    return [
-        Scored.joined(
-            event,
-            [dict(np.load(scores / f"{kind}-{event.farm}-{event.event}.npz")) for kind in KINDS],
-        )
-        for event in events
-    ]
+    joined: list[Scored] = []
+    for event in events:
+        files = {
+            f"{kind}-{event.farm}-{event.event}.npz": dict(
+                np.load(scores / f"{kind}-{event.farm}-{event.event}.npz")
+            )
+            for kind in KINDS
+        }
+        if commit is not None:
+            for name, held in files.items():
+                if refusal := unstamped(held, commit):
+                    raise SystemExit(f"{name} {refusal}: a reading takes its commit's scores")
+        joined.append(Scored.joined(event, list(files.values())))
+    return joined
 
 
 def written(path: Path, rows: Sequence[Mapping[str, object]]) -> None:  # pragma: no cover
@@ -1014,7 +1045,15 @@ def printed(title: str, rows: Sequence[Mapping[str, object]]) -> None:  # pragma
 
 def read(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads files
     trial = arguments.trial is not None
-    excerpts = loaded(arguments.root, arguments.scores, partial=trial)
+    if not trial:
+        at, dirty = source_state()
+        if dirty or at != arguments.commit:
+            raise SystemExit(
+                f"the reading is held to {arguments.commit} and runs at {at}"
+                + (" with tracked changes" if dirty else "")
+                + ": a commit is named whole"
+            )
+    excerpts = loaded(arguments.root, arguments.scores, partial=trial, commit=arguments.commit)
     if trial:
         excerpts = shuffled_labels(excerpts, arguments.trial)
         print(f"TRIAL: labels shuffled inside each farm (seed {arguments.trial}); nothing is read")
@@ -1044,12 +1083,16 @@ def read(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads fil
     if not trial:
         # The excerpts' statistics are real whatever the labels, so a trial does not write them.
         tables["excerpts"] = excerpt_rows(excerpts)
+        tables["inputs"] = [
+            {"input": "read at", "value": arguments.commit},
+            {"input": "scores", "value": str(arguments.scores)},
+        ]
     prefix = f"trial-{arguments.trial}-" if trial else ""
     for name, rows in tables.items():
         written(arguments.out / f"{prefix}{name}.csv", rows)
         if trial:
             print(f"{name}: {len(rows)} rows, columns {', '.join(rows[0])}")
-        elif name != "excerpts":
+        elif name not in ("excerpts", "inputs"):
             printed(name, rows)
 
 
@@ -1060,6 +1103,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     power.add_argument("--root", type=Path, required=True)
     power.add_argument("--draws", type=int, default=20_000)
     power.add_argument("--seed", type=int, default=1)
+    power.add_argument(
+        "--held", action="store_true", help="on the layout of the turbines held unread"
+    )
     reading = commands.add_parser("read")
     reading.add_argument("--root", type=Path, required=True)
     reading.add_argument("--scores", type=Path, required=True)
@@ -1067,12 +1113,16 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     reading.add_argument("--pair", nargs=2, action="append", default=[], metavar="NAME")
     reading.add_argument("--shuffles", type=int, default=SHUFFLES)
     reading.add_argument("--seed", type=int, default=1)
-    reading.add_argument("--trial", type=int, default=None, metavar="SEED")
+    held_to = reading.add_mutually_exclusive_group(required=True)
+    held_to.add_argument("--commit", metavar="SHA", help="the commit whose scores are read")
+    held_to.add_argument("--trial", type=int, default=None, metavar="SEED")
     arguments = parser.parse_args(argv)
     if arguments.command == "read":
         read(arguments)
         return
-    layout = Layout.of(read_events(arguments.root))
+    # The held turbines' layout is their events' table rows: no file of theirs is opened.
+    events = held_events(arguments.root) if arguments.held else read_events(arguments.root)
+    layout = Layout.of(events)
     faults = int(layout.anomaly.sum())
     print(
         f"{len(layout.anomaly)} excerpts ranked, {faults} with a fault and "
