@@ -144,6 +144,52 @@ def test_a_farm_s_count_takes_a_turbine_s_rows_once_and_an_excerpt_s_count_its_f
     assert at_code["readings"] == 1
 
 
+def test_a_sensor_failed_through_most_of_its_fitted_year_is_named_and_keeps_no_reading() -> None:
+    mostly = steady()
+    mostly[: FITTED // 2 + 6, 0] = 850.0
+    half = steady()
+    half[: FITTED // 2, 0] = 850.0
+    reads = [read_of(mostly, 1), read_of(half, 2), read_of(steady(), 3)]
+
+    _, outside, _ = sensor_rows("C", {"sensor_0_avg": "degrees"}, reads)
+
+    kept = ("excerpt", "readings_fitted", "failed_fitted", "failed_for_good")
+    assert [tuple(shown[name] for name in kept) for shown in outside] == [
+        ("C-1", FITTED, FITTED // 2 + 6, True),
+        ("C-2", FITTED, FITTED // 2, False),
+    ]
+    assert np.isnan(reads[0].cleaned[:, 0]).all()
+    assert not np.isnan(reads[0].cleaned[:, 1]).any()
+    assert not np.isnan(reads[1].cleaned[FITTED // 2 :, 0]).any()
+
+
+def test_the_audit_keeps_what_the_reader_keeps() -> None:
+    values = np.column_stack([steady(), np.full(ROWS, 7.0), np.full(ROWS, 9.0)])
+    # A dropped row, readings the file does not hold, codes, and extremes over a code. The first
+    # sensor holds 156 fitted readings and 88 of them failed, 18 by their largest alone: more
+    # than half only of what it holds and only with those. The third fails in fewer.
+    values[0] = 0.0
+    values[1:60, 0] = np.nan
+    values[60:130, 0] = 850.0
+    values[:40, 2] = 850.0
+    largest = np.full(values.shape, np.nan)
+    largest[130:148, 0] = 850.0
+    least = np.full(values.shape, np.nan)
+    degrees = [True, False, True, False]
+
+    read_by = excerpt(
+        values, fitted_rows=FITTED, event_rows=EVENT, degrees=degrees, least=least, largest=largest
+    )
+    audited = Read.of(
+        excerpt(values, fitted_rows=FITTED, event_rows=EVENT), degrees, least, largest
+    )
+
+    assert audited.for_good.tolist() == [True, False, False, False]
+    assert np.array_equal(np.isnan(audited.cleaned), np.isnan(read_by.values))
+    held = ~np.isnan(audited.excerpt.values)
+    assert np.array_equal(audited.failed | (audited.for_good & held), read_by.failed)
+
+
 def test_a_reading_failed_by_its_extreme_alone_is_counted_apart() -> None:
     values = steady()
     largest = np.full(values.shape, np.nan)
@@ -206,7 +252,8 @@ def test_an_input_most_of_whose_year_a_failed_sensor_wrote_is_dead_too() -> None
 
     row = next(row for row in losses if row["excerpt"] == "C-3" and row["rule"] == "every")
     assert row["dead_inputs"] == "sensor_0_avg"
-    assert row["failed_fitted"] == FITTED // 6 - 2
+    # The reader keeps no reading of such a sensor, the two hours inside the range included.
+    assert (row["failed_fitted"], row["failed_scored"]) == (FITTED // 6, (ROWS - FITTED) // 6)
 
 
 def test_a_condition_no_other_turbine_holds_has_no_span() -> None:

@@ -19,8 +19,9 @@ still centred and scaled over the excerpt's own year, as the event is still read
 
 A condition can fail inside its range: an outside temperature that reads ninety degrees. An hour
 in which a condition's mean lies beyond what the farm's other turbines read (``held_to_spans``)
-is answered by no model and fitted on by none, so an excerpt whose condition failed for good has
-no score. What a failed sensor wrote is not lost: the share of an hour's readings the reader took
+is answered by no model and fitted on by none; an excerpt whose condition failed for good holds
+no reading of it, by the reader, and has no score. What a failed sensor wrote is not lost: the
+share of an hour's readings the reader took
 for a failed sensor's is written beside the models as an answer with no model (``ALARM``).
 
     uv run scripts/care_normal_behaviour_scores.py --root data/raw/care/CARE_To_Compare \\
@@ -491,9 +492,12 @@ def written(
         commit=np.asarray(commit),
         dirty=np.asarray(dirty),
     )
+    label, known = name.removesuffix(".npz"), shares[np.isfinite(shares)]
+    if not len(known):
+        return f"{label}: no temperature answered"
     return (
-        f"{name.removesuffix('.npz')}: {hourly.targets.shape[1]} temperatures, median share "
-        f"explained {np.nanmedian(shares):.3f}, least {np.nanmin(shares):.3f}"
+        f"{label}: {len(known)} of {hourly.targets.shape[1]} temperatures answered, median share "
+        f"explained {np.median(known):.3f}, least {known.min():.3f}"
     )
 
 

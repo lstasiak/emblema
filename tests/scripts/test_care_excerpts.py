@@ -21,6 +21,7 @@ from scripts.care_excerpts import (
     chosen,
     events_of,
     extremes_of,
+    failed_for_good,
     failed_readings,
     file_of,
     held_events,
@@ -484,6 +485,105 @@ def test_a_dropped_row_s_readings_are_missing_but_not_a_failed_sensor_s() -> Non
 
     assert np.isnan(read.values[2]).all()
     assert not read.failed[2].any()
+
+
+def test_a_sensor_that_failed_through_most_of_the_fitted_year_keeps_no_reading() -> None:
+    values = level(12)
+    # Four of the six fitted readings are a failed sensor's; the rest drift below its code.
+    values[:4, 0] = 850.0
+    values[4:, 0] = 150.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True, True])
+
+    assert np.isnan(read.values[:, 0]).all()
+    assert read.failed[:, 0].all()
+    assert not read.failed[:, 1].any()
+    assert not np.isnan(read.values[:, 1]).any()
+
+
+def test_a_sensor_that_failed_through_half_of_the_fitted_year_keeps_its_other_readings() -> None:
+    values = level(12)
+    values[:3, 0] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True, True])
+
+    assert read.failed[:, 0].tolist() == [True] * 3 + [False] * 9
+    assert not np.isnan(read.values[3:, 0]).any()
+
+
+def test_only_the_fitted_year_says_that_a_sensor_failed_for_good() -> None:
+    values = level(12)
+    # Every scored reading fails and one fitted one: seven of twelve, one of six fitted.
+    values[5:, 0] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True, True])
+
+    assert read.failed[:, 0].tolist() == [False] * 5 + [True] * 7
+    assert not np.isnan(read.values[:5, 0]).any()
+
+
+def test_a_sensor_s_share_of_failed_readings_is_taken_over_the_readings_it_holds() -> None:
+    values = level(12, columns=4)
+    # Of six fitted rows one is dropped and two hold no reading of the sensor: two failed of
+    # the three it holds.
+    values[0] = [0.0, 0.0, 0.0, 850.0]
+    values[1:3, 0] = np.nan
+    values[3:5, 0] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True] * 4)
+
+    assert np.isnan(read.values[:, 0]).all()
+    # A reading that was never held is not a failed sensor's, nor is a dropped row's.
+    assert read.failed[:, 0].tolist() == [False] * 3 + [True] * 9
+    assert not read.failed[:, 1:].any()
+
+
+def test_a_sensor_failed_for_good_by_its_largest_readings_alone_keeps_none() -> None:
+    values = level(12)
+    largest = np.full(values.shape, np.nan)
+    # Every average lies inside the range; four of the six fitted ones over a code.
+    largest[:4, 0] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True, True], largest=largest)
+
+    assert np.isnan(read.values[:, 0]).all()
+    assert not np.isnan(read.values[:, 1]).any()
+
+
+def test_a_stopped_turbine_s_rows_count_on_both_sides_of_a_sensor_s_share() -> None:
+    values = level(12)
+    status = np.zeros(12, dtype=np.int64)
+    status[:4] = 4
+    # The first sensor fails in the four stopped rows of the six fitted; the second in the two
+    # working ones, its readings of the stopped rows held.
+    values[:4, 0] = 850.0
+    values[4:6, 1] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), status=status, degrees=[True, True])
+
+    assert not read.normal[:4].any()
+    assert np.isnan(read.values[:, 0]).all()
+    assert read.failed[:, 1].tolist() == [False] * 4 + [True] * 2 + [False] * 6
+
+
+def test_a_sensor_in_another_unit_never_fails_for_good() -> None:
+    values = level(12)
+    values[:5, 0] = 850.0
+
+    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[False, True])
+
+    assert not read.failed.any()
+    assert (read.values[:5, 0] == 850.0).all()
+
+
+def test_a_column_with_no_fitted_reading_has_not_failed_for_good() -> None:
+    failed = np.zeros((4, 2), dtype=np.bool_)
+    held = np.ones((4, 2), dtype=np.bool_)
+    held[:2, 0] = False
+    failed[2:, 0] = True
+    fitted = np.array([True, True, False, False])
+
+    assert failed_for_good(failed, held, fitted).tolist() == [False, False]
 
 
 def test_an_hour_reads_the_channels_that_did_not_fail_in_it() -> None:

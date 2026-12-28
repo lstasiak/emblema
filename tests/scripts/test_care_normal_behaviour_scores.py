@@ -268,6 +268,20 @@ def test_a_forecasters_context_reads_a_stopped_hour_the_model_leaves_out() -> No
     assert np.isnan(Hourly.of(read, hours, sensors).targets[1]).all()
 
 
+def test_a_temperature_with_no_reading_moves_no_score() -> None:
+    read, other = hourly(), hourly(3)
+    wide = Hourly(read.features, np.column_stack([read.targets, np.full(HOURS, np.nan)]), FITTED)
+    beside = Hourly(other.features, np.column_stack([other.targets, other.targets[:, 0]]), FITTED)
+
+    scores, shares = behaviour_scores(wide, [beside], ridge_fit, seed=1)
+    plain, plain_shares = behaviour_scores(read, [other], ridge_fit, seed=1)
+
+    for arm, series in plain.items():
+        assert np.array_equal(scores[arm], series, equal_nan=True), arm
+    assert np.array_equal(shares[:2], plain_shares)
+    assert np.isnan(shares[2])
+
+
 def test_a_temperature_with_no_fitted_residual_has_no_scale() -> None:
     residuals = np.r_[np.full(10, np.nan), 1.0, 2.0]
 

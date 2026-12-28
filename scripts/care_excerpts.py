@@ -22,7 +22,9 @@ hour only when all six of its readings are.
 A reading of a sensor in degrees Celsius outside ``TEMPERATURE_RANGE`` is a failed sensor's (850.0
 of an open thermometer, -3,276.7, a ceiling of 205.0) and is missing too, with an average whose
 own least or largest reading of the ten minutes lies outside it; the excerpt keeps which
-readings those were. Other units are read as written: no range tells a failed sensor from load
+readings those were. A sensor that wrote such readings through more than half of the fitted
+year has failed for good and keeps none: what it writes inside the range lies between its level
+and its code. Other units are read as written: no range tells a failed sensor from load
 or a standstill there. A condition a model of normal behaviour is handed can also fail inside
 the range, an outside temperature at ninety degrees; ``typical_span`` and ``beyond_span`` say
 which hours' conditions lie beyond what the farm's other turbines read.
@@ -76,6 +78,10 @@ LARGEST = "_max"
 # sensor's codes; above it a sensor's ceiling and its codes. A transformer's cell reads up to
 # 191 degrees in ordinary rows, so the range ends above that and below the ceiling of 205.
 TEMPERATURE_RANGE = (-50.0, 200.0)
+# The share of a sensor's readings of the fitted year a failed sensor wrote beyond which the
+# sensor has failed for good and none of its readings is kept: such a sensor drifts between its
+# level and its code, and what it writes inside the range is not a temperature.
+FAILED_FOR_GOOD = 0.5
 # How far beyond the other turbines' typical span, in the span's own width, a condition's
 # hourly mean may lie before its hour is answered by no model: wide enough to take no hour of a
 # turbine whose sensor works.
@@ -301,6 +307,21 @@ def failed_readings(
     return failed & ranged & ~np.isnan(values)
 
 
+def failed_for_good(failed: Bools, held: Bools, fitted: Bools) -> Bools:
+    """Per column: whether a failed sensor wrote more than ``FAILED_FOR_GOOD`` of its fitted year.
+
+    ``held`` says where a column holds a reading, a failed sensor's or not, in rows of any
+    status, and ``failed`` which of those a failed sensor wrote; a column with no reading in
+    the fitted rows has not failed. Only the fitted rows
+    decide, so what a sensor writes in the scored window does not choose what a detector reads
+    of it.
+    """
+    written = held[fitted].sum(axis=0)
+    wrong = failed[fitted].sum(axis=0)
+    for_good: Bools = wrong > FAILED_FOR_GOOD * written
+    return for_good
+
+
 def typical_span(turbines: Sequence[Floats]) -> tuple[float, float]:
     """The span of a condition's hourly means most turbines keep to.
 
@@ -351,7 +372,8 @@ class Excerpt:
         read: Whether a detector reads the row and the benchmark's score counts it: of normal
             operation, or any row of the scored window in a farm whose status says nothing there.
         values: ``[rows, columns]``, missing where a reading is.
-        failed: ``[rows, columns]``, whether a reading was a failed sensor's and so is missing.
+        failed: ``[rows, columns]``, whether a reading was a failed sensor's and so is missing:
+            one that failed by itself, or any reading of a sensor that failed for good.
     """
 
     event: Event
@@ -382,7 +404,8 @@ class Excerpt:
         """An excerpt from its file's columns, its dropped rows and failed readings made missing.
 
         ``degrees`` says which columns are in degrees Celsius: only theirs can be a failed
-        sensor's readings. An audit names none and reads the file as it is written.
+        sensor's readings. An audit names none and reads the file as it is written. A sensor
+        that failed for good in the fitted year (``failed_for_good``) keeps no reading.
 
         Raises:
             ValueError: If the rows are not in time order, or the fitted year does not come
@@ -397,7 +420,9 @@ class Excerpt:
             )
         dropped = (values == 0.0).mean(axis=1) >= DROPPED_ROW
         normal = np.isin(status, NORMAL_STATUSES)
-        failed = failed_readings(values, degrees, least, largest) & ~dropped[:, None]
+        held = ~np.isnan(values) & ~dropped[:, None]
+        failed = failed_readings(values, degrees, least, largest) & held
+        failed |= failed_for_good(failed, held, fitted)[None, :] & held
         return cls(
             event=event,
             columns=tuple(columns),

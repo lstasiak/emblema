@@ -16,7 +16,8 @@ It writes five tables:
   readings are spread and, in degrees, how many a failed sensor wrote;
 - ``outside.csv``: per sensor in degrees and excerpt with such readings, how many lie in the
   fitted year, the scored window and the event, how many only by their least or largest
-  reading, and the value they stand at most often;
+  reading, the value they stand at most often, and whether they are so much of the sensor's
+  fitted year that the reader keeps none of its readings;
 - ``bins.csv``: per sensor in degrees with such readings, its readings by band, so the gap
   between a sensor's ceiling and a failed sensor's values can be seen;
 - ``inputs.csv``: per excerpt and condition a model of normal behaviour is handed, the whole
@@ -57,6 +58,7 @@ from scripts.care_excerpts import (  # noqa: E402
     Hours,
     beyond_span,
     extremes_of,
+    failed_for_good,
     failed_readings,
     file_of,
     read_events,
@@ -122,18 +124,25 @@ class Read:
 
     Attributes:
         excerpt: The rows, no reading taken for a failed sensor's.
-        failed: ``[rows, columns]``, the readings the reader takes for a failed sensor's.
+        failed: ``[rows, columns]``, the readings a failed sensor wrote, each by itself.
         by_extreme: Those among them inside the range, failed by their least or largest reading.
+        for_good: Per column, whether the reader keeps no reading of the sensor.
     """
 
     excerpt: Excerpt
     failed: Bools
     by_extreme: Bools
+    for_good: Bools
 
     @classmethod
     def of(cls, excerpt: Excerpt, degrees: Sequence[bool], least: Floats, largest: Floats) -> Read:
         failed = failed_readings(excerpt.values, degrees, least, largest)
-        return cls(excerpt, failed, failed & ~failed_readings(excerpt.values, degrees))
+        return cls(
+            excerpt,
+            failed,
+            failed & ~failed_readings(excerpt.values, degrees),
+            failed_for_good(failed, ~np.isnan(excerpt.values), excerpt.fitted),
+        )
 
     @property
     def in_event(self) -> Bools:
@@ -144,7 +153,8 @@ class Read:
 
     @property
     def cleaned(self) -> Floats:
-        return np.where(self.failed, np.nan, self.excerpt.values)
+        """The values as the reader keeps them."""
+        return np.where(self.failed | self.for_good[None, :], np.nan, self.excerpt.values)
 
 
 @dataclass(frozen=True)
@@ -258,7 +268,9 @@ def sensor_rows(
                     "sensor": name,
                     "excerpt": f"{farm}-{read.excerpt.event.event}",
                     "turbine": read.excerpt.event.turbine,
+                    "readings_fitted": int((~np.isnan(read.excerpt.values[fitted, column])).sum()),
                     "failed_fitted": int(taken[fitted].sum()),
+                    "failed_for_good": bool(read.for_good[column]),
                     "failed_scored": int(taken[~fitted].sum()),
                     "failed_in_event": int(taken[event].sum()),
                     "by_extreme_alone_fitted": int(read.by_extreme[fitted, column].sum()),
