@@ -1,4 +1,4 @@
-"""A known truth with every month in its turn: the calendar, the segments and the statistic."""
+"""A known truth with every month in its turn: the clock, the segments and the statistic."""
 
 import csv
 import hashlib
@@ -34,6 +34,7 @@ from scripts.care_known_truth_turns import (
     block_levels,
     by_length,
     calendar_offsets,
+    calendars_of,
     carrying,
     clocks_of,
     compared,
@@ -233,13 +234,8 @@ def test_excerpts_that_place_two_calendars_hours_apart_are_refused() -> None:
 
 
 def placed_on_calendars(winds: dict[str, NDArray[np.float64]]) -> dict[str, tuple[str, int, int]]:
-    """Each excerpt's farm, calendar and hour, the farms placed one at a time."""
-    placed = {}
-    for farm in sorted({name[0] for name in winds}):
-        of_farm = {name: wind for name, wind in winds.items() if name[0] == farm}
-        for name, (calendar, offset) in calendar_offsets(of_farm).items():
-            placed[name] = (farm, calendar, offset)
-    return placed
+    """Each excerpt's farm, calendar and hour, a farm named by the first letter of its excerpts."""
+    return calendars_of(winds, {name: name[0] for name in winds})
 
 
 def test_two_farms_in_one_weather_lie_on_one_clock_and_a_farm_apart_on_its_own() -> None:
@@ -302,9 +298,32 @@ def test_farms_placed_an_hour_apart_by_some_excerpts_share_a_clock_and_further_d
         clocks_of(placed, winds)
 
 
-def test_the_segments_are_the_calendars_whole_months_inside_the_hours_read() -> None:
+def test_farms_whose_calendars_two_paths_place_hours_apart_share_no_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    placed = {"A-1": ("A", 0, 0), "B-1": ("B", 0, 0), "C-1": ("C", 0, 0)}
+    winds = {name: np.full(1, float(at)) for at, name in enumerate(placed)}
+    lags = {(0.0, 1.0): 100, (1.0, 2.0): 100, (0.0, 2.0): 201}
+
+    def lag(first: NDArray[np.float64], second: NDArray[np.float64]) -> tuple[int, float]:
+        return lags[(float(first[0]), float(second[0]))], 0.95
+
+    monkeypatch.setattr(turns, "lag_between", lag)
+
+    # An hour apart is the tolerance, and the calendar keeps the hour it was reached with first.
+    assert clocks_of(placed, winds) == {
+        "A-1": ("A+B+C/0", 0),
+        "B-1": ("A+B+C/0", 100),
+        "C-1": ("A+B+C/0", 201),
+    }
+    lags[(0.0, 2.0)] = 203
+    with pytest.raises(ValueError, match="calendar 0 of farm C begins 100 hours after calendar 0"):
+        clocks_of(placed, winds)
+
+
+def test_the_segments_are_the_clocks_whole_months_inside_the_hours_read() -> None:
     assert segment_starts(0, YEAR) == list(range(0, YEAR - SEGMENT + 1, SEGMENT))
-    # An excerpt begun 100 hours into a month of the calendar: its months begin 620 hours in.
+    # An excerpt begun 100 hours into a month of the clock: its months begin 620 hours in.
     assert segment_starts(100, YEAR)[:2] == [620, 1340]
     assert segment_starts(-100, YEAR)[0] == 100
     assert segment_starts(100, YEAR)[-1] + SEGMENT <= YEAR
@@ -625,7 +644,7 @@ def year(
     )
 
 
-def test_a_years_segments_are_named_by_the_calendars_month_and_its_turbine() -> None:
+def test_a_years_segments_are_named_by_the_clocks_month_and_its_turbine() -> None:
     read = year({TREES: np.zeros((YEAR, 2))}, offset=100, turbine=7)
 
     assert read.unit == "A-7"
@@ -1868,7 +1887,7 @@ def test_a_turbine_read_on_many_temperatures_weighs_as_one_in_what_must_hold() -
     assert all(c["passed"] for c in checks)
 
 
-def test_an_occasion_of_half_a_year_holds_the_months_of_one_calendar_that_lie_in_it() -> None:
+def test_an_occasion_of_half_a_year_holds_the_months_of_one_clock_that_lie_in_it() -> None:
     lifts = [("A/0/1", 0.10), ("A/0/5", 0.30), ("A/0/7", 0.50), ("A/1/5", 0.70), ("A/0/-1", 0.90)]
     read = [turn("A-1", month, {"model": lift, "control": 0.0}) for month, lift in lifts]
     read += [turn("A-2", "A/0/1", {"model": 0.2, "control": 0.0})]
@@ -1878,8 +1897,8 @@ def test_an_occasion_of_half_a_year_holds_the_months_of_one_calendar_that_lie_in
 
     assert len(by_month[0].cells) == 6
     cells = {(str(cell.unit), cell.occasion): -cell.sums[0] for cell in by_half_year[0].cells}
-    # Months 1 and 5 share a half-year, month 7 lies in the next, the month before the calendar's
-    # first in the one before it, and another calendar's months are its own.
+    # Months 1 and 5 share a half-year, month 7 lies in the next, the month before the clock's
+    # first in the one before it, and another clock's months are its own.
     assert cells == {
         ("A-1", "A/0/0"): pytest.approx(0.20),
         ("A-1", "A/0/1"): pytest.approx(0.50),

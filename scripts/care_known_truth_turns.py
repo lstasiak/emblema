@@ -61,7 +61,7 @@ import io
 import itertools
 import sys
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -229,6 +229,45 @@ def lag_between(first: Floats, second: Floats) -> tuple[int, float] | None:
     return (lag, measured) if measured >= LEAST_AGREEMENT else None
 
 
+def walked[Node](
+    roots: Sequence[Node],
+    links: Mapping[tuple[Node, Node], int],
+    refused: Callable[[Node, Node, int, int], str],
+    *,
+    apart: int = 0,
+) -> dict[Node, tuple[Node, int]]:
+    """Each node's root and the hours it begins after it, by the links between the nodes.
+
+    A link holds the hours its second node begins after its first. The roots are tried in
+    their order, a node reached from an earlier one is no root, and a node two paths reach
+    keeps the hours of the first.
+
+    Raises:
+        ValueError: If a link's hours lie further than ``apart`` from those the nodes were
+            placed by; ``refused`` words it from the two nodes, the link's hours and those.
+    """
+    begins: dict[Node, tuple[Node, int]] = {}
+    for root in roots:
+        if root in begins:
+            continue
+        begins[root] = (root, 0)
+        reached = [root]
+        while reached:
+            at = reached.pop()
+            for (one, other), hours in links.items():
+                if at not in (one, other):
+                    continue
+                here = begins[at][1]
+                beside, hour = (other, here + hours) if at == one else (one, here - hours)
+                if beside not in begins:
+                    begins[beside] = (root, hour)
+                    reached.append(beside)
+                elif abs(begins[beside][1] - hour) > apart:
+                    between = begins[other][1] - begins[one][1]
+                    raise ValueError(refused(one, other, hours, between))
+    return begins
+
+
 def calendar_offsets(winds: Mapping[str, Floats]) -> dict[str, tuple[int, int]]:
     """Each excerpt's calendar and the hour of it the excerpt begins at.
 
@@ -246,28 +285,29 @@ def calendar_offsets(winds: Mapping[str, Floats]) -> dict[str, tuple[int, int]]:
         for b in names[i + 1 :]
         if (found := lag_between(winds[a], winds[b])) is not None
     }
-    placed: dict[str, tuple[int, int]] = {}
-    calendar = 0
-    for root in names:
-        if root in placed:
-            continue
-        placed[root] = (calendar, 0)
-        reached = [root]
-        while reached:
-            at = reached.pop()
-            for (a, b), (lag, _) in lags.items():
-                if at not in (a, b):
-                    continue
-                other, offset = (b, placed[at][1] + lag) if at == a else (a, placed[at][1] - lag)
-                if other not in placed:
-                    placed[other] = (calendar, offset)
-                    reached.append(other)
-                elif placed[other][1] != offset:
-                    raise ValueError(
-                        f"{a} and {b}: {lag} hours apart by their winds, "
-                        f"{placed[b][1] - placed[a][1]} by the excerpts between them"
-                    )
-        calendar += 1
+    begins = walked(
+        names,
+        {pair: lag for pair, (lag, _) in lags.items()},
+        lambda a, b, lag, between: (
+            f"{a} and {b}: {lag} hours apart by their winds, {between} by the excerpts between them"
+        ),
+    )
+    roots = [name for name in names if begins[name][0] == name]
+    return {name: (roots.index(root), offset) for name, (root, offset) in begins.items()}
+
+
+def calendars_of(
+    winds: Mapping[str, Floats], farms: Mapping[str, str]
+) -> dict[str, tuple[str, int, int]]:
+    """Each excerpt's farm, its calendar among the farm's and the hour of it the excerpt begins at.
+
+    ``farms`` names each excerpt's farm: a farm's excerpts are placed among themselves.
+    """
+    placed: dict[str, tuple[str, int, int]] = {}
+    for farm in sorted(set(farms.values())):
+        of_farm = {label: wind for label, wind in winds.items() if farms[label] == farm}
+        for label, (calendar, offset) in calendar_offsets(of_farm).items():
+            placed[label] = (farm, calendar, offset)
     return placed
 
 
@@ -317,27 +357,15 @@ def clocks_of(
                 offset_a + lag[0] - offset_b
             )
     links = {pair: shift_between(shifts) for pair, shifts in found.items()}
-    begins: dict[tuple[str, int], tuple[tuple[str, int], int]] = {}
-    for root in sorted({(farm, calendar) for farm, calendar, _ in placed.values()}):
-        if root in begins:
-            continue
-        begins[root] = (root, 0)
-        reached = [root]
-        while reached:
-            at_calendar = reached.pop()
-            for (one, other), shift in links.items():
-                if at_calendar not in (one, other):
-                    continue
-                here = begins[at_calendar][1]
-                beside, hour = (other, here + shift) if at_calendar == one else (one, here - shift)
-                if beside not in begins:
-                    begins[beside] = (root, hour)
-                    reached.append(beside)
-                elif abs(begins[beside][1] - hour) > CLOCK_TOLERANCE:
-                    raise ValueError(
-                        f"calendar {beside[1]} of farm {beside[0]} begins {begins[beside][1]} "
-                        f"hours into its clock by one farm's excerpts and {hour} by another's"
-                    )
+    begins = walked(
+        sorted({(farm, calendar) for farm, calendar, _ in placed.values()}),
+        links,
+        lambda one, other, shift, between: (
+            f"calendar {other[1]} of farm {other[0]} begins {shift} hours after calendar "
+            f"{one[1]} of farm {one[0]} by their excerpts, {between} by the farms between them"
+        ),
+        apart=CLOCK_TOLERANCE,
+    )
     farms: dict[tuple[str, int], str] = {}
     for calendar, (root, _) in sorted(begins.items()):
         farms[root] = "+".join(sorted({*farms.get(root, "").split("+"), calendar[0]} - {""}))
@@ -1246,8 +1274,7 @@ def sibling_hours(own: Excerpt, hours: Hours, faults: Sequence[Excerpt]) -> Bool
         both = kept & ~np.isnan(fault.values).all(axis=0)
         if not both.any():
             continue
-        event = (fault.ids >= fault.event.first_row) & (fault.ids <= fault.event.last_row)
-        inside = {row.tobytes() for row in fault.values[event][:, both]}
+        inside = {row.tobytes() for row in fault.values[fault.in_event][:, both]}
         matched |= np.asarray(
             [row.tobytes() in inside for row in own.values[:, both]], dtype=np.bool_
         )
@@ -1370,11 +1397,7 @@ def planned(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads 
     events = {f"{event.farm}-{event.event}": event for event in quiet}
     hours = {label: np.load(arguments.trees / f"hourly-{label}.npz") for label in events}
     winds = {label: held["context"][:, held["targets"].shape[1]] for label, held in hours.items()}
-    placed: dict[str, tuple[str, int, int]] = {}
-    for farm in sorted({event.farm for event in quiet}):
-        of_farm = {label: wind for label, wind in winds.items() if events[label].farm == farm}
-        for label, (calendar, offset) in calendar_offsets(of_farm).items():
-            placed[label] = (farm, calendar, offset)
+    placed = calendars_of(winds, {label: event.farm for label, event in events.items()})
     clocks = clocks_of(placed, winds)
     rows: list[dict[str, object]] = []
     for label, event in events.items():
