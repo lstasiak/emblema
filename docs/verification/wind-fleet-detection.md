@@ -1501,3 +1501,94 @@ read on these faults. Every later reading takes this input.
   year's; what those windows hold inside the range stays.
 - The prediction holds 27 excerpts of farm C where they were, and the trial used a ridge.
 - These labels are read a third time; the limitations of 2026-12-27 hold.
+
+## 2026-12-28 — measured: no bar moves without the readings of a sensor that failed for good
+
+**Question.** The declaration of 2026-12-28 above: with no reading kept of a sensor that
+failed through most of the fitted year, where do the three bars stand?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `cbccc5384`, clean tree; M1 Pro, CPU. Validation numbers: these labels were read before |
+| Scores | as declared on 2026-12-27: the trees 24 minutes; the departures, six processes, 3 h 27 min |
+| Reading | `scripts/care_detection_reading.py read --commit cbccc538…`, the pairs of 2026-12-27; once, six minutes |
+| Known truth | the commands of 2026-12-27, 33 minutes beside the departures |
+
+**Checks.**
+
+- Each of the 104 files the reading takes says the commit. Separate code recounted each
+  excerpt's statistic and the 42 areas: none differs.
+- Against the files of 2026-12-27, hour by hour: the hours' files are equal in 49 of the 52
+  excerpts and the departures in 49 (the others are C-12, C-36 and C-78; the bar's detector
+  differs in one hour of C-12). Normal behaviour is equal in 50 (not C-12 and C-36). The
+  farm's model is equal in farms A and B and changed in 29 excerpts of farm C: in 27 its
+  answers differ in that one temperature alone, and C-12 and C-36 hold no reading of it.
+  C-78 has no model's score, as before.
+- The known-truth test's five readings, their checks, its plan and the hours marked for a
+  sibling's fault equal those of 2026-12-27 to the byte, as declared. Fifteen of its 27
+  tables differ in that temperature, which the test does not read.
+
+**The declared reading.** Chance is the family's, labels shuffled; no bar is confirmed.
+
+| Bar | Read on 2026-12-27 | Read now | Chance then, now | Predicted |
+| --- | --- | --- | --- | --- |
+| Farm's model, mean | 0.688 | 0.688 [0.524; 0.828] on 47 | 0.036, 0.035 | 0.67 to 0.71 |
+| Normal behaviour, largest | 0.658 | 0.658 [0.422; 0.821] on 47 | 0.067, 0.067 | 0.64 to 0.70 |
+| Departures, best of twelve | 0.731 | 0.731 [0.532; 0.892] on 48 | 0.046, 0.046 | 0.73 |
+
+The farm's model less normal behaviour, the departures and the range alarm reads +0.030,
+−0.078 and +0.094 (chances 0.72, 0.56 and 0.46), as before. The range alarm reads 0.566
+[0.500; 0.687] on 51 (chance 0.085). Each bar's area in each farm, and with an event no
+detector can read ranked lowest, is that of 2026-12-27. Of the farm's model's other views,
+every hour reads 0.677 (then 0.681) and the event's last week 0.693 (0.688).
+
+**What moved**, counted on the two readings' statistics:
+
+| Bar | Statistics that moved | Largest move | Pairs of a fault and a quiet excerpt of one farm that changed order |
+| --- | --- | --- | --- |
+| Farm's model | 23 of farm C's 26 | C-44, 0.468 to 0.428 | 0 of 218 |
+| Normal behaviour | 1 | C-36, 0.814 to 0.815 | 0 of 218 |
+| Departures | 0 | | 0 of 234 |
+| Range alarm | 0 | | 0 of 282 |
+
+| Excerpt, on 2026-12-27 and now | Label | Farm's model | Normal behaviour | Departures | Range alarm |
+| --- | --- | --- | --- | --- | --- |
+| C-12, turbine 2 | fault | 0.24, 0.24 | 0.62, 0.62 | 0.94, 0.94 | 0.99, 0.99 |
+| C-36, turbine 2 | quiet | 0.47, 0.47 | 0.81, 0.81 | 0.55, 0.55 | 0.85, 0.85 |
+| C-78 | fault | none | none | 0.10, 0.10 | 0.00, 0.00 |
+
+In C-12 the farm's model's score, as the statistic reads it, changes in 335 hours of the
+fitted year and 23 of the event's 544. The statistic sets the median of the event's
+twelve-hour medians beside those of the year's blocks: the event's stays at 0.691, 388 of
+the 1,437 blocks move by 0.009 at most, and none crosses it. The range alarm now counts the
+sensor in each hour it wrote, one sensor in 81; most hours of the events of C-12 and C-36
+already read two in 81, and most of their years' one.
+
+**Conclusions.**
+
+1. The prediction held. Each bar's area is what it was on 2026-12-27, and no fault changed
+   order with a quiet excerpt of its farm under any bar or under the range alarm.
+2. The hours the stator winding's sensor read inside the range did not set the two excerpts'
+   statistics: without them the farm's model reads C-12 at 0.24 and C-36 at 0.47, as with
+   them. The limitation of 2026-12-27 on those hours is closed.
+3. The trees moved more than the trial's ridge. Their answers on that temperature change by
+   up to 33 °C and the mean over temperatures by up to 0.18 of a deviation in an hour
+   (0.007 in the trial); 22 of the statistics the prediction held still moved, by 0.04 at
+   most.
+4. The table of 2026-12-27 stands: the farm's model reads 0.69, below 0.75, so the shape of
+   the held-out claim is decided before a candidate is read on these faults. The power
+   quoted there holds, the areas being the same.
+5. The known-truth test is unchanged, so `ridge_720` stays the stronger linear bar. Every
+   later reading takes this input.
+
+**Limitations.**
+
+- These labels were read again; a chance is that of one reading.
+- In five pairs of a sensor and an excerpt (in C-11, C-12, C-33 and C-36) a failed sensor
+  wrote 71 to 100 % of the scored window's readings and at most 0.16 of the fitted year's;
+  what those windows hold inside the range stays.
+- The comparison with the earlier files, the count of pairs and the account of C-12 were
+  computed after the reading, outside its script.
+- The limitations declared above hold.
