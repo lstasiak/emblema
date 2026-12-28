@@ -1427,3 +1427,77 @@ The power of a lead, simulated with the spreads of the tree model's lead over `r
 - The steps of the fall, the areas of the share of rows not read and the comparison with the
   earlier score files were computed after the reading, outside its script.
 - The limitations declared above hold.
+
+## 2026-12-28 — declared before the run: a sensor that failed for good keeps no reading, and the bars read a third time
+
+**Question.** The reading of 2026-12-27 found a sensor that fails inside the range, so part
+of what it wrote stayed. With no reading of such a sensor kept, where do the three bars
+stand?
+
+**What the audit shows**, without the events' labels (`scripts/care_value_audit.py` at
+`6ece7d4a7`, the 52 excerpts of the read turbines): the share of a sensor's ten-minute readings of
+the fitted year that the reader takes for a failed sensor's.
+
+| Sensor and excerpt | Share |
+| --- | --- |
+| Outside temperature, C-78 | 0.87 |
+| Stator winding, C-12 and C-36 (turbine 2) | 0.83 and 0.83 |
+| Every other pair of a sensor and an excerpt with such readings (149) | 0.16 at most |
+
+**The rule** ([ADR-0091](../adr/0091-a-sensor-that-failed-for-good-keeps-no-reading.md)). A
+sensor in degrees keeps no reading in an excerpt where a failed sensor wrote more than half
+of the readings it holds in the fitted year. The rest is as declared on 2026-12-27.
+
+**What the rule changes**, from a trial with a ridge in the trees' place and the departures
+of the three excerpts, no label read:
+
+| | |
+| --- | --- |
+| Hours' files unchanged | 49 of 52 |
+| C-12 and C-36 | lose the stator winding's 855 and 822 hours, 62 and 69 of them in the scored window; their departures change in 61 and 69 hours of it, the bar's detector in one |
+| C-78 | as before no model answers an hour; its outside temperature leaves the departures, which change in 78 of its scored hours, the bar's detector in none |
+| The farm's model elsewhere in farm C | answers that one temperature anew in 27 excerpts; in the trial the mean over temperatures moves by 0.007 of a deviation at most and the largest by 0.20 |
+| Farms A and B | no score moves |
+| Range alarm | counts the sensor's every reading; hours change in the three excerpts |
+| The known-truth test | lays no rise into that temperature and no answer it reads changes, so its five readings are expected equal to those of 2026-12-27 to the last digit |
+
+**Conditions.** As declared on 2026-12-27, at the commit of this section, clean tree; M1
+Pro, CPU; validation numbers. The reading takes only score files that say this commit, so
+every excerpt is scored again.
+
+**Prediction**, by counting pairs on the statistics read on 2026-12-27, with the excerpts
+the rule changes (C-12 and C-36; C-78 too for the departures) moved by at most 0.2 either
+way and the others held (in brackets, moved anywhere):
+
+| Bar | Read on 2026-12-27 | Predicted |
+| --- | --- | --- |
+| Farm's model, mean | 0.688 | 0.67 to 0.71 (0.64 to 0.76) |
+| Normal behaviour, largest | 0.658 | 0.64 to 0.70 (0.62 to 0.72) |
+| Departures, best of twelve | 0.731 | 0.73, its detector all but unchanged; 0.69 to 0.75 (0.62 to 0.79) should another of the twelve overtake it |
+
+**What each outcome changes.** The rule stays whatever the bars read: its threshold comes
+from the shares above, not from a label. The
+table of 2026-12-27 holds for the farm's model: at about 0.75 or more the held-out claim
+stands as registered; below it, as predicted, its shape is decided before a candidate is
+read on these faults. Every later reading takes this input.
+
+**Trials before this declaration.**
+
+- The audit and the hours ran on the read turbines' files under the rule.
+- Two excerpts of a turbine can now differ in a sensor, so rows two excerpts share are
+  matched without a sensor either keeps none of. On the read turbines, under the rule, the
+  hours marked for a sibling's fault and the 27 tables of the known-truth test are the same
+  to the bit with the earlier match and with this one.
+- 34 deliberate breakages of the rule and of those matches were each caught by a test, ten
+  of them after tests were added.
+
+**Limitations.**
+
+- The threshold was set after the reading of 2026-12-27 showed the sensor, on the read
+  turbines; the gap it lies in (0.16 to 0.83) is theirs.
+- A sensor that fails through less than half of the fitted year keeps its readings inside
+  the range. In five pairs of a sensor and an excerpt (in C-11, C-12, C-33 and C-36) a failed
+  sensor wrote 71 to 100 % of the scored window's readings and at most 0.16 of the fitted
+  year's; what those windows hold inside the range stays.
+- The prediction holds 27 excerpts of farm C where they were, and the trial used a ridge.
+- These labels are read a third time; the limitations of 2026-12-27 hold.
