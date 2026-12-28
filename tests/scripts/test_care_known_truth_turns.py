@@ -1496,6 +1496,52 @@ def test_a_fitted_row_equal_to_a_siblings_fault_row_marks_its_hour() -> None:
     assert marked.tolist() == [False, False, True, False, False, False, False, False]
 
 
+def test_a_sensor_one_excerpt_keeps_none_of_does_not_hide_a_siblings_fault_row() -> None:
+    values = 10.0 + np.arange(6 * 8 * 3, dtype=np.float64).reshape(6 * 8, 3)
+    # The excerpt keeps no reading of its last sensor; the fault's excerpt holds them.
+    kept = values.copy()
+    kept[:, 2] = np.nan
+    own = excerpt(kept, fitted_rows=6 * 6, event_rows=(6 * 6, 6 * 8 - 1))
+    fault_values = np.full((6 * 8, 3), 99.0)
+    fault_values[40] = values[6 * 2 + 3]
+    fault = excerpt(fault_values, fitted_rows=6 * 6, event_rows=(38, 45))
+    other = fault_values.copy()
+    other[40, 0] += 1.0
+    apart = excerpt(other, fitted_rows=6 * 6, event_rows=(38, 45))
+
+    marked = sibling_hours(own, Hours.of(own), [fault, apart])
+
+    assert marked.tolist() == [False, False, True, False, False, False, False, False]
+    assert not sibling_hours(own, Hours.of(own), [apart]).any()
+    assert not sibling_hours(own, Hours.of(own), []).any()
+
+
+def test_a_sensor_the_fault_s_excerpt_keeps_none_of_does_not_hide_its_rows() -> None:
+    values = 10.0 + np.arange(6 * 8 * 3, dtype=np.float64).reshape(6 * 8, 3)
+    # Readings the file does not hold, in both excerpts alike, and a row that holds none.
+    values[6 * 2 + 3, 1] = np.nan
+    values[6 * 4] = np.nan
+    own = excerpt(values, fitted_rows=6 * 6, event_rows=(6 * 6, 6 * 8 - 1))
+    fault_values = np.full((6 * 8, 3), 99.0)
+    fault_values[40] = values[6 * 2 + 3]
+    fault_values[41] = values[6 * 4]
+    fault_values[:, 2] = np.nan
+    fault = excerpt(fault_values, fitted_rows=6 * 6, event_rows=(38, 45))
+
+    marked = sibling_hours(own, Hours.of(own), [fault])
+
+    # The row that holds no reading is no one's row.
+    assert marked.tolist() == [False, False, True, False, False, False, False, False]
+
+
+def test_a_fault_s_excerpt_with_no_reading_marks_no_hour() -> None:
+    values = 10.0 + np.arange(6 * 8 * 2, dtype=np.float64).reshape(6 * 8, 2)
+    own = excerpt(values, fitted_rows=6 * 6, event_rows=(6 * 6, 6 * 8 - 1))
+    empty = excerpt(np.full((6 * 8, 2), np.nan), fitted_rows=6 * 6, event_rows=(38, 45))
+
+    assert not sibling_hours(own, Hours.of(own), [empty]).any()
+
+
 def test_a_turbines_other_faults_are_its_siblings() -> None:
     own = Event("C", 1, 12, False, 0, 1)
     every = [own, Event("C", 2, 12, True, 0, 1), Event("C", 3, 12, False, 0, 1)]
@@ -1553,6 +1599,42 @@ def test_a_model_in_the_trees_seat_is_handed_the_other_turbines_hours_each_once(
     # In the order the hours were read: the first excerpt's, then the second's.
     assert np.array_equal(features[0], first[0][0])
     assert np.array_equal(features[-1], second[0][-1])
+
+
+def test_an_hour_two_excerpts_share_is_handed_once_though_one_keeps_none_of_a_sensor() -> None:
+    draws = np.random.default_rng(2)
+    features, targets = draws.normal(size=(30, 3)), draws.normal(size=(30, 2))
+    # One hour lacks its first sensor's reading: the sensor is held, and still compared.
+    targets[3, 0] = np.nan
+    # A second excerpt of the turbine holds the last ten hours again, without its second sensor.
+    again = targets[20:].copy()
+    again[:, 1] = np.nan
+
+    kept_rows, values = fleet_table(
+        [features, features[20:], features[:0]],
+        [targets, again, targets[:0]],
+        1000,
+        1,
+        "A-1",
+    )
+
+    assert kept_rows.shape == (30, 3)
+    # The hour is kept with what the excerpt that holds the sensor reads of it.
+    assert np.array_equal(values, targets, equal_nan=True)
+    # And so whichever excerpt is read first, and whatever is read after them.
+    turned, held = fleet_table(
+        [features[20:], features, features[:5]], [again, targets, targets[:5]], 1000, 1, "A-1"
+    )
+    # Each kept hour stands where its own excerpt was read.
+    assert np.array_equal(turned, features)
+    assert np.array_equal(held, targets, equal_nan=True)
+    # Two hours alike but in the sensor both excerpts hold are two hours.
+    other = again.copy()
+    other[:, 0] += 1.0
+    apart, _ = fleet_table(
+        [features, features[20:], features[:0]], [targets, other, targets[:0]], 1000, 1, "A-1"
+    )
+    assert len(apart) == 40
 
 
 def test_a_table_longer_than_asked_keeps_the_rows_the_seed_ranks_first_for_the_excerpt() -> None:

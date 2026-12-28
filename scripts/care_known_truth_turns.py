@@ -1236,16 +1236,21 @@ def sibling_hours(own: Excerpt, hours: Hours, faults: Sequence[Excerpt]) -> Bool
     """Per hour, whether the fitted year holds a row of a fault's lead-up in another excerpt.
 
     A row is the same row when every average it holds is, whatever its stamp: the benchmark's
-    excerpts of one turbine overlap, shifted by whole years.
+    excerpts of one turbine overlap, shifted by whole years. A sensor either excerpt holds no
+    reading of is left out of the match: the reader keeps none of a sensor that failed for good
+    in an excerpt's own fitted year, and two excerpts of a turbine can differ in that.
     """
-    inside = {
-        row.tobytes()
-        for fault in faults
-        for row in fault.values[
-            (fault.ids >= fault.event.first_row) & (fault.ids <= fault.event.last_row)
-        ]
-    }
-    matched = np.asarray([row.tobytes() in inside for row in own.values], dtype=np.bool_)
+    kept = ~np.isnan(own.values).all(axis=0)
+    matched = np.zeros(len(own.values), dtype=np.bool_)
+    for fault in faults:
+        both = kept & ~np.isnan(fault.values).all(axis=0)
+        if not both.any():
+            continue
+        event = (fault.ids >= fault.event.first_row) & (fault.ids <= fault.event.last_row)
+        inside = {row.tobytes() for row in fault.values[event][:, both]}
+        matched |= np.asarray(
+            [row.tobytes() in inside for row in own.values[:, both]], dtype=np.bool_
+        )
     matched &= own.fitted & ~np.isnan(own.values).all(axis=1)
     held: Bools = np.bincount(hours.of_row, weights=matched, minlength=hours.count) > 0
     return held
@@ -1288,17 +1293,25 @@ def fleet_table(
     Their fitted hours whose conditions are whole and in which a temperature is scored, each
     once, as two excerpts of a turbine can hold the same year; of those at most ``rows``, the
     ones the seed ranks first for the excerpt, in the order they were read. A row is ranked by
-    its place among them, so the draw is that of these excerpts in this order.
+    its place among them, so the draw is that of these excerpts in this order. An hour is the
+    same hour whatever a temperature one of the excerpts holds no hour of reads in it: two
+    excerpts of a turbine can differ in a sensor that failed for good. Of an hour held twice
+    the one with the most temperatures is kept, the one read first among equals, where it
+    was read.
     """
     width = features[0].shape[1]
-    table = np.ascontiguousarray(
-        np.column_stack([np.concatenate(features), np.concatenate(targets)])
-    )
+    table = np.column_stack([np.concatenate(features), np.concatenate(targets)])
     held = np.isfinite(table[:, :width]).all(axis=1) & np.isfinite(table[:, width:]).any(axis=1)
     table = table[held]
+    compared = np.ones(table.shape[1], dtype=np.bool_)
+    for of_excerpt in targets:
+        if len(of_excerpt):
+            compared[width:] &= ~np.isnan(of_excerpt).all(axis=0)
     # Rows alike to the last bit, a missing temperature for a missing one.
-    as_bytes = table.view(np.dtype((np.void, table.dtype.itemsize * table.shape[1]))).ravel()
-    table = table[np.sort(np.unique(as_bytes, return_index=True)[1])]
+    keys = np.ascontiguousarray(table[:, compared])
+    as_bytes = keys.view(np.dtype((np.void, keys.dtype.itemsize * keys.shape[1]))).ravel()
+    fullest = np.argsort(-np.isfinite(table[:, width:]).sum(axis=1), kind="stable")
+    table = table[np.sort(fullest[np.unique(as_bytes[fullest], return_index=True)[1]])]
     if len(table) > rows:
         ranked = sorted(range(len(table)), key=lambda at: seeded_rank(seed, "table", label, at))
         table = table[np.sort(ranked[:rows])]
