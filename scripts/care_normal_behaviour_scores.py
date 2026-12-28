@@ -28,9 +28,10 @@ for a failed sensor's is written beside the models as an answer with no model (`
         --out DIR --form trees [--farm A B C] [--event FARM NUMBER]... [--seed 1] [--jobs 8] \\
         [--answers]
 
-Writes ``hourly-<farm>-<event>.npz``, each excerpt's hours as the model reads them and, for a
-forecaster, every row's hourly means with the sensors' names, anew for every excerpt of the
-farms named, since a farm's model reads them all and a condition is held to the others' span;
+Writes ``hourly-<farm>-<event>.npz``, each excerpt's hours as the model reads them, the share
+of each hour's readings that were a failed sensor's (``alarm``) and, for a forecaster, every
+row's hourly means with the sensors' names, anew for every excerpt of the farms named, since a
+farm's model reads them all and a condition is held to the others' span;
 then ``behaviour-<farm>-<event>.npz`` per excerpt, as ``care_departure_scores.py`` writes its
 files, and with ``--answers`` beside it ``answers-<farm>-<event>.npz``, every temperature's
 answers by both models; and prints per excerpt the share of the temperatures' variance the

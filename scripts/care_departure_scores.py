@@ -21,7 +21,8 @@ have them; and the answer with no model, the share of an hour's rows not of norm
 Writes ``departures-<farm>-<event>.npz`` per excerpt: ``arms``, ``scores`` (``[arms, hours]``,
 missing where an hour is not scored), the hours ``fitted``, ``first`` and ``last``, and per row
 of the file its hour, whether it is fitted and, as ``row_normal``, whether it is read: of normal
-operation, or any scored row of the farm whose status says nothing there.
+operation, or any scored row of the farm whose status says nothing there. A file says the
+``commit`` it was scored at and, as ``dirty``, whether tracked files differed from it.
 """
 
 from __future__ import annotations
