@@ -106,6 +106,8 @@ CONDITIONS = {
 POWER = 1
 # Where the rotor's speed stands among them.
 ROTOR_SPEED = 2
+# Where the first of the temperatures outside stands among them.
+OUTSIDE = 4
 
 
 class HeldUnreadError(ValueError):
