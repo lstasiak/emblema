@@ -36,7 +36,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -49,26 +48,21 @@ from scripts.care_excerpts import (  # noqa: E402
     AVERAGE,
     CONDITIONS,
     FARMS,
-    LARGEST,
-    LEAST,
     SPAN_MARGIN,
     TEMPERATURE_RANGE,
-    Event,
     Excerpt,
+    Filed,
     Hours,
     beyond_span,
-    extremes_of,
     failed_for_good,
     failed_readings,
-    file_of,
+    filed,
     read_events,
     typical_span,
     units_of,
 )
 from scripts.wind_fleet_audit import CELSIUS  # noqa: E402
 
-# pandas ships no type information, so a frame is whatever it hands back.
-Frame = Any
 Floats = NDArray[np.float64]
 Bools = NDArray[np.bool_]
 Ints = NDArray[np.int64]
@@ -144,12 +138,27 @@ class Read:
             failed_for_good(failed, ~np.isnan(excerpt.values), excerpt.fitted),
         )
 
-    @property
-    def in_event(self) -> Bools:
-        """The rows of the event, by their place in the file."""
-        event = self.excerpt.event
-        rows: Bools = (self.excerpt.ids >= event.first_row) & (self.excerpt.ids <= event.last_row)
-        return rows
+    @classmethod
+    def of_file(cls, held: Filed, wanted: Sequence[str]) -> Read:
+        """A file's wanted averages as it holds them, in its order.
+
+        A dropped row is told by every average of the file, so the others are let go only
+        after the rows are read.
+        """
+        excerpt = held.excerpt(as_written=True)
+        kept = [name for name in held.averages if name in set(wanted)]
+        places = excerpt.columns_at(kept)
+        return cls.of(
+            replace(
+                excerpt,
+                columns=tuple(kept),
+                values=excerpt.values[:, places],
+                failed=excerpt.failed[:, places],
+            ),
+            [held.degrees[place] for place in places],
+            held.least[:, places],
+            held.largest[:, places],
+        )
 
     @property
     def cleaned(self) -> Floats:
@@ -260,7 +269,7 @@ def sensor_rows(
             taken = read.failed[:, column]
             if not taken.any():
                 continue
-            fitted, event = read.excerpt.fitted, read.in_event
+            fitted, event = read.excerpt.fitted, read.excerpt.in_event
             at, held = commonest(read.excerpt.values[taken & ~read.by_extreme[:, column], column])
             outside.append(
                 {
@@ -280,6 +289,21 @@ def sensor_rows(
                 }
             )
     return sensors, outside, bins
+
+
+def hourly_means(
+    reads: Sequence[Read], names: Sequence[str]
+) -> list[tuple[Excerpt, Hours, Floats]]:
+    """Each excerpt with its hours and its whole-hour means of the named averages.
+
+    The means are of the values the reader keeps, ``[hours, names]``.
+    """
+    laid = []
+    for read in reads:
+        hours = Hours.of(read.excerpt)
+        places = read.excerpt.columns_at(names)
+        laid.append((read.excerpt, hours, hours.readings(read.cleaned[:, places]).mean(axis=2)))
+    return laid
 
 
 def input_rows(
@@ -351,59 +375,6 @@ def input_rows(
     return inputs, losses
 
 
-def read_with_extremes(  # pragma: no cover - reads the benchmark
-    root: Path, event: Event, wanted: Sequence[str], units: Mapping[str, str]
-) -> Read:
-    """An excerpt's wanted averages as its file holds them, and what the reader would take.
-
-    Every average is read, since a dropped row is told by all of them; the others are let go.
-    """
-    import pandas as pd
-
-    path = file_of(root, event)
-    header: Frame = pd.read_csv(path, sep=";", nrows=0).columns
-    averages = [name for name in header if name.endswith(AVERAGE)]
-    kept = [name for name in averages if name in set(wanted)]
-    degrees = [units.get(name.removesuffix(AVERAGE), "") in CELSIUS for name in kept]
-    stems = {
-        name.removesuffix(AVERAGE) for name, ranged in zip(kept, degrees, strict=True) if ranged
-    }
-    extremes = [
-        name
-        for name in header
-        if name.endswith((LEAST, LARGEST)) and name.rsplit("_", 1)[0] in stems
-    ]
-    frame: Frame = pd.read_csv(
-        path,
-        sep=";",
-        usecols=["time_stamp", "id", "train_test", "status_type_id", *averages, *extremes],
-        parse_dates=["time_stamp"],
-    )
-    excerpt = Excerpt.of(
-        event,
-        averages,
-        stamps=frame.time_stamp.to_numpy().astype("datetime64[s]"),
-        ids=frame.id.to_numpy(dtype=np.int64),
-        training=frame.train_test.tolist(),
-        status=frame.status_type_id.to_numpy(dtype=np.int64),
-        values=frame[averages].to_numpy(dtype=np.float64),
-        degrees=[False] * len(averages),
-    )
-    places = excerpt.columns_at(kept)
-    held = {name: frame[name].to_numpy(dtype=np.float64) for name in extremes}
-    return Read.of(
-        replace(
-            excerpt,
-            columns=tuple(kept),
-            values=excerpt.values[:, places],
-            failed=excerpt.failed[:, places],
-        ),
-        degrees,
-        extremes_of(held, kept, LEAST, len(frame)),
-        extremes_of(held, kept, LARGEST, len(frame)),
-    )
-
-
 def written(path: Path, rows: Iterable[Mapping[str, object]]) -> None:  # pragma: no cover
     rows = list(rows)
     names: list[str] = []
@@ -433,18 +404,11 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         }
         wanted = list(dict.fromkeys([*names, *described]))
         reads = [
-            read_with_extremes(arguments.root, event, wanted, units)
+            Read.of_file(filed(arguments.root, event), wanted)
             for event in read_events(arguments.root, (farm,))
         ]
         sensors, outside, bins = sensor_rows(farm, described, reads)
-        hourly = []
-        for read in reads:
-            hours = Hours.of(read.excerpt)
-            places = read.excerpt.columns_at(names)
-            hourly.append(
-                (read.excerpt, hours, hours.readings(read.cleaned[:, places]).mean(axis=2))
-            )
-        inputs, losses = input_rows(farm, hourly, names)
+        inputs, losses = input_rows(farm, hourly_means(reads, names), names)
         for name, rows in zip(tables, (sensors, outside, bins, inputs, losses), strict=True):
             tables[name] += rows
         print(f"{farm}: {len(reads)} excerpts, {len(outside)} sensor-excerpts to show", flush=True)

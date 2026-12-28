@@ -435,6 +435,12 @@ class Excerpt:
             failed=failed,
         )
 
+    @property
+    def in_event(self) -> Bools:
+        """The rows of the event, by their number in the file."""
+        rows: Bools = (self.ids >= self.event.first_row) & (self.ids <= self.event.last_row)
+        return rows
+
     def columns_at(self, names: Sequence[str]) -> Ints:
         """Where the named averages stand in ``values``."""
         place = {name: index for index, name in enumerate(self.columns)}
@@ -465,8 +471,53 @@ def extremes_of(
     return laid
 
 
-def read_excerpt(root: Path, event: Event) -> Excerpt:  # pragma: no cover - reads the benchmark
-    """An excerpt with every average its file holds, a failed sensor's readings made missing."""
+@dataclass(frozen=True)
+class Filed:
+    """An excerpt as its file holds it, before any reading is taken for a failed sensor's.
+
+    Attributes:
+        event: The excerpt's event.
+        averages: Every average the file holds, in the order of ``values``.
+        degrees: Which of them are in degrees Celsius.
+        stamps: When each row was written, to the second.
+        ids: Each row's number in the file.
+        training: Each row's part of the excerpt, as the file spells it.
+        status: Each row's status.
+        values: ``[rows, averages]``, as written.
+        least: ``[rows, averages]``, each average's least reading, missing where the file
+            holds none or the average is not in degrees Celsius.
+        largest: The same of its largest reading.
+    """
+
+    event: Event
+    averages: tuple[str, ...]
+    degrees: tuple[bool, ...]
+    stamps: NDArray[np.datetime64]
+    ids: Ints
+    training: tuple[str, ...]
+    status: Ints
+    values: Floats
+    least: Floats
+    largest: Floats
+
+    def excerpt(self, *, as_written: bool = False) -> Excerpt:
+        """The excerpt a detector reads, or ``as_written`` the one an audit counts in."""
+        return Excerpt.of(
+            self.event,
+            self.averages,
+            stamps=self.stamps,
+            ids=self.ids,
+            training=self.training,
+            status=self.status,
+            values=self.values,
+            degrees=[False] * len(self.averages) if as_written else self.degrees,
+            least=None if as_written else self.least,
+            largest=None if as_written else self.largest,
+        )
+
+
+def filed(root: Path, event: Event) -> Filed:  # pragma: no cover - reads the benchmark
+    """Every average an excerpt's file holds, and the extremes of those in degrees."""
     import pandas as pd
 
     path = file_of(root, event)
@@ -489,18 +540,23 @@ def read_excerpt(root: Path, event: Event) -> Excerpt:  # pragma: no cover - rea
         parse_dates=["time_stamp"],
     )
     held = {name: frame[name].to_numpy(dtype=np.float64) for name in extremes}
-    return Excerpt.of(
-        event,
-        averages,
+    return Filed(
+        event=event,
+        averages=tuple(averages),
+        degrees=tuple(degrees),
         stamps=frame.time_stamp.to_numpy().astype("datetime64[s]"),
         ids=frame.id.to_numpy(dtype=np.int64),
-        training=frame.train_test.tolist(),
+        training=tuple(frame.train_test.tolist()),
         status=frame.status_type_id.to_numpy(dtype=np.int64),
         values=frame[averages].to_numpy(dtype=np.float64),
-        degrees=degrees,
         least=extremes_of(held, averages, LEAST, len(frame)),
         largest=extremes_of(held, averages, LARGEST, len(frame)),
     )
+
+
+def read_excerpt(root: Path, event: Event) -> Excerpt:  # pragma: no cover - reads the benchmark
+    """An excerpt with every average its file holds, a failed sensor's readings made missing."""
+    return filed(root, event).excerpt()
 
 
 @dataclass(frozen=True)
@@ -541,7 +597,7 @@ class Hours:
         rows = np.bincount(of_row, minlength=count)
         read = np.bincount(of_row, weights=excerpt.read, minlength=count)
         scored = of_row[~excerpt.fitted]
-        inside = (excerpt.ids >= excerpt.event.first_row) & (excerpt.ids <= excerpt.event.last_row)
+        inside = excerpt.in_event
         if not inside.any():
             raise ValueError(
                 f"excerpt {excerpt.event.event} of farm {excerpt.event.farm} holds no row of its "

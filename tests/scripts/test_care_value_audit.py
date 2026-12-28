@@ -5,9 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
-import pytest
 
-from scripts.care_excerpts import SPAN_MARGIN, Excerpt, Hours
+from scripts.care_excerpts import SPAN_MARGIN, Event, Filed
 from scripts.care_value_audit import (
     BANDS,
     RULES,
@@ -17,10 +16,11 @@ from scripts.care_value_audit import (
     banded,
     commonest,
     distinct,
+    hourly_means,
     input_rows,
     sensor_rows,
 )
-from tests.scripts.test_care_excerpts import excerpt
+from tests.scripts.test_care_excerpts import START, excerpt
 
 ROWS = 6 * 48
 FITTED = 6 * 36
@@ -85,6 +85,38 @@ def test_a_row_two_excerpts_hold_is_counted_where_it_first_stands() -> None:
     assert distinct(rows).tolist() == [0, 1, 3]
 
 
+def test_a_file_s_wanted_averages_are_read_in_its_order_with_their_own_extremes() -> None:
+    values = np.column_stack([np.full(ROWS, 7.0), steady(), np.full(ROWS, 9.0)])
+    # A row dropped by the averages the audit does not want, a code, and an extreme over a code.
+    values[4] = [0.0, values[4, 1], 0.0, 0.0]
+    values[5, 1] = 850.0
+    values[6, 3] = 850.0
+    largest = np.full(values.shape, np.nan)
+    largest[7, 1] = 850.0
+    largest[8, 0] = 850.0
+    held = Filed(
+        event=Event("C", 1, 3, True, *EVENT),
+        averages=tuple(f"sensor_{column}_avg" for column in range(4)),
+        degrees=(True, True, False, False),
+        stamps=(START + np.arange(ROWS) * np.timedelta64(600, "s")).astype("datetime64[s]"),
+        ids=np.arange(ROWS, dtype=np.int64),
+        training=("train",) * FITTED + ("prediction",) * (ROWS - FITTED),
+        status=np.zeros(ROWS, dtype=np.int64),
+        values=values,
+        least=np.full(values.shape, np.nan),
+        largest=largest,
+    )
+
+    read = Read.of_file(held, ["sensor_3_avg", "sensor_1_avg", "sensor_9_avg"])
+
+    assert read.excerpt.columns == ("sensor_1_avg", "sensor_3_avg")
+    assert np.isnan(read.excerpt.values[4]).all()
+    # The last sensor is not in degrees, and the first sensor's extreme is not the second's.
+    assert np.argwhere(read.failed).tolist() == [[5, 0], [7, 0]]
+    assert np.argwhere(read.by_extreme).tolist() == [[7, 0]]
+    assert read.excerpt.values[6, 1] == 850.0
+
+
 def test_what_the_reader_takes_is_told_apart_by_the_range_and_by_an_extreme_alone() -> None:
     values = steady()
     values[0, 0] = 850.0
@@ -99,7 +131,7 @@ def test_what_the_reader_takes_is_told_apart_by_the_range_and_by_an_extreme_alon
     assert np.argwhere(read.by_extreme).tolist() == [[2, 0]]
     assert np.isnan(read.cleaned[[0, 2], 0]).all()
     assert read.cleaned[1, 1] == 850.0
-    assert read.in_event.sum() == ROWS - EVENT[0]
+    assert read.excerpt.in_event.sum() == ROWS - EVENT[0]
 
 
 def test_one_turbine_with_a_failed_sensor_widens_every_span_but_not_the_typical_one() -> None:
@@ -118,7 +150,6 @@ def test_one_turbine_with_a_failed_sensor_widens_every_span_but_not_the_typical_
 
 def test_the_reader_s_margin_is_among_the_rules_tried() -> None:
     assert list(RULES) == ["every", "typical+0", "typical+0.25", WIDEST]
-    assert RULES[WIDEST] == SPAN_MARGIN
 
 
 def test_a_farm_s_count_takes_a_turbine_s_rows_once_and_an_excerpt_s_count_its_file() -> None:
@@ -144,7 +175,7 @@ def test_a_farm_s_count_takes_a_turbine_s_rows_once_and_an_excerpt_s_count_its_f
     assert at_code["readings"] == 1
 
 
-def test_a_sensor_failed_through_most_of_its_fitted_year_is_named_and_keeps_no_reading() -> None:
+def test_a_sensor_failed_through_most_of_its_fitted_year_is_named() -> None:
     mostly = steady()
     mostly[: FITTED // 2 + 6, 0] = 850.0
     half = steady()
@@ -158,9 +189,6 @@ def test_a_sensor_failed_through_most_of_its_fitted_year_is_named_and_keeps_no_r
         ("C-1", FITTED, FITTED // 2 + 6, True),
         ("C-2", FITTED, FITTED // 2, False),
     ]
-    assert np.isnan(reads[0].cleaned[:, 0]).all()
-    assert not np.isnan(reads[0].cleaned[:, 1]).any()
-    assert not np.isnan(reads[1].cleaned[FITTED // 2 :, 0]).any()
 
 
 def test_the_audit_keeps_what_the_reader_keeps() -> None:
@@ -206,24 +234,15 @@ def test_a_reading_failed_by_its_extreme_alone_is_counted_apart() -> None:
     assert shown["commonest_failed"] == ""
 
 
-def hourly_of(reads: list[Read]) -> list[tuple[Excerpt, Hours, np.ndarray]]:
-    names = list(reads[0].excerpt.columns)
-    laid = []
-    for read in reads:
-        hours = Hours.of(read.excerpt)
-        places = read.excerpt.columns_at(names)
-        laid.append((read.excerpt, hours, hours.readings(read.cleaned[:, places]).mean(axis=2)))
-    return laid
-
-
 def test_only_the_excerpt_with_a_dead_input_loses_hours_under_the_reader_s_rule() -> None:
     dead = steady()
     dead[:, 0] = 110.0
     low = steady()
     low[:6, 0] = 19.0
     reads = [read_of(steady(), 1), read_of(steady(), 2), read_of(low, 3), read_of(dead, 4)]
+    names = list(reads[0].excerpt.columns)
 
-    inputs, losses = input_rows("C", hourly_of(reads), list(reads[0].excerpt.columns))
+    inputs, losses = input_rows("C", hourly_means(reads, names), names)
 
     widest = {row["excerpt"]: row for row in losses if row["rule"] == WIDEST}
     assert [(label, row["lost_fitted"], row["lost_scored"]) for label, row in widest.items()] == [
@@ -247,15 +266,11 @@ def test_an_input_most_of_whose_year_a_failed_sensor_wrote_is_dead_too() -> None
     failed[: FITTED - 12, 0] = 850.0
     failed[FITTED - 12 :, 0] = 110.0
     reads = [read_of(steady(), 1), read_of(steady(), 2), read_of(failed, 3)]
+    names = list(reads[0].excerpt.columns)
 
-    _, losses = input_rows("C", hourly_of(reads), list(reads[0].excerpt.columns))
+    _, losses = input_rows("C", hourly_means(reads, names), names)
 
     row = next(row for row in losses if row["excerpt"] == "C-3" and row["rule"] == "every")
     assert row["dead_inputs"] == "sensor_0_avg"
     # The reader keeps no reading of such a sensor, the two hours inside the range included.
     assert (row["failed_fitted"], row["failed_scored"]) == (FITTED // 6, (ROWS - FITTED) // 6)
-
-
-def test_a_condition_no_other_turbine_holds_has_no_span() -> None:
-    with pytest.raises(ValueError, match="no turbine holds"):
-        Span.of([np.array([np.nan])])

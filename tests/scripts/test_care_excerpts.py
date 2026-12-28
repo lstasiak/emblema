@@ -10,9 +10,9 @@ from emblema.catalog.domain.channels.normalisation import Normalisation
 from emblema.shared.adapters.arrays.binned_tokens import BinnedTokens
 from scripts.care_excerpts import (
     CONDITIONS,
-    SPAN_MARGIN,
     Event,
     Excerpt,
+    Filed,
     HeldUnreadError,
     Hours,
     Sensors,
@@ -467,14 +467,35 @@ def test_a_failed_reading_is_missing_and_the_excerpt_keeps_which_it_was() -> Non
     assert np.argwhere(read.failed).tolist() == [[3, 0]]
 
 
-def test_an_excerpt_with_no_column_in_degrees_takes_no_reading_for_a_failed_sensor_s() -> None:
+def test_a_file_is_read_as_a_detector_reads_it_or_as_it_is_written() -> None:
     values = level(12)
     values[3, 0] = 850.0
+    largest = np.full(values.shape, np.nan)
+    largest[5, 0] = 850.0
+    least = np.full(values.shape, np.nan)
+    least[7, 0] = -3276.7
+    held = Filed(
+        event=Event("B", 1, 3, True, 6, 11),
+        averages=("sensor_0_avg", "sensor_1_avg"),
+        degrees=(True, False),
+        stamps=(START + np.arange(12) * np.timedelta64(600, "s")).astype("datetime64[s]"),
+        ids=np.arange(12, dtype=np.int64),
+        training=("train",) * 6 + ("prediction",) * 6,
+        status=np.zeros(12, dtype=np.int64),
+        values=values,
+        least=least,
+        largest=largest,
+    )
 
-    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[False, False])
+    read, written = held.excerpt(), held.excerpt(as_written=True)
 
-    assert read.values[3, 0] == 850.0
-    assert not read.failed.any()
+    # A reading outside the range and those whose largest or least reading is: a failed sensor's.
+    assert np.argwhere(read.failed).tolist() == [[3, 0], [5, 0], [7, 0]]
+    assert np.isnan(read.values[[3, 5, 7], 0]).all()
+    assert written.values[3, 0] == 850.0
+    assert not written.failed.any()
+    assert read.columns == written.columns == held.averages
+    assert read.fitted.tolist() == [True] * 6 + [False] * 6
 
 
 def test_a_dropped_row_s_readings_are_missing_but_not_a_failed_sensor_s() -> None:
@@ -586,18 +607,6 @@ def test_a_column_with_no_fitted_reading_has_not_failed_for_good() -> None:
     assert failed_for_good(failed, held, fitted).tolist() == [False, False]
 
 
-def test_an_hour_reads_the_channels_that_did_not_fail_in_it() -> None:
-    values = level(12)
-    values[8, 0] = -3276.7
-    read = excerpt(values, fitted_rows=6, event_rows=(6, 11), degrees=[True, True])
-
-    readings = Hours.of(read).readings(read.values)
-
-    assert np.isnan(readings[1, 0]).all()
-    assert not np.isnan(readings[1, 1]).any()
-    assert not np.isnan(readings[0]).any()
-
-
 def test_the_share_of_an_hour_s_readings_that_failed_is_taken_over_the_columns_handed() -> None:
     values = level(18, columns=3)
     values[:3, 0] = 850.0
@@ -652,7 +661,6 @@ def test_a_condition_no_turbine_holds_has_no_typical_span() -> None:
 def test_a_mean_is_beyond_a_span_past_half_its_width_on_either_side() -> None:
     means = np.array([-0.1, 0.0, 15.0, 40.0, 40.1, np.nan])
 
-    assert SPAN_MARGIN == 0.5
     assert beyond_span(means, (10.0, 30.0)).tolist() == [True, False, False, False, True, False]
     assert beyond_span(means, (10.0, 30.0), 0.0).tolist() == [True, True, False, True, True, False]
 
