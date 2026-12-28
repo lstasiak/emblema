@@ -1288,3 +1288,142 @@ read.
   alarm beside the detectors shows it; the models no longer do.
 - The limitations of 2026-11-22 and 2026-11-23 hold: the label shuffle takes excerpts for
   independent, and the statistic and the third verdict were chosen after the labels.
+
+## 2026-12-27 — measured: the two models fall as predicted, the departures keep their rank
+
+**Question.** The declaration of 2026-12-27 above: with a failed sensor's readings missing,
+where do the three bars of the read turbines stand, and does a claim on the held-out turbines
+that a detector ranks faults above chance still have power?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `3c55a035d`, clean tree; M1 Pro, CPU. Validation numbers: these labels were read before |
+| Scores | as declared: the trees 24 minutes; the departures, six processes, 3 h 34 min |
+| Reading | `scripts/care_detection_reading.py read --commit 3c55a035…`, the farm's model paired with normal behaviour, the departures and the range alarm; once, 91 seconds |
+| Known truth | `scripts/care_known_truth_turns.py siblings`, `plan`, `tables`, `scripts/care_tabular_answers.py answer --model ridge_table`, five `read --commit`; 28 minutes |
+
+**Checks.**
+
+- Each of the 104 files the reading takes says the commit. Separate code recounted each
+  excerpt's statistic and the 42 areas: none differs.
+- The departures of 44 of the 52 excerpts equal, hour by hour, those read on 2026-12-20; the
+  others are A-40, C-11, C-12, C-33, C-36, C-78, C-85 and C-89. Normal behaviour is equal on
+  the same 44. The farm's model is equal in farms A and B
+  but for A-40 and changed in every excerpt of farm C: on the 23 without such readings the
+  largest hourly score of a temperature fell from 590 to 3,250 deviations to 16 to 30.
+- No hourly temperature lies outside the range (−1.2 to 181.6 °C). In C-78 the outside
+  temperature is a failed reading or beyond the span in each of its 7,493 whole hours, so no
+  model answers it. The models rank 47 of the 51 excerpts: C-78 leaves, beside the three
+  faults of farm C left out before. The departures read 48.
+
+**The declared reading.** Chance is the family's, labels shuffled; no bar is confirmed.
+
+| Bar | Read before | Read now | Chance before, now | Predicted |
+| --- | --- | --- | --- | --- |
+| Farm's model, mean | 0.731 on 48 | 0.688 [0.524; 0.828] on 47 | 0.008, 0.036 | 0.65 to 0.69 |
+| Normal behaviour, largest | 0.727 on 48 | 0.658 [0.422; 0.821] on 47 | 0.010, 0.067 | 0.65 to 0.68 |
+| Departures, best of twelve | 0.727 on 48 | 0.731 [0.532; 0.892] on 48 | 0.052, 0.046 | 0.628, or more |
+
+| Farm's model less | Difference on 47 | Chance |
+| --- | --- | --- |
+| Normal behaviour | +0.030 | 0.72 |
+| Departures | −0.078 | 0.56 |
+| Range alarm | +0.094 | 0.46 |
+
+| Without a model | Area on 51 |
+| --- | --- |
+| Range alarm, the share of an hour's readings removed | 0.566 [0.500; 0.687], chance 0.085 |
+| Share of an hour's rows out of normal operation | 0.647 [0.578; 0.712] |
+| Share of an event's rows not read | 0.800; 0.759 on the departures' 48; 0.741 on the models' 47, where the departures read 0.766 |
+
+With an event no detector can read ranked lowest, the three read 0.532, 0.509 and 0.606
+(before 0.606, 0.603 and 0.603).
+
+| Per farm, before and now | A | B | C |
+| --- | --- | --- | --- |
+| Farm's model | 0.62, 0.62 | 0.63, 0.63 | 0.77, 0.71 |
+| Normal behaviour | 0.44, 0.44 | 0.69, 0.69 | 0.80, 0.71 |
+| Departures | 0.57, 0.57 | 0.63, 0.63 | 0.77, 0.78 |
+
+**Where the models fell**, by counting pairs on the two readings' statistics:
+
+| | Farm's model | Normal behaviour |
+| --- | --- | --- |
+| As read before, 48 excerpts | 0.731 | 0.727 |
+| C-78 out, 47 | 0.775 | 0.766 |
+| Those 47, the four excerpts below at today's statistics | 0.688 | 0.658 |
+| Those 47, the others at today's and the four as before | 0.766 | 0.766 |
+
+| Excerpt, before and now | Label | Farm's model | Normal behaviour | Departures | Range alarm |
+| --- | --- | --- | --- | --- | --- |
+| C-12, turbine 2 | fault | 1.00, 0.24 | 1.00, 0.62 | 0.90, 0.94 | 0.99 |
+| C-36, turbine 2 | quiet | 0.99, 0.47 | 0.92, 0.81 | 0.53, 0.55 | 0.85 |
+| C-11, turbine 43 | fault | 1.00, 0.89 | 1.00, 0.94 | 0.99, 0.99 | 1.00 |
+| C-33, turbine 43 | fault | 1.00, 0.63 | 1.00, 0.72 | 0.99, 0.99 | 1.00 |
+
+The range alarm reads zero on the other 48 excerpts. A-40 keeps its statistics without its
+120 temperature-hours at the ceiling.
+
+**The known truth on one clock.** 269 segments planned and 263 read by the tree model (261
+by the 720-hour forms; 245 in 68 months by `ridge_168`), 18 turbines, 70 months, 14
+half-years. Each of the five readings passed its 44 checks; the largest gated distance was
+0.052 (at most 0.1). Farm C's 30-day rises were read in 24 to 35 % of the turns and stop
+nothing; two of their distances, −0.17 and −0.12 from a median's, pass the bound.
+
+| Lift of | Over | By months | By half-years | Beside the tree model |
+| --- | --- | --- | --- | --- |
+| `ridge_720` | `median_720` | 0.137 [0.102; 0.173] | 0.127 [0.082; 0.172] | −0.024 [−0.061; +0.013] |
+| `ridge_168` | `median_168` | 0.111 [0.076; 0.145] | 0.104 [0.068; 0.139] | −0.063 [−0.101; −0.025] |
+| Tree model | `ridge_table` | 0.048 [0.018; 0.077] | 0.055 [0.011; 0.099] | |
+| Trees centred on the turbine's 720 hours | `ridge_720` | 0.019 [−0.014; +0.053] | 0.020 [−0.017; +0.057] | −0.005 [−0.018; +0.009] |
+| `ridge_table` | `ridge_720` | −0.029 [−0.062; +0.004] | −0.035 [−0.064; −0.006] | −0.053 [−0.082; −0.025] |
+
+The power of a lead, simulated with the spreads of the tree model's lead over `ridge_table`
+(400 readings each):
+
+| Lead planted | By months | By half-years |
+| --- | --- | --- |
+| None | 1.0 % | 1.3 % |
+| None, a month's level carrying 0.6 into the next | 7.8 % | 4.0 % |
+| None, carrying 0.8 | 12.8 % | 6.5 % |
+| 0.03 | 46 % | 40 % |
+| 0.05 | 92 % | 83 % |
+| 0.10 | 100 % | 100 % |
+
+**Conclusions.**
+
+1. The prediction held for both models. They read three faults at 1.00 by a failed
+   sensor's codes, and the farm's model a quiet excerpt of one of those turbines at 0.99.
+   Without the codes the farm's model reads the four at 0.24 to 0.89. The departures kept
+   more than the 0.628 of three faults at chance, as the declaration allowed: they keep the
+   three at 0.94 to 0.99 on other channels and stand where they stood.
+2. The reading orders the farm's model neither against normal behaviour nor against the
+   departures (chances 0.72 and 0.56), nor against the range alarm (0.46). In farms A and B
+   no bar moved.
+3. The range alarm alone reads 0.57: it marks the three faults and the quiet excerpt and
+   nothing else. The share of an event's rows not read stands above both models.
+4. At 0.69 the farm's model stands between the declared rows of about 0.65 and about 0.70,
+   below the 0.72 a family of two must reach on the held-out layout: a claim above chance
+   has a power of 0.23 to 0.59 at 2.5 % and 0.12 to 0.38 at 0.83 %. By either row the shape
+   of the held-out claim is decided before a candidate is read on these faults.
+5. The known-truth test has the power the fault ranking lacks: a lead of 0.05 is confirmed
+   in 83 to 92 % of readings on one clock, one of 0.03 in 40 to 46 %. Its size holds by
+   half-years (at most 6.5 % with no lead, were a month's level to carry 0.8 into the next)
+   better than by months (12.8 %).
+6. On the repaired data the tree model leads `ridge_table` by 0.048 [0.018; 0.077]. A ridge
+   on the turbine's own last 720 hours is not resolved from the tree model, and
+   `ridge_table` lies below that ridge by half-years: `ridge_720` is the stronger linear bar
+   for a candidate.
+
+**Limitations.**
+
+- At least one sensor fails inside the range. The stator winding temperature of farm C's
+  turbine 2 drifts between its level and its code: 855 of 8,473 hourly means stay in excerpt
+  C-12 and 822 of 7,937 in C-36, with a median of 93 and 91 °C against 59 to 70 on the
+  farm's other excerpts, and 222 and 162 hours above 120 °C, where no other excerpt has one.
+  Both excerpts' statistics read those hours.
+- The steps of the fall, the areas of the share of rows not read and the comparison with the
+  earlier score files were computed after the reading, outside its script.
+- The limitations declared above hold.
