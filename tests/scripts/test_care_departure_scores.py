@@ -61,6 +61,16 @@ def test_a_channels_unit_does_not_move_another_channels_score() -> None:
         assert rescaled[arm] == pytest.approx(scores, nan_ok=True), arm
 
 
+def test_a_channel_with_no_reading_scores_as_if_it_were_not_there() -> None:
+    plain = readings(hours=FEW)
+    missing = plain.copy()
+    missing[:, 1] = np.nan
+    without = departure_scores(plain[:, [0, 2]], FEW_KNOWN)
+
+    for arm, scores in departure_scores(missing, FEW_KNOWN).items():
+        assert np.array_equal(scores, without[arm], equal_nan=True), arm
+
+
 def test_an_hour_that_is_not_whole_is_not_scored_and_starts_no_departure() -> None:
     plain = readings()
     holed = plain.copy()

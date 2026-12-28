@@ -106,9 +106,9 @@ Preliminary, on validation data; each task's test data is used once, at the end.
   the farm's trees on a new wind turbine. Fine-tuned on a farm's other turbines it leads those
   trees by 13 to 28 %; fine-tuned on one maker's farms, it leads its zero-shot form by 18 % on another
   maker's farm (validation years); both await one reading on turbines and years held unread.
-- On wind turbines' labelled faults the departures and a model of normal behaviour both rank
-  the faults at an area of 0.73, neither confirmed; the share of an event spent out of normal
-  operation ranks them at 0.80 with no model.
+- On wind turbines' labelled faults the departures rank them at an area of 0.73 and a
+  model of normal behaviour at 0.66 to 0.69 without a failed sensor's readings, neither
+  confirmed; the share of an event out of normal operation ranks them at 0.80 with no model.
 
 Numbers, intervals and limitations: [`docs/findings.md`](docs/findings.md).
 

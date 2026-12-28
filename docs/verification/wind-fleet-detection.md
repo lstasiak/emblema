@@ -1177,3 +1177,418 @@ readings each), confirms a lead in:
   from 0.007 to 0.026.
 - The limitations declared above hold, and so does that of 2026-12-23: scoring an hour reads
   the rotor speed up to five hours later.
+
+## 2026-12-27 — declared before the run: a failed sensor's readings removed, and the bars read again
+
+**Question.** The benchmark's files hold readings a failed sensor wrote, and nothing removed
+them. With those readings missing, where do the three bars of the read turbines stand, and
+does a claim on the held-out turbines that a detector ranks faults above chance still have
+power?
+
+**What an audit found**, on the 52 excerpts of the 19 read turbines, ten-minute readings,
+without the events' labels (`scripts/care_value_audit.py` at `13685b699`; a turbine's excerpts hold
+the same rows, counted once):
+
+| Sensors in degrees | Farm A | Farm B | Farm C |
+| --- | --- | --- | --- |
+| Sensors; those with a failed sensor's readings | 25; 2 | 25; 1 | 77; 30 |
+| Readings taken for a failed sensor's | 827 | 1 | 126,575 |
+| Below −50 | 0 | 0 | 5,958 |
+| Above 200 | 827 | 0 | 117,102 |
+| Inside the range, by their own least or largest reading | 0 | 1 | 3,515 |
+| Standing at one value | 827 at 205.0 | | 92,768 within half a degree of 850 |
+
+- Farm C holds a failed sensor's codes (850.0, −3,276.7, about 2,090, −125) and averages
+  between a code and the temperature. Farm A's two generator bearings stand at exactly 205.0,
+  with five readings between 100 and 200. Farm B's transformer cell reads up to 190.9 in
+  readings that vary, and none is removed.
+- Six excerpts hold more than two hundred such readings in their event's rows: C-11 (6,314),
+  C-12 (4,989), C-33 (2,881), C-36 (2,558), A-40 (588) and C-66 (261).
+- One condition failed inside any range: in excerpt C-78 the outside temperature stands at 850
+  through most of the year and reads 59 to 200 through the rest; the farm's other turbines
+  read 0 to 38.
+- The benchmark's authors remove no such value.
+
+**The rules** ([ADR-0090](../adr/0090-the-fault-benchmarks-reader-removes-a-failed-sensors-readings.md)).
+A reading in degrees outside −50 to 200 is missing, with an average whose own least or largest
+reading lies outside it. An hour whose condition lies beyond the span the farm's other read
+turbines keep to (the median of their least and of their largest hourly means), widened by
+half its width on either side, is answered by no model and fitted on by none. The share of an
+hour's readings removed is read beside the detectors (`range_alarm/share`), with the share of
+an event's rows not read and the event's length.
+
+**What the rules change**, from a trial of the hours with a ridge in the trees' place, no
+label read:
+
+| | |
+| --- | --- |
+| Excerpts whose hours are unchanged | 16 of 52; 28 more differ only in hours no detector reads |
+| Excerpts that lose every hour to a failed condition | 1 (C-78); no other loses an hour |
+| Temperature-hours removed from a scored window | A-40 120, C-11 604, C-12 800, C-33 303, C-36 760 |
+| Other variants of the condition's rule | The span of every other turbine takes hours from 34 excerpts; a margin of a quarter, 16 hours from four that work |
+
+**Conditions.** The commit of this section, clean tree; M1 Pro, CPU; validation numbers: these
+labels were read before. `scripts/care_normal_behaviour_scores.py --form trees --answers`,
+`scripts/care_departure_scores.py`, then `scripts/care_detection_reading.py read --commit`,
+which takes only score files that say this commit. The statistic, the verdicts and their
+levels are those registered on 2026-11-23.
+
+**Prediction**, by counting pairs on the statistics of the readings of 2026-11-23 and
+2026-12-20, which read 48 excerpts (C-66 was not among them). Of the excerpts with such
+readings in their event, three with a fault read 1.0 by both models and 0.90 to 0.99 by the
+departures (C-11, C-12, C-33; 48 of the 234 pairs); C-36, without a fault, reads 0.99 and
+0.92 by the models; A-40, a fault, reads 0.87 and 1.0.
+
+| Bar | Read | The three at chance | And C-78 out | And A-40 at chance | Or C-36 lowest |
+| --- | --- | --- | --- | --- | --- |
+| Farm's model, mean | 0.731 | 0.628 | 0.665 | 0.654 | 0.686 |
+| Normal behaviour, largest | 0.727 | 0.630 | 0.663 | 0.649 | 0.683 |
+| Departures, best of twelve | 0.727 | 0.628 | stays in | | |
+
+The farm's model is predicted at 0.65 to 0.69 on 47 excerpts. The departures read other
+units too, so they may keep more.
+
+**What each outcome changes.** The held-out turbines are read once (43 excerpts, 21 with a
+fault). On their layout a family of two detectors must reach 0.72 at 2.5 %
+(`care_detection_reading.py power --held`; the bar from 20,000 draws, a power from 2,000,
+from a fault one detector carries to one both do):
+
+| Farm's model after the rules | Power of "above chance" on the held-out layout | Then |
+| --- | --- | --- |
+| About 0.75 or more | 0.66 to 0.81 or more | The claim stands as registered |
+| About 0.70 | 0.40 to 0.59 | The shape of the held-out claim is decided before a candidate is read on these faults |
+| About 0.65 (predicted) | 0.23 to 0.36 | The claim as registered has no power; its shape is decided first |
+
+At the strictest level of a family of three verdicts, 0.83 %, the powers are 0.45 to 0.64,
+0.26 to 0.38 and 0.12 to 0.19. A bar that falls is not a detector closed: the earlier readings
+stand as made, and this reading says what they rested on.
+
+**Beside, without labels.** Two farms share their weather: the winds of farms B and C agree
+by 0.93 to 0.98 at a fixed lag, so the known-truth test of 2026-12-26 now cuts their months on
+one clock (70 months and 14 half-years for 87 and 20; farms A and B keep their segments; the
+69 months of 2026-12-26 were counted with another cut). The models that are no candidates are
+read on it again and the test's power is simulated with the month shared; no candidate is
+read.
+
+**Trials before this declaration.**
+
+- The audit, the rules and the clock ran on the read turbines' files. The path from hours to
+  a reading of checks ran with a ridge in the trees' place: 44 of 44 checks.
+- 52 deliberate breakages of the rules, the clock, the reading's hold and the audit were each
+  caught by a test, one of them after a test was added.
+- The reading of faults ran whole on six excerpts with labels shuffled inside each farm.
+
+**Limitations.**
+
+- The bounds were set after the audit, on the read turbines. A failed sensor on a held-out
+  turbine may write a value inside them.
+- Averages inside the range over a sensor failing part-way stay where the file holds no
+  least and largest reading, as for most sensors of farm A.
+- A sensor at its ceiling during a fault of its own component is removed with the codes. The
+  alarm beside the detectors shows it; the models no longer do.
+- The limitations of 2026-11-22 and 2026-11-23 hold: the label shuffle takes excerpts for
+  independent, and the statistic and the third verdict were chosen after the labels.
+
+## 2026-12-27 — measured: the two models fall as predicted, the departures keep their rank
+
+**Question.** The declaration of 2026-12-27 above: with a failed sensor's readings missing,
+where do the three bars of the read turbines stand, and does a claim on the held-out turbines
+that a detector ranks faults above chance still have power?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `3c55a035d`, clean tree; M1 Pro, CPU. Validation numbers: these labels were read before |
+| Scores | as declared: the trees 24 minutes; the departures, six processes, 3 h 34 min |
+| Reading | `scripts/care_detection_reading.py read --commit 3c55a035…`, the farm's model paired with normal behaviour, the departures and the range alarm; once, 91 seconds |
+| Known truth | `scripts/care_known_truth_turns.py siblings`, `plan`, `tables`, `scripts/care_tabular_answers.py answer --model ridge_table`, five `read --commit`; 28 minutes |
+
+**Checks.**
+
+- Each of the 104 files the reading takes says the commit. Separate code recounted each
+  excerpt's statistic and the 42 areas: none differs.
+- The departures of 44 of the 52 excerpts equal, hour by hour, those read on 2026-12-20; the
+  others are A-40, C-11, C-12, C-33, C-36, C-78, C-85 and C-89. Normal behaviour is equal on
+  the same 44. The farm's model is equal in farms A and B
+  but for A-40 and changed in every excerpt of farm C: on the 23 without such readings the
+  largest hourly score of a temperature fell from 590 to 3,250 deviations to 16 to 30.
+- No hourly temperature lies outside the range (−1.2 to 181.6 °C). In C-78 the outside
+  temperature is a failed reading or beyond the span in each of its 7,493 whole hours, so no
+  model answers it. The models rank 47 of the 51 excerpts: C-78 leaves, beside the three
+  faults of farm C left out before. The departures read 48.
+
+**The declared reading.** Chance is the family's, labels shuffled; no bar is confirmed.
+
+| Bar | Read before | Read now | Chance before, now | Predicted |
+| --- | --- | --- | --- | --- |
+| Farm's model, mean | 0.731 on 48 | 0.688 [0.524; 0.828] on 47 | 0.008, 0.036 | 0.65 to 0.69 |
+| Normal behaviour, largest | 0.727 on 48 | 0.658 [0.422; 0.821] on 47 | 0.010, 0.067 | 0.65 to 0.68 |
+| Departures, best of twelve | 0.727 on 48 | 0.731 [0.532; 0.892] on 48 | 0.052, 0.046 | 0.628, or more |
+
+| Farm's model less | Difference on 47 | Chance |
+| --- | --- | --- |
+| Normal behaviour | +0.030 | 0.72 |
+| Departures | −0.078 | 0.56 |
+| Range alarm | +0.094 | 0.46 |
+
+| Without a model | Area on 51 |
+| --- | --- |
+| Range alarm, the share of an hour's readings removed | 0.566 [0.500; 0.687], chance 0.085 |
+| Share of an hour's rows out of normal operation | 0.647 [0.578; 0.712] |
+| Share of an event's rows not read | 0.800; 0.759 on the departures' 48; 0.741 on the models' 47, where the departures read 0.766 |
+
+With an event no detector can read ranked lowest, the three read 0.532, 0.509 and 0.606
+(before 0.606, 0.603 and 0.603).
+
+| Per farm, before and now | A | B | C |
+| --- | --- | --- | --- |
+| Farm's model | 0.62, 0.62 | 0.63, 0.63 | 0.77, 0.71 |
+| Normal behaviour | 0.44, 0.44 | 0.69, 0.69 | 0.80, 0.71 |
+| Departures | 0.57, 0.57 | 0.63, 0.63 | 0.77, 0.78 |
+
+**Where the models fell**, by counting pairs on the two readings' statistics:
+
+| | Farm's model | Normal behaviour |
+| --- | --- | --- |
+| As read before, 48 excerpts | 0.731 | 0.727 |
+| C-78 out, 47 | 0.775 | 0.766 |
+| Those 47, the four excerpts below at today's statistics | 0.688 | 0.658 |
+| Those 47, the others at today's and the four as before | 0.766 | 0.766 |
+
+| Excerpt, before and now | Label | Farm's model | Normal behaviour | Departures | Range alarm |
+| --- | --- | --- | --- | --- | --- |
+| C-12, turbine 2 | fault | 1.00, 0.24 | 1.00, 0.62 | 0.90, 0.94 | 0.99 |
+| C-36, turbine 2 | quiet | 0.99, 0.47 | 0.92, 0.81 | 0.53, 0.55 | 0.85 |
+| C-11, turbine 43 | fault | 1.00, 0.89 | 1.00, 0.94 | 0.99, 0.99 | 1.00 |
+| C-33, turbine 43 | fault | 1.00, 0.63 | 1.00, 0.72 | 0.99, 0.99 | 1.00 |
+
+The range alarm reads zero on the other 48 excerpts. A-40 keeps its statistics without its
+120 temperature-hours at the ceiling.
+
+**The known truth on one clock.** 269 segments planned and 263 read by the tree model (261
+by the 720-hour forms; 245 in 68 months by `ridge_168`), 18 turbines, 70 months, 14
+half-years. Each of the five readings passed its 44 checks; the largest gated distance was
+0.052 (at most 0.1). Farm C's 30-day rises were read in 24 to 35 % of the turns and stop
+nothing; two of their distances, −0.17 and −0.12 from a median's, pass the bound.
+
+| Lift of | Over | By months | By half-years | Beside the tree model |
+| --- | --- | --- | --- | --- |
+| `ridge_720` | `median_720` | 0.137 [0.102; 0.173] | 0.127 [0.082; 0.172] | −0.024 [−0.061; +0.013] |
+| `ridge_168` | `median_168` | 0.111 [0.076; 0.145] | 0.104 [0.068; 0.139] | −0.063 [−0.101; −0.025] |
+| Tree model | `ridge_table` | 0.048 [0.018; 0.077] | 0.055 [0.011; 0.099] | |
+| Trees centred on the turbine's 720 hours | `ridge_720` | 0.019 [−0.014; +0.053] | 0.020 [−0.017; +0.057] | −0.005 [−0.018; +0.009] |
+| `ridge_table` | `ridge_720` | −0.029 [−0.062; +0.004] | −0.035 [−0.064; −0.006] | −0.053 [−0.082; −0.025] |
+
+The power of a lead, simulated with the spreads of the tree model's lead over `ridge_table`
+(400 readings each):
+
+| Lead planted | By months | By half-years |
+| --- | --- | --- |
+| None | 1.0 % | 1.3 % |
+| None, a month's level carrying 0.6 into the next | 7.8 % | 4.0 % |
+| None, carrying 0.8 | 12.8 % | 6.5 % |
+| 0.03 | 46 % | 40 % |
+| 0.05 | 92 % | 83 % |
+| 0.10 | 100 % | 100 % |
+
+**Conclusions.**
+
+1. The prediction held for both models. They read three faults at 1.00 by a failed
+   sensor's codes, and the farm's model a quiet excerpt of one of those turbines at 0.99.
+   Without the codes the farm's model reads the four at 0.24 to 0.89. The departures kept
+   more than the 0.628 of three faults at chance, as the declaration allowed: they keep the
+   three at 0.94 to 0.99 on other channels and stand where they stood.
+2. The reading orders the farm's model neither against normal behaviour nor against the
+   departures (chances 0.72 and 0.56), nor against the range alarm (0.46). In farms A and B
+   no bar moved.
+3. The range alarm alone reads 0.57: it marks the three faults and the quiet excerpt and
+   nothing else. The share of an event's rows not read stands above both models.
+4. At 0.69 the farm's model stands between the declared rows of about 0.65 and about 0.70,
+   below the 0.72 a family of two must reach on the held-out layout: a claim above chance
+   has a power of 0.23 to 0.59 at 2.5 % and 0.12 to 0.38 at 0.83 %. By either row the shape
+   of the held-out claim is decided before a candidate is read on these faults.
+5. The known-truth test has the power the fault ranking lacks: a lead of 0.05 is confirmed
+   in 83 to 92 % of readings on one clock, one of 0.03 in 40 to 46 %. Its size holds by
+   half-years (at most 6.5 % with no lead, were a month's level to carry 0.8 into the next)
+   better than by months (12.8 %).
+6. On the repaired data the tree model leads `ridge_table` by 0.048 [0.018; 0.077]. A ridge
+   on the turbine's own last 720 hours is not resolved from the tree model, and
+   `ridge_table` lies below that ridge by half-years: `ridge_720` is the stronger linear bar
+   for a candidate.
+
+**Limitations.**
+
+- At least one sensor fails inside the range. The stator winding temperature of farm C's
+  turbine 2 drifts between its level and its code: 855 of 8,473 hourly means stay in excerpt
+  C-12 and 822 of 7,937 in C-36, with a median of 93 and 91 °C against 59 to 70 on the
+  farm's other excerpts, and 222 and 162 hours above 120 °C, where no other excerpt has one.
+  Both excerpts' statistics read those hours.
+- The steps of the fall, the areas of the share of rows not read and the comparison with the
+  earlier score files were computed after the reading, outside its script.
+- The limitations declared above hold.
+
+## 2026-12-28 — declared before the run: a sensor that failed for good keeps no reading, and the bars read a third time
+
+**Question.** The reading of 2026-12-27 found a sensor that fails inside the range, so part
+of what it wrote stayed. With no reading of such a sensor kept, where do the three bars
+stand?
+
+**What the audit shows**, without the events' labels (`scripts/care_value_audit.py` at
+`6ece7d4a7`, the 52 excerpts of the read turbines): the share of a sensor's ten-minute readings of
+the fitted year that the reader takes for a failed sensor's.
+
+| Sensor and excerpt | Share |
+| --- | --- |
+| Outside temperature, C-78 | 0.87 |
+| Stator winding, C-12 and C-36 (turbine 2) | 0.83 and 0.83 |
+| Every other pair of a sensor and an excerpt with such readings (149) | 0.16 at most |
+
+**The rule** ([ADR-0091](../adr/0091-a-sensor-that-failed-for-good-keeps-no-reading.md)). A
+sensor in degrees keeps no reading in an excerpt where a failed sensor wrote more than half
+of the readings it holds in the fitted year. The rest is as declared on 2026-12-27.
+
+**What the rule changes**, from a trial with a ridge in the trees' place and the departures
+of the three excerpts, no label read:
+
+| | |
+| --- | --- |
+| Hours' files unchanged | 49 of 52 |
+| C-12 and C-36 | lose the stator winding's 855 and 822 hours, 62 and 69 of them in the scored window; their departures change in 61 and 69 hours of it, the bar's detector in one |
+| C-78 | as before no model answers an hour; its outside temperature leaves the departures, which change in 78 of its scored hours, the bar's detector in none |
+| The farm's model elsewhere in farm C | answers that one temperature anew in 27 excerpts; in the trial the mean over temperatures moves by 0.007 of a deviation at most and the largest by 0.20 |
+| Farms A and B | no score moves |
+| Range alarm | counts the sensor's every reading; hours change in the three excerpts |
+| The known-truth test | lays no rise into that temperature and no answer it reads changes, so its five readings are expected equal to those of 2026-12-27 to the last digit |
+
+**Conditions.** As declared on 2026-12-27, at the commit of this section, clean tree; M1
+Pro, CPU; validation numbers. The reading takes only score files that say this commit, so
+every excerpt is scored again.
+
+**Prediction**, by counting pairs on the statistics read on 2026-12-27, with the excerpts
+the rule changes (C-12 and C-36; C-78 too for the departures) moved by at most 0.2 either
+way and the others held (in brackets, moved anywhere):
+
+| Bar | Read on 2026-12-27 | Predicted |
+| --- | --- | --- |
+| Farm's model, mean | 0.688 | 0.67 to 0.71 (0.64 to 0.76) |
+| Normal behaviour, largest | 0.658 | 0.64 to 0.70 (0.62 to 0.72) |
+| Departures, best of twelve | 0.731 | 0.73, its detector all but unchanged; 0.69 to 0.75 (0.62 to 0.79) should another of the twelve overtake it |
+
+**What each outcome changes.** The rule stays whatever the bars read: its threshold comes
+from the shares above, not from a label. The
+table of 2026-12-27 holds for the farm's model: at about 0.75 or more the held-out claim
+stands as registered; below it, as predicted, its shape is decided before a candidate is
+read on these faults. Every later reading takes this input.
+
+**Trials before this declaration.**
+
+- The audit and the hours ran on the read turbines' files under the rule.
+- Two excerpts of a turbine can now differ in a sensor, so rows two excerpts share are
+  matched without a sensor either keeps none of. On the read turbines, under the rule, the
+  hours marked for a sibling's fault and the 27 tables of the known-truth test are the same
+  to the bit with the earlier match and with this one.
+- 34 deliberate breakages of the rule and of those matches were each caught by a test, ten
+  of them after tests were added.
+
+**Limitations.**
+
+- The threshold was set after the reading of 2026-12-27 showed the sensor, on the read
+  turbines; the gap it lies in (0.16 to 0.83) is theirs.
+- A sensor that fails through less than half of the fitted year keeps its readings inside
+  the range. In five pairs of a sensor and an excerpt (in C-11, C-12, C-33 and C-36) a failed
+  sensor wrote 71 to 100 % of the scored window's readings and at most 0.16 of the fitted
+  year's; what those windows hold inside the range stays.
+- The prediction holds 27 excerpts of farm C where they were, and the trial used a ridge.
+- These labels are read a third time; the limitations of 2026-12-27 hold.
+
+## 2026-12-28 — measured: no bar moves without the readings of a sensor that failed for good
+
+**Question.** The declaration of 2026-12-28 above: with no reading kept of a sensor that
+failed through most of the fitted year, where do the three bars stand?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `cbccc5384`, clean tree; M1 Pro, CPU. Validation numbers: these labels were read before |
+| Scores | as declared on 2026-12-27: the trees 24 minutes; the departures, six processes, 3 h 27 min |
+| Reading | `scripts/care_detection_reading.py read --commit cbccc538…`, the pairs of 2026-12-27; once, six minutes |
+| Known truth | the commands of 2026-12-27, 33 minutes beside the departures |
+
+**Checks.**
+
+- Each of the 104 files the reading takes says the commit. Separate code recounted each
+  excerpt's statistic and the 42 areas: none differs.
+- Against the files of 2026-12-27, hour by hour: the hours' files are equal in 49 of the 52
+  excerpts and the departures in 49 (the others are C-12, C-36 and C-78; the bar's detector
+  differs in one hour of C-12). Normal behaviour is equal in 50 (not C-12 and C-36). The
+  farm's model is equal in farms A and B and changed in 29 excerpts of farm C: in 27 its
+  answers differ in that one temperature alone, and C-12 and C-36 hold no reading of it.
+  C-78 has no model's score, as before.
+- The known-truth test's five readings, their checks, its plan and the hours marked for a
+  sibling's fault equal those of 2026-12-27 to the byte, as declared. Fifteen of its 27
+  tables differ in that temperature, which the test does not read.
+
+**The declared reading.** Chance is the family's, labels shuffled; no bar is confirmed.
+
+| Bar | Read on 2026-12-27 | Read now | Chance then, now | Predicted |
+| --- | --- | --- | --- | --- |
+| Farm's model, mean | 0.688 | 0.688 [0.524; 0.828] on 47 | 0.036, 0.035 | 0.67 to 0.71 |
+| Normal behaviour, largest | 0.658 | 0.658 [0.422; 0.821] on 47 | 0.067, 0.067 | 0.64 to 0.70 |
+| Departures, best of twelve | 0.731 | 0.731 [0.532; 0.892] on 48 | 0.046, 0.046 | 0.73 |
+
+The farm's model less normal behaviour, the departures and the range alarm reads +0.030,
+−0.078 and +0.094 (chances 0.72, 0.56 and 0.46), as before. The range alarm reads 0.566
+[0.500; 0.687] on 51 (chance 0.085). Each bar's area in each farm, and with an event no
+detector can read ranked lowest, is that of 2026-12-27. Of the farm's model's other views,
+every hour reads 0.677 (then 0.681) and the event's last week 0.693 (0.688).
+
+**What moved**, counted on the two readings' statistics:
+
+| Bar | Statistics that moved | Largest move | Pairs of a fault and a quiet excerpt of one farm that changed order |
+| --- | --- | --- | --- |
+| Farm's model | 23 of farm C's 26 | C-44, 0.468 to 0.428 | 0 of 218 |
+| Normal behaviour | 1 | C-36, 0.814 to 0.815 | 0 of 218 |
+| Departures | 0 | | 0 of 234 |
+| Range alarm | 0 | | 0 of 282 |
+
+| Excerpt, on 2026-12-27 and now | Label | Farm's model | Normal behaviour | Departures | Range alarm |
+| --- | --- | --- | --- | --- | --- |
+| C-12, turbine 2 | fault | 0.24, 0.24 | 0.62, 0.62 | 0.94, 0.94 | 0.99, 0.99 |
+| C-36, turbine 2 | quiet | 0.47, 0.47 | 0.81, 0.81 | 0.55, 0.55 | 0.85, 0.85 |
+| C-78 | fault | none | none | 0.10, 0.10 | 0.00, 0.00 |
+
+In C-12 the farm's model's score, as the statistic reads it, changes in 335 hours of the
+fitted year and 23 of the event's 544. The statistic sets the median of the event's
+twelve-hour medians beside those of the year's blocks: the event's stays at 0.691, 388 of
+the 1,437 blocks move by 0.009 at most, and none crosses it. The range alarm now counts the
+sensor in each hour it wrote, one sensor in 81; most hours of the events of C-12 and C-36
+already read two in 81, and most of their years' one.
+
+**Conclusions.**
+
+1. The prediction held. Each bar's area is what it was on 2026-12-27, and no fault changed
+   order with a quiet excerpt of its farm under any bar or under the range alarm.
+2. The hours the stator winding's sensor read inside the range did not set the two excerpts'
+   statistics: without them the farm's model reads C-12 at 0.24 and C-36 at 0.47, as with
+   them. The limitation of 2026-12-27 on those hours is closed.
+3. The trees moved more than the trial's ridge. Their answers on that temperature change by
+   up to 33 °C and the mean over temperatures by up to 0.18 of a deviation in an hour
+   (0.007 in the trial); 22 of the statistics the prediction held still moved, by 0.04 at
+   most.
+4. The table of 2026-12-27 stands: the farm's model reads 0.69, below 0.75, so the shape of
+   the held-out claim is decided before a candidate is read on these faults. The power
+   quoted there holds, the areas being the same.
+5. The known-truth test is unchanged, so `ridge_720` stays the stronger linear bar. Every
+   later reading takes this input.
+
+**Limitations.**
+
+- These labels were read again; a chance is that of one reading.
+- In five pairs of a sensor and an excerpt (in C-11, C-12, C-33 and C-36) a failed sensor
+  wrote 71 to 100 % of the scored window's readings and at most 0.16 of the fitted year's;
+  what those windows hold inside the range stays.
+- The comparison with the earlier files, the count of pairs and the account of C-12 were
+  computed after the reading, outside its script.
+- The limitations declared above hold.

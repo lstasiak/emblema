@@ -9,10 +9,12 @@ for a model that learns nothing from the excerpt's own year in the order of its 
 farm's trees are fitted on other turbines, and a model that reads a stretch reads the one that
 ends a week before the segment.
 
-The turbines of a farm share their weather, so a month lifts them together. The segments are
-therefore cut on one calendar per farm (``calendar_offsets``, by the wind the excerpts measure,
-as an excerpt's own dates may be moved by whole years) and a lead is read over the turbines and
-the months they share.
+The turbines of a farm share their weather, so a month lifts them together, and so do the
+turbines of two farms that stand in the same weather. The segments are therefore cut on one
+clock for every farm that shares it: the excerpts of a farm are placed on calendars by the wind
+they measure (``calendar_offsets``; an excerpt's own dates may be moved by whole years), the
+farms' calendars on clocks the same way (``clocks_of``), and a lead is read over the turbines
+and the months they share.
 
     uv run scripts/care_known_truth_turns.py siblings --root data/raw/care/CARE_To_Compare \\
         --trees DIR
@@ -22,11 +24,11 @@ the months they share.
         --trees DIR --plan DIR --out DIR [--rows 10000] [--seed 1]
     uv run scripts/care_known_truth_turns.py read --trees DIR --plan DIR --out DIR \\
         --compare MODEL:CONTROL... [--answers NAME=DIR[:KEY]...] (--commit SHA | --trial) \\
-        [--tables DIR] [--power DRAWS] [--resamples 10000]
+        [--tables DIR] [--power DRAWS] [--resamples 10000] [--error MODEL=LOW:HIGH]...
 
 ``siblings`` writes ``siblings.npz`` beside the trees' hours: per excerpt, the hours of its
 fitted year holding a row of a fault's lead-up in another excerpt of its turbine, which no model
-is read at. ``plan`` places the excerpts labelled without a fault on their farms' calendars and
+is read at. ``plan`` places the excerpts labelled without a fault on their clocks and
 writes ``years.csv``; the labels choose the excerpts and nothing else. ``read`` reads each model
 named beside its control and the farm's trees and writes ``turns.csv`` (each segment),
 ``readings.csv`` (each lead with its interval over turbines and months, and without each farm
@@ -35,7 +37,8 @@ in turn; the two claims of the floor also with half-years for occasions) and ``f
 together, and whether they do by half-years too); with ``--power`` also ``power.csv``, how
 often a lead of a known size is confirmed on turbines and months laid out and spread as these,
 and how often a lead of nought is where a month's level carries into the next. ``checks.csv``
-holds what must hold of every model's turns first: where a check fails, the checks and the
+holds what must hold of every model's turns first, and each model's error beside the trees',
+held to the band ``--error`` names for it: where a check fails, the checks and the
 turns without their lifts are written and nothing is judged, which is all a reading does under
 ``--trial``. A reading begins by clearing what an earlier one wrote, and ``inputs.csv`` says
 what it read and at which commit.
@@ -57,7 +60,8 @@ import hashlib
 import io
 import itertools
 import sys
-from collections.abc import Mapping, Sequence
+import warnings
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -130,11 +134,15 @@ LEAST_BESIDE = 1.0
 # Two excerpts lie on one calendar where their winds agree this well over this many hours.
 LEAST_AGREEMENT = 0.8
 LEAST_SHARED = 1000
+# The hours two farms' excerpts may place their calendars apart by and still be one clock: a
+# lag between farms is found to the hour, and the excerpts of two farms differ by one.
+CLOCK_TOLERANCE = 1
 # A series varies over the hours shared at a lag where its spread there exceeds this share of
 # its whole sum of squares: the round-off of the sums over the lags is of that sum's size.
 LEAST_SPREAD = 1e-9
 # The farm's trees, the yardstick every model is read beside.
 TREES = "trees_fleet"
+ERROR_BESIDE = "error beside the trees"
 # A model must lift the statistic by this share of the trees' lift to count as a detector.
 FLOOR_SHARE = 0.5
 # A span without a rise reads at the ceiling from here: a rise can lift it no further.
@@ -221,6 +229,45 @@ def lag_between(first: Floats, second: Floats) -> tuple[int, float] | None:
     return (lag, measured) if measured >= LEAST_AGREEMENT else None
 
 
+def walked[Node](
+    roots: Sequence[Node],
+    links: Mapping[tuple[Node, Node], int],
+    refused: Callable[[Node, Node, int, int], str],
+    *,
+    apart: int = 0,
+) -> dict[Node, tuple[Node, int]]:
+    """Each node's root and the hours it begins after it, by the links between the nodes.
+
+    A link holds the hours its second node begins after its first. The roots are tried in
+    their order, a node reached from an earlier one is no root, and a node two paths reach
+    keeps the hours of the first.
+
+    Raises:
+        ValueError: If a link's hours lie further than ``apart`` from those the nodes were
+            placed by; ``refused`` words it from the two nodes, the link's hours and those.
+    """
+    begins: dict[Node, tuple[Node, int]] = {}
+    for root in roots:
+        if root in begins:
+            continue
+        begins[root] = (root, 0)
+        reached = [root]
+        while reached:
+            at = reached.pop()
+            for (one, other), hours in links.items():
+                if at not in (one, other):
+                    continue
+                here = begins[at][1]
+                beside, hour = (other, here + hours) if at == one else (one, here - hours)
+                if beside not in begins:
+                    begins[beside] = (root, hour)
+                    reached.append(beside)
+                elif abs(begins[beside][1] - hour) > apart:
+                    between = begins[other][1] - begins[one][1]
+                    raise ValueError(refused(one, other, hours, between))
+    return begins
+
+
 def calendar_offsets(winds: Mapping[str, Floats]) -> dict[str, tuple[int, int]]:
     """Each excerpt's calendar and the hour of it the excerpt begins at.
 
@@ -238,33 +285,102 @@ def calendar_offsets(winds: Mapping[str, Floats]) -> dict[str, tuple[int, int]]:
         for b in names[i + 1 :]
         if (found := lag_between(winds[a], winds[b])) is not None
     }
-    placed: dict[str, tuple[int, int]] = {}
-    calendar = 0
-    for root in names:
-        if root in placed:
-            continue
-        placed[root] = (calendar, 0)
-        reached = [root]
-        while reached:
-            at = reached.pop()
-            for (a, b), (lag, _) in lags.items():
-                if at not in (a, b):
-                    continue
-                other, offset = (b, placed[at][1] + lag) if at == a else (a, placed[at][1] - lag)
-                if other not in placed:
-                    placed[other] = (calendar, offset)
-                    reached.append(other)
-                elif placed[other][1] != offset:
-                    raise ValueError(
-                        f"{a} and {b}: {lag} hours apart by their winds, "
-                        f"{placed[b][1] - placed[a][1]} by the excerpts between them"
-                    )
-        calendar += 1
+    begins = walked(
+        names,
+        {pair: lag for pair, (lag, _) in lags.items()},
+        lambda a, b, lag, between: (
+            f"{a} and {b}: {lag} hours apart by their winds, {between} by the excerpts between them"
+        ),
+    )
+    roots = [name for name in names if begins[name][0] == name]
+    return {name: (roots.index(root), offset) for name, (root, offset) in begins.items()}
+
+
+def calendars_of(
+    winds: Mapping[str, Floats], farms: Mapping[str, str]
+) -> dict[str, tuple[str, int, int]]:
+    """Each excerpt's farm, its calendar among the farm's and the hour of it the excerpt begins at.
+
+    ``farms`` names each excerpt's farm: a farm's excerpts are placed among themselves.
+    """
+    placed: dict[str, tuple[str, int, int]] = {}
+    for farm in sorted(set(farms.values())):
+        of_farm = {label: wind for label, wind in winds.items() if farms[label] == farm}
+        for label, (calendar, offset) in calendar_offsets(of_farm).items():
+            placed[label] = (farm, calendar, offset)
     return placed
 
 
+def shift_between(shifts: Sequence[int]) -> int:
+    """The hours one calendar begins after another, from the lags of the excerpts between them.
+
+    The commonest lag, and of the commonest the one nearest nought.
+
+    Raises:
+        ValueError: If a lag lies further than ``CLOCK_TOLERANCE`` from it: the excerpts then
+            do not place the two calendars on one clock.
+    """
+    counted = {shift: sum(other == shift for other in shifts) for shift in shifts}
+    chosen = min(counted, key=lambda shift: (-counted[shift], abs(shift), shift))
+    if apart := [shift for shift in shifts if abs(shift - chosen) > CLOCK_TOLERANCE]:
+        raise ValueError(
+            f"two calendars lie {chosen} hours apart by most of their excerpts and "
+            f"{apart[0]} by another"
+        )
+    return chosen
+
+
+def clocks_of(
+    placed: Mapping[str, tuple[str, int, int]], winds: Mapping[str, Floats]
+) -> dict[str, tuple[str, int]]:
+    """Each excerpt's clock and the hour of it the excerpt begins at.
+
+    ``placed`` holds each excerpt's farm, its calendar among the farm's and its hour on it.
+    Calendars of different farms whose excerpts' winds agree lie on one clock, counted from the
+    first of them by farm and number, so that farm's excerpts keep their hours. A clock is
+    named by the farms on it and its number among the clocks of those farms.
+
+    Raises:
+        ValueError: If the excerpts between two calendars, or two paths between calendars, give
+            hours further apart than ``CLOCK_TOLERANCE``.
+    """
+    # In the farms' order, so a pair of calendars is always named from the earlier farm's.
+    names = sorted(placed, key=lambda name: (placed[name][0], name))
+    found: dict[tuple[tuple[str, int], tuple[str, int]], list[int]] = {}
+    for at, a in enumerate(names):
+        for b in names[at + 1 :]:
+            (farm_a, calendar_a, offset_a), (farm_b, calendar_b, offset_b) = placed[a], placed[b]
+            if farm_a == farm_b or (lag := lag_between(winds[a], winds[b])) is None:
+                continue
+            # The hour of the first's calendar at which the second's begins.
+            found.setdefault(((farm_a, calendar_a), (farm_b, calendar_b)), []).append(
+                offset_a + lag[0] - offset_b
+            )
+    links = {pair: shift_between(shifts) for pair, shifts in found.items()}
+    begins = walked(
+        sorted({(farm, calendar) for farm, calendar, _ in placed.values()}),
+        links,
+        lambda one, other, shift, between: (
+            f"calendar {other[1]} of farm {other[0]} begins {shift} hours after calendar "
+            f"{one[1]} of farm {one[0]} by their excerpts, {between} by the farms between them"
+        ),
+        apart=CLOCK_TOLERANCE,
+    )
+    farms: dict[tuple[str, int], str] = {}
+    for calendar, (root, _) in sorted(begins.items()):
+        farms[root] = "+".join(sorted({*farms.get(root, "").split("+"), calendar[0]} - {""}))
+    numbered: dict[tuple[str, int], str] = {}
+    for root in sorted(farms):
+        number = sum(farms[other] == farms[root] for other in numbered)
+        numbered[root] = f"{farms[root]}/{number}"
+    return {
+        name: (numbered[begins[farm, calendar][0]], begins[farm, calendar][1] + offset)
+        for name, (farm, calendar, offset) in placed.items()
+    }
+
+
 def segment_starts(offset: int, fitted: int, first: int = 0) -> list[int]:
-    """The first hours of the calendar's segments that lie whole in the hours read of a year.
+    """The first hours of the clock's segments that lie whole in the hours read of a year.
 
     ``first`` is the earliest hour a segment may begin at, so a model's stretch lies before it.
     """
@@ -455,8 +571,8 @@ class Year:
         label: The excerpt's name.
         farm: Its farm.
         turbine: Its turbine, the unit a lead is read over.
-        calendar: Which of the farm's calendars it lies on.
-        offset: The hour of that calendar it begins at.
+        clock: The clock it lies on, shared with every excerpt in its weather.
+        offset: The hour of that clock it begins at.
         starts: The first hour of each segment read.
         temperatures: The temperatures a rise is laid into.
         spreads: Per such temperature, what a rise of size one comes to.
@@ -467,7 +583,7 @@ class Year:
     label: str
     farm: str
     turbine: int
-    calendar: int
+    clock: str
     offset: int
     starts: tuple[int, ...]
     temperatures: tuple[int, ...]
@@ -479,9 +595,9 @@ class Year:
         return f"{self.farm}-{self.turbine}"
 
     def occasion(self, start: int) -> str:
-        """The calendar's month a segment lies in, by its middle hour."""
+        """The clock's month a segment lies in, by its middle hour."""
         month = (self.offset + start + SEGMENT // 2) // SEGMENT
-        return f"{self.farm}/{self.calendar}/{month}"
+        return f"{self.clock}/{month}"
 
 
 @dataclass(frozen=True)
@@ -492,7 +608,7 @@ class Turn:
         label: The excerpt.
         unit: Its turbine.
         farm: Its farm.
-        occasion: The calendar's month.
+        occasion: The clock's month, which every turbine on the clock shares.
         temperature: The temperature the rises are laid into.
         start: The segment's first hour.
         lifts: Per model, the segment's mean lift.
@@ -578,9 +694,9 @@ def over_turbines(values: Sequence[tuple[str, str, float]]) -> float:
 
 
 def spanning(occasion: str, months: int) -> str:
-    """The occasion of so many of a calendar's months that a month lies in."""
-    calendar, _, month = occasion.rpartition("/")
-    return f"{calendar}/{int(month) // months}"
+    """The occasion of so many of a clock's months that a month lies in."""
+    clock, _, month = occasion.rpartition("/")
+    return f"{clock}/{int(month) // months}"
 
 
 def crossed(
@@ -588,7 +704,8 @@ def crossed(
 ) -> list[CrossedUnits]:
     """A model's lift over ``share`` of another's, as cells of a turbine on an occasion.
 
-    A group is a farm, and an occasion ``months`` of its calendar's months. A cell is the mean
+    A group is a farm, and an occasion ``months`` of its clock's months, which the turbines
+    of another farm on that clock share. A cell is the mean
     over the turns of its turbine and occasion, each excerpt and temperature weighing alike, of
     the other's lift less the model's: a lead lies below nought, as a reading on crossed units
     takes it.
@@ -817,25 +934,65 @@ def gates(
     return checks
 
 
+def error_checks(
+    years: Sequence[Year], model: str, control: str, band: tuple[float, float] | None
+) -> list[dict[str, object]]:
+    """Per farm, a model's error over its years beside the trees', held to a band if one is named.
+
+    The error is the summed distance of a residual from its temperature's median, over the
+    hours the model, its control and the trees all answer and the temperatures a rise is laid
+    into, so a model's constant offset does not count against it. It says whether the answers
+    are those of the model declared, before anything is judged: a model far outside the band
+    it was declared in is answered wrongly, whatever its lift.
+    """
+    summed: dict[str, list[float]] = {}
+    for year in years:
+        held = shared([year.residuals[name] for name in (model, control, TREES)])
+        columns = list(year.temperatures)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            errors = [
+                float(np.nansum(np.abs(part[:, columns] - np.nanmedian(part[:, columns], axis=0))))
+                for part in (held[0], held[2])
+            ]
+        of_farm = summed.setdefault(year.farm, [0.0, 0.0])
+        of_farm[0] += errors[0]
+        of_farm[1] += errors[1]
+    checks: list[dict[str, object]] = []
+    for farm, (own, trees) in sorted(summed.items()):
+        ratio = own / trees if trees > 0.0 else float("nan")
+        checks.append(
+            {
+                "model": model,
+                "check": ERROR_BESIDE,
+                "farm": farm,
+                "days": "",
+                "read": "",
+                "value": round(ratio, 4),
+                "bound": "" if band is None else f"{band[0]:g} to {band[1]:g}",
+                "passed": bool(band is None or band[0] <= ratio <= band[1]),
+            }
+        )
+    return checks
+
+
 def spreads_of(groups: Sequence[CrossedUnits]) -> tuple[float, float, float]:
-    """How far a lead's cells spread between turbines, between a farm's months and beyond both.
+    """How far a lead's cells spread between turbines, between a clock's months and beyond both.
 
     The months held by two turbines or more are fitted as a turbine's level and a month's; what
-    is left over is the cells' own spread. A month's spread is its levels' within a farm less
+    is left over is the cells' own spread. A month's spread is its levels' within a clock less
     what the cells' own puts into them, and a turbine's is its means' over every month it is
     read in less what the months and the cells put into those.
     """
     cells = [
-        (group.group, str(cell.unit), cell.occasion, -cell.sums[0])
-        for group in groups
-        for cell in group.cells
+        (str(cell.unit), cell.occasion, -cell.sums[0]) for group in groups for cell in group.cells
     ]
-    held = {occasion: sum(o == occasion for _, _, o, _ in cells) for _, _, occasion, _ in cells}
-    paired = [cell for cell in cells if held[cell[2]] >= 2]
-    units = sorted({unit for _, unit, _, _ in paired})
-    months = sorted({occasion for _, _, occasion, _ in paired})
+    held = {occasion: sum(o == occasion for _, o, _ in cells) for _, occasion, _ in cells}
+    paired = [cell for cell in cells if held[cell[1]] >= 2]
+    units = sorted({unit for unit, _, _ in paired})
+    months = sorted({occasion for _, occasion, _ in paired})
     design = np.zeros((len(paired), len(units) + len(months)))
-    for row, (_, unit, occasion, _) in enumerate(paired):
+    for row, (unit, occasion, _) in enumerate(paired):
         design[row, units.index(unit)] = 1.0
         design[row, len(units) + months.index(occasion)] = 1.0
     values = np.asarray([value for *_, value in paired])
@@ -843,22 +1000,21 @@ def spreads_of(groups: Sequence[CrossedUnits]) -> tuple[float, float, float]:
     left = values - design @ fitted
     freedom = len(paired) - int(rank)
     own = float(left @ left / freedom) if freedom > 0 else 0.0
-    farm_of = {occasion: farm for farm, _, occasion, _ in paired}
     levels: dict[str, list[tuple[float, int]]] = {}
     for at, occasion in enumerate(months):
-        levels.setdefault(farm_of[occasion], []).append(
+        levels.setdefault(occasion.rpartition("/")[0], []).append(
             (float(fitted[len(units) + at]), held[occasion])
         )
     between, noise, count = 0.0, 0.0, 0
-    for of_farm in levels.values():
-        if len(of_farm) < 2:
+    for of_clock in levels.values():
+        if len(of_clock) < 2:
             continue
-        between += float(np.var([level for level, _ in of_farm], ddof=1)) * len(of_farm)
-        noise += sum(own / turbines for _, turbines in of_farm)
-        count += len(of_farm)
+        between += float(np.var([level for level, _ in of_clock], ddof=1)) * len(of_clock)
+        noise += sum(own / turbines for _, turbines in of_clock)
+        count += len(of_clock)
     month = max(between / count - noise / count, 0.0) if count else 0.0
-    every = sorted({unit for _, unit, _, _ in cells})
-    read = {unit: [value for _, u, _, value in cells if u == unit] for unit in every}
+    every = sorted({unit for unit, _, _ in cells})
+    read = {unit: [value for u, _, value in cells if u == unit] for unit in every}
     means = [float(np.mean(of_unit)) for of_unit in read.values()]
     within = float(np.mean([(month + own) / len(of_unit) for of_unit in read.values()]))
     turbine = max(float(np.var(means, ddof=1)) - within, 0.0) if len(means) > 1 else 0.0
@@ -866,9 +1022,9 @@ def spreads_of(groups: Sequence[CrossedUnits]) -> tuple[float, float, float]:
 
 
 def month_before(occasion: str) -> str:
-    """The calendar's month before a month, as the months are named."""
-    calendar, _, month = occasion.rpartition("/")
-    return f"{calendar}/{int(month) - 1}"
+    """The clock's month before a month, as the months are named."""
+    clock, _, month = occasion.rpartition("/")
+    return f"{clock}/{int(month) - 1}"
 
 
 def confirmed_share(
@@ -885,10 +1041,10 @@ def confirmed_share(
 ) -> float:
     """How often a lead of a known size is confirmed on turbines and months laid out as these.
 
-    Each simulated reading draws a level for every turbine, one for every month of a farm and
+    Each simulated reading draws a level for every turbine, one for every month of a clock and
     one for every cell, about the lead planted, with the spreads given, and is read as a real
     one is, by occasions of ``months`` months. A month's level takes ``carry`` of the level of
-    the month before it, where the calendar holds one, and keeps its spread. A lead of nought
+    the month before it, where the clock holds one, and keeps its spread. A lead of nought
     shows how often the level is exceeded where nothing is there.
     """
     unit_spread, month_spread, cell_spread = spreads
@@ -896,7 +1052,7 @@ def confirmed_share(
         (group.group, str(cell.unit), cell.occasion) for group in groups for cell in group.cells
     ]
     units = sorted({unit for _, unit, _ in layout})
-    # In the calendar's order, so the month before a month is drawn before it.
+    # In the clock's order, so the month before a month is drawn before it.
     in_order = sorted(
         {occasion for _, _, occasion in layout},
         key=lambda name: (name.rpartition("/")[0], int(name.rpartition("/")[2])),
@@ -1093,7 +1249,7 @@ def year_of(
         label=label,
         farm=row["farm"],
         turbine=int(row["turbine"]),
-        calendar=int(row["calendar"]),
+        clock=row["clock"],
         offset=int(row["offset"]),
         starts=tuple(starts),
         temperatures=tuple(temperatures),
@@ -1108,16 +1264,20 @@ def sibling_hours(own: Excerpt, hours: Hours, faults: Sequence[Excerpt]) -> Bool
     """Per hour, whether the fitted year holds a row of a fault's lead-up in another excerpt.
 
     A row is the same row when every average it holds is, whatever its stamp: the benchmark's
-    excerpts of one turbine overlap, shifted by whole years.
+    excerpts of one turbine overlap, shifted by whole years. A sensor either excerpt holds no
+    reading of is left out of the match: the reader keeps none of a sensor that failed for good
+    in an excerpt's own fitted year, and two excerpts of a turbine can differ in that.
     """
-    inside = {
-        row.tobytes()
-        for fault in faults
-        for row in fault.values[
-            (fault.ids >= fault.event.first_row) & (fault.ids <= fault.event.last_row)
-        ]
-    }
-    matched = np.asarray([row.tobytes() in inside for row in own.values], dtype=np.bool_)
+    kept = ~np.isnan(own.values).all(axis=0)
+    matched = np.zeros(len(own.values), dtype=np.bool_)
+    for fault in faults:
+        both = kept & ~np.isnan(fault.values).all(axis=0)
+        if not both.any():
+            continue
+        inside = {row.tobytes() for row in fault.values[fault.in_event][:, both]}
+        matched |= np.asarray(
+            [row.tobytes() in inside for row in own.values[:, both]], dtype=np.bool_
+        )
     matched &= own.fitted & ~np.isnan(own.values).all(axis=1)
     held: Bools = np.bincount(hours.of_row, weights=matched, minlength=hours.count) > 0
     return held
@@ -1160,17 +1320,25 @@ def fleet_table(
     Their fitted hours whose conditions are whole and in which a temperature is scored, each
     once, as two excerpts of a turbine can hold the same year; of those at most ``rows``, the
     ones the seed ranks first for the excerpt, in the order they were read. A row is ranked by
-    its place among them, so the draw is that of these excerpts in this order.
+    its place among them, so the draw is that of these excerpts in this order. An hour is the
+    same hour whatever a temperature one of the excerpts holds no hour of reads in it: two
+    excerpts of a turbine can differ in a sensor that failed for good. Of an hour held twice
+    the one with the most temperatures is kept, the one read first among equals, where it
+    was read.
     """
     width = features[0].shape[1]
-    table = np.ascontiguousarray(
-        np.column_stack([np.concatenate(features), np.concatenate(targets)])
-    )
+    table = np.column_stack([np.concatenate(features), np.concatenate(targets)])
     held = np.isfinite(table[:, :width]).all(axis=1) & np.isfinite(table[:, width:]).any(axis=1)
     table = table[held]
+    compared = np.ones(table.shape[1], dtype=np.bool_)
+    for of_excerpt in targets:
+        if len(of_excerpt):
+            compared[width:] &= ~np.isnan(of_excerpt).all(axis=0)
     # Rows alike to the last bit, a missing temperature for a missing one.
-    as_bytes = table.view(np.dtype((np.void, table.dtype.itemsize * table.shape[1]))).ravel()
-    table = table[np.sort(np.unique(as_bytes, return_index=True)[1])]
+    keys = np.ascontiguousarray(table[:, compared])
+    as_bytes = keys.view(np.dtype((np.void, keys.dtype.itemsize * keys.shape[1]))).ravel()
+    fullest = np.argsort(-np.isfinite(table[:, width:]).sum(axis=1), kind="stable")
+    table = table[np.sort(fullest[np.unique(as_bytes[fullest], return_index=True)[1]])]
     if len(table) > rows:
         ranked = sorted(range(len(table)), key=lambda at: seeded_rank(seed, "table", label, at))
         table = table[np.sort(ranked[:rows])]
@@ -1224,42 +1392,34 @@ def tabled(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads t
 
 
 def planned(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads the benchmark
-    """The excerpts labelled without a fault, each on its farm's calendar."""
+    """The excerpts labelled without a fault, each on the clock of its weather."""
     quiet = [event for event in read_events(arguments.root) if event.ranked and not event.anomaly]
-    hours = {
-        f"{event.farm}-{event.event}": np.load(
-            arguments.trees / f"hourly-{event.farm}-{event.event}.npz"
-        )
-        for event in quiet
-    }
+    events = {f"{event.farm}-{event.event}": event for event in quiet}
+    hours = {label: np.load(arguments.trees / f"hourly-{label}.npz") for label in events}
+    winds = {label: held["context"][:, held["targets"].shape[1]] for label, held in hours.items()}
+    placed = calendars_of(winds, {label: event.farm for label, event in events.items()})
+    clocks = clocks_of(placed, winds)
     rows: list[dict[str, object]] = []
-    for farm in sorted({event.farm for event in quiet}):
-        winds = {
-            label: held["context"][:, held["targets"].shape[1]]
-            for label, held in hours.items()
-            if label.startswith(f"{farm}-")
-        }
-        placed = calendar_offsets(winds)
-        for event in quiet:
-            label = f"{event.farm}-{event.event}"
-            if event.farm != farm:
-                continue
-            calendar, offset = placed[label]
-            fitted = int(hours[label]["fitted"])
-            rows.append(
-                {
-                    "label": label,
-                    "farm": farm,
-                    "turbine": event.turbine,
-                    "calendar": calendar,
-                    "offset": offset,
-                    "fitted": fitted,
-                    "starts": " ".join(
-                        str(start) for start in segment_starts(offset, fitted, first=STRETCH_FIRST)
-                    ),
-                }
-            )
-        print(f"{farm}: {len(winds)} excerpts on {len({c for c, _ in placed.values()})} calendars")
+    for label, event in events.items():
+        clock, offset = clocks[label]
+        fitted = int(hours[label]["fitted"])
+        rows.append(
+            {
+                "label": label,
+                "farm": event.farm,
+                "turbine": event.turbine,
+                "clock": clock,
+                "offset": offset,
+                "fitted": fitted,
+                "starts": " ".join(
+                    str(start) for start in segment_starts(offset, fitted, first=STRETCH_FIRST)
+                ),
+            }
+        )
+    for clock in sorted({clock for clock, _ in clocks.values()}):
+        held = [label for label, (other, _) in clocks.items() if other == clock]
+        calendars = {placed[label][:2] for label in held}
+        print(f"{clock}: {len(held)} excerpts of {len(calendars)} calendars")
     arguments.out.mkdir(parents=True, exist_ok=True)
     written(arguments.out / "years.csv", rows)
 
@@ -1308,8 +1468,32 @@ def laid_out(
         (model, control): [t for year in years for t in turns_of(year, (model, control, TREES))]
         for model, control in pairs
     }
-    checks = [check for pair, own in turns.items() for check in gates(own, *pair, alone)]
+    bands = dict(error_band(spec) for spec in arguments.error)
+    if unknown := set(bands) - {model for model, _ in pairs}:
+        raise SystemExit(f"an error band names {sorted(unknown)[0]}, which is not read")
+    checks = [
+        check
+        for pair, own in turns.items()
+        for check in (*gates(own, *pair, alone), *error_checks(years, *pair, bands.get(pair[0])))
+    ]
     return turns, checks
+
+
+def error_band(spec: str) -> tuple[str, tuple[float, float]]:
+    """A model's name and the band its error beside the trees is held to, from ``NAME=LOW:HIGH``.
+
+    Raises:
+        SystemExit: If the band is not two numbers in order.
+    """
+    name, _, band = spec.partition("=")
+    low, _, high = band.partition(":")
+    try:
+        ends = float(low), float(high)
+    except ValueError:
+        raise SystemExit(f"{spec} names no band of an error: MODEL=LOW:HIGH") from None
+    if not name or not ends[0] < ends[1]:
+        raise SystemExit(f"{spec} names no band of an error: MODEL=LOW:HIGH")
+    return name, ends
 
 
 def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads files
@@ -1350,6 +1534,7 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
             {"input": "compare", "value": " ".join(arguments.compare)},
             {"input": "answers", "value": " ".join(arguments.answers)},
             {"input": "tables", "value": str(arguments.tables or "")},
+            {"input": "error bands", "value": " ".join(arguments.error)},
             {"input": "the trees' hours and answers", "value": of_trees.hexdigest()},
         ]
         + [
@@ -1486,6 +1671,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     source.add_argument("--trial", action="store_true", help="the checks alone, nothing judged")
     read.add_argument("--resamples", type=int, default=RESAMPLES)
     read.add_argument("--power", type=int, default=0, metavar="DRAWS")
+    read.add_argument(
+        "--error",
+        action="append",
+        default=[],
+        metavar="MODEL=LOW:HIGH",
+        help="the band a model's error beside the trees is held to",
+    )
     arguments = parser.parse_args(argv)
     if arguments.command == "read" and not arguments.trial and not arguments.commit:
         parser.error("a reading that judges needs the declaration's --commit")
