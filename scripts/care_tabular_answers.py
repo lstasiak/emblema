@@ -14,7 +14,7 @@ The model is not a dependency of this package, so this runs in its own environme
     ... answer --hourly DIR --tables DIR --plan DIR --weights DIR --out DIR \\
         [--event FARM NUMBER]... [--trial] [--device mps] [--estimators 1]
     uv run scripts/care_tabular_answers.py answer \\
-        --model ridge_table | ridge-outside | ridge-unclipped | ridge-two | trees-small \\
+        --model ridge_table | ridge-outside | trees-small \\
         --hourly DIR --tables DIR --plan DIR --out DIR [--event FARM NUMBER]... [--trial]
 
 ``fetch`` downloads the weights of TabPFN v2's regressor once. ``--model ridge_table`` puts a
@@ -29,10 +29,8 @@ same from the same. Built with PriorLabs-TabPFN.
 Handed instead the tables ``care_known_truth_turns.py stretches`` writes, the model stands in
 the seat of a turbine's own first hours: each 30-day segment is answered from the rows of the
 turbine's own stretch that ends a week before it, the rows the reading's ridge of that stretch
-is fitted on. ``--model ridge-outside``, ``ridge-unclipped``, ``ridge-two`` and ``trees-small``
-put the cheaper models of a stretch in the same seat by the same path (``OF_STRETCH``), in the
-project's environment. The file then says the segments it answers and its form is the model
-with the stretch's hours, as ``tabpfn-v2_168``.
+is fitted on. ``--model ridge-outside`` and ``trees-small`` put that ridge and small trees in
+the same seat by the same path, in the project's environment.
 """
 
 from __future__ import annotations
@@ -70,10 +68,8 @@ Fit = Callable[[Floats, Floats], Callable[[Floats], Floats]]
 FORM = "tabpfn-v2"
 CONTROL = "ridge_table"
 # The cheaper models of a turbine's own stretch, read beside the tabular one on the same rows: the
-# reading's ridge by this path, which must read as the reading's own does; the ridge answering
-# beyond the stretch's span unclipped; a ridge on the power and the temperature outside alone;
-# and small trees.
-OF_STRETCH = ("ridge-outside", "ridge-unclipped", "ridge-two", "trees-small")
+# reading's ridge by this path, which must read as the reading's own does, and small trees.
+OF_STRETCH = ("ridge-outside", "trees-small")
 # The fewest rows of its table a temperature must be scored in to be answered.
 LEAST_ROWS = 12
 WEIGHTS = "tabpfn-v2-regressor.ckpt"
@@ -186,7 +182,7 @@ def write_answers(
         print(f"{label}: answered in {time.monotonic() - started:.0f} s", flush=True)
 
 
-def tabpfn_fit(weights: Path, device: str, estimators: int = ESTIMATORS) -> Fit:  # pragma: no cover
+def tabpfn_fit(weights: Path, device: str, estimators: int) -> Fit:  # pragma: no cover
     """TabPFN v2's regressor, its mean answer, from weights kept on disk."""
     from tabpfn import TabPFNRegressor  # ty: ignore[unresolved-import]
 
@@ -206,22 +202,11 @@ def tabpfn_fit(weights: Path, device: str, estimators: int = ESTIMATORS) -> Fit:
     return fit
 
 
-def ridge(rows: Floats, values: Floats) -> Callable[[Floats], Floats]:  # pragma: no cover
+def ridge(rows: Floats, values: Floats) -> Callable[[Floats], Floats]:
     """The reading's ridge: rows standardised, its penalty chosen on halves of them."""
     from scripts.care_normal_behaviour_scores import ridge_fit
 
     return ridge_fit(rows, values, 0)
-
-
-def on_columns(fit: Fit, columns: Sequence[int]) -> Fit:
-    """A model handed only some of the inputs, in fitting and in answering alike."""
-    kept = list(columns)
-
-    def narrowed(rows: Floats, values: Floats) -> Callable[[Floats], Floats]:
-        answer = fit(rows[:, kept], values)
-        return lambda new: answer(new[:, kept])
-
-    return narrowed
 
 
 def small_trees() -> Fit:  # pragma: no cover - needs XGBoost
@@ -238,27 +223,7 @@ def small_trees() -> Fit:  # pragma: no cover - needs XGBoost
     return lambda rows, values: trees(rows, values, 1)
 
 
-def stretch_fit(model: str) -> Fit:
-    """One of the cheaper models of a stretch, by its name; they run in the project's environment.
-
-    Raises:
-        ValueError: If the name is none of theirs.
-    """
-    from scripts.care_excerpts import OUTSIDE, POWER
-    from scripts.care_normal_behaviour_scores import ridge_fit
-
-    if model == "ridge-outside":
-        return lambda rows, values: ridge_fit(rows, values, 0)
-    if model == "ridge-unclipped":
-        return lambda rows, values: ridge_fit(rows, values, 0, clipped=False)
-    if model == "ridge-two":
-        return on_columns(lambda rows, values: ridge_fit(rows, values, 0), (POWER, OUTSIDE))
-    if model == "trees-small":
-        return small_trees()  # pragma: no cover - needs XGBoost
-    raise ValueError(f"{model} is no model of a stretch")
-
-
-def runtime_of(weights: Path, device: str, estimators: int = ESTIMATORS) -> str:  # pragma: no cover
+def runtime_of(weights: Path, device: str, estimators: int) -> str:  # pragma: no cover
     """The library, the weights by the start of their digest, the device and the estimators."""
     from importlib.metadata import version
 
@@ -292,7 +257,7 @@ def answered(arguments: argparse.Namespace) -> None:  # pragma: no cover - needs
         fit = tabpfn_fit(arguments.weights, arguments.device, arguments.estimators)
         runtime = runtime_of(arguments.weights, arguments.device, arguments.estimators)
     else:
-        fit = ridge if arguments.model == CONTROL else stretch_fit(arguments.model)
+        fit = small_trees() if arguments.model == "trees-small" else ridge
     write_answers(
         rows,
         arguments.hourly,

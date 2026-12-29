@@ -164,14 +164,8 @@ def folds_of(hours: int) -> Ints:
     return dealt
 
 
-def ridge_fit(
-    rows: Floats, targets: Floats, seed: int, *, clipped: bool = True
-) -> Callable[[Floats], Floats]:
-    """A ridge on the standardised rows, its penalty the one each half answers the other best by.
-
-    ``clipped``, it answers a row beyond the span of those it was fitted on as the span's end;
-    otherwise the line runs on.
-    """
+def ridge_fit(rows: Floats, targets: Floats, seed: int) -> Callable[[Floats], Floats]:
+    """A ridge on the standardised rows, its penalty the one each half answers the other best by."""
     centre, spread = rows.mean(axis=0), rows.std(axis=0)
     spread = np.where(spread > 0.0, spread, 1.0)
     ridge = Ridge.fitted((rows - centre) / spread, targets)
@@ -179,10 +173,8 @@ def ridge_fit(
     def answer(new: Floats) -> Floats:
         if ridge is None:
             return np.full(len(new), np.nan)
-        scaled = (new - centre) / spread
-        if clipped:
-            scaled = np.clip(scaled, ridge.low, ridge.high)
-        answers: Floats = scaled @ ridge.weights + ridge.intercept
+        clipped = np.clip((new - centre) / spread, ridge.low, ridge.high)
+        answers: Floats = clipped @ ridge.weights + ridge.intercept
         return answers
 
     return answer

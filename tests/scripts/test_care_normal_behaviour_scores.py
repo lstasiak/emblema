@@ -207,22 +207,6 @@ def test_a_ridge_answers_a_temperature_that_follows_the_power() -> None:
     assert explained(answers_of(read, 1, ridge_fit, seed=1), read.targets[:, 1], FITTED) < 0.05
 
 
-def test_a_ridge_answers_a_row_beyond_its_rows_span_as_the_spans_end_unless_unclipped() -> None:
-    draws = np.random.default_rng(0)
-    rows = draws.uniform(0.0, 1.0, size=(200, 2))
-    targets = 20.0 + 10.0 * rows[:, 0] + draws.normal(scale=0.01, size=200)
-    beyond = np.array([[2.0, 0.5]])
-    at_the_end = np.array([[rows[:, 0].max(), 0.5]])
-
-    clipped = ridge_fit(rows, targets, 0)
-    unclipped = ridge_fit(rows, targets, 0, clipped=False)
-
-    assert clipped(beyond)[0] == pytest.approx(clipped(at_the_end)[0])
-    assert unclipped(beyond)[0] == pytest.approx(40.0, abs=0.5)
-    # Inside the span the two are one model.
-    assert np.array_equal(clipped(rows), unclipped(rows))
-
-
 def test_a_deviation_is_measured_in_the_fitted_hours_residuals() -> None:
     values = np.r_[np.tile([9.0, 11.0], 50), 20.0]
     answers = np.full(101, 10.0)

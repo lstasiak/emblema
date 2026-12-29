@@ -65,8 +65,8 @@ from scripts.care_known_truth_turns import (
     write_tables,
     year_of,
 )
-from scripts.care_normal_behaviour_scores import ridge_fit, scale_of
-from scripts.care_tabular_answers import write_answers
+from scripts.care_normal_behaviour_scores import scale_of
+from scripts.care_tabular_answers import ridge, write_answers
 from tests.scripts.test_care_excerpts import excerpt
 
 YEAR = 8760
@@ -1420,7 +1420,7 @@ def test_a_ridge_from_outside_on_the_table_of_stretches_reads_as_the_readings_ow
         trees,
         weeks,
         out,
-        lambda fitted, values: ridge_fit(fitted, values, 0),
+        ridge,
         source=(COMMIT, False),
         form="ridge-outside",
     )

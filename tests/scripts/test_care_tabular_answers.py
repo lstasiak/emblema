@@ -9,14 +9,11 @@ import pytest
 from numpy.typing import NDArray
 
 from scripts.care_chronos2_answers import GAP, SEGMENT, Provenance
-from scripts.care_normal_behaviour_scores import ridge_fit
 from scripts.care_tabular_answers import (
     CONTROL,
     FORM,
     LEAST_ROWS,
-    on_columns,
     stretch_answers,
-    stretch_fit,
     write_answers,
     year_answers,
 )
@@ -264,41 +261,3 @@ def test_a_model_of_a_stretch_says_its_segments_and_is_named_with_the_stretchs_h
         write_answers(rows, tmp_path, tmp_path / "weeks", out, Lines(), source=SOURCE, form=CONTROL)
     with pytest.raises(SystemExit, match="trees-small is no model of the farm's other turbines"):
         write_answers(rows, tmp_path, tmp_path, out, Lines(), source=SOURCE, form="trees-small")
-
-
-def test_a_model_on_some_of_the_inputs_is_handed_only_those() -> None:
-    features, values, hours, _ = table_and_hours()
-    model = Lines()
-
-    answer = on_columns(model, (2, 0))(features, values[:, 0])
-
-    assert model.fitted == [(500, 2)]
-    plain = Lines()(features[:, [2, 0]], values[:, 0])
-    assert np.array_equal(answer(hours), plain(hours[:, [2, 0]]))
-
-
-def test_the_cheaper_models_of_a_stretch_are_the_ridge_as_read_unclipped_and_on_two_inputs() -> (
-    None
-):
-    draws = np.random.default_rng(0)
-    rows = draws.uniform(0.0, 1.0, size=(300, 6))
-    # A temperature that follows the wind's speed alone, which a ridge on the power and the
-    # temperature outside is not handed.
-    values = 20.0 + 10.0 * rows[:, 0] + draws.normal(scale=0.01, size=300)
-    beyond = np.full((1, 6), 0.5)
-    beyond[0, 0] = 2.0
-
-    outside = stretch_fit("ridge-outside")(rows, values)
-    unclipped = stretch_fit("ridge-unclipped")(rows, values)
-    two = stretch_fit("ridge-two")(rows, values)
-
-    assert np.array_equal(outside(rows), ridge_fit(rows, values, 0)(rows))
-    assert outside(beyond)[0] < 31.0
-    assert unclipped(beyond)[0] == pytest.approx(40.0, abs=0.5)
-    assert np.abs(outside(rows) - values).mean() < 0.05
-    assert np.abs(two(rows) - values).mean() > 2.0
-    moved = rows.copy()
-    moved[:, [0, 2, 3, 5]] += 1.0
-    assert np.array_equal(two(moved), two(rows))
-    with pytest.raises(ValueError, match="forest is no model of a stretch"):
-        stretch_fit("forest")
