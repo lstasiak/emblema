@@ -22,6 +22,8 @@ and the months they share.
         --trees DIR --out DIR
     uv run scripts/care_known_truth_turns.py tables --root data/raw/care/CARE_To_Compare \\
         --trees DIR --plan DIR --out DIR [--rows 10000] [--seed 1]
+    uv run scripts/care_known_truth_turns.py stretches --trees DIR --plan DIR --out DIR \\
+        --length HOURS
     uv run scripts/care_known_truth_turns.py read --trees DIR --plan DIR --out DIR \\
         --compare MODEL:CONTROL... [--answers NAME=DIR[:KEY]...] (--commit SHA | --trial) \\
         [--tables DIR] [--power DRAWS] [--resamples 10000] [--error MODEL=LOW:HIGH]...
@@ -46,11 +48,15 @@ what it read and at which commit.
 ``tables`` writes, per planned excerpt, the hours of the farm's other turbines a model in the
 trees' seat is handed (``table-<farm>-<event>.npz``: at most so many rows of ``features`` and the
 temperatures' ``values`` in them, with the most rows asked and the seed that drew them).
+``stretches`` writes the table of a model in the seat of the turbine's own first hours: per
+segment, the hours of the stretch before it that the stretch's ridge is fitted on and the
+segment's hours it answers (``stretch_rows``), so a model from outside reads the same rows.
 
 A model is the trees (``trees_fleet``), a stretch's ridge or median (``ridge_<hours>``,
 ``median_<hours>``), the trees measured from their level over a stretch
 (``trees_stretch_<hours>``), or answers in a directory named with ``--answers``,
-``answers-<farm>-<event>.npz``, held to what they say they were answered from (``Answers``).
+``answers-<farm>-<event>.npz``, held to what they say they were answered from (``Answers``); a
+name given with ``--answers`` that ends in a stretch's hours must say its segments.
 """
 
 from __future__ import annotations
@@ -59,6 +65,7 @@ import argparse
 import hashlib
 import io
 import itertools
+import re
 import sys
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -116,6 +123,7 @@ from scripts.care_excerpts import (  # noqa: E402
     read_excerpt,
 )
 from scripts.care_normal_behaviour_scores import others_of, ridge_fit, scale_of  # noqa: E402
+from scripts.cold_start_cells import ROWS_PER_FEATURE  # noqa: E402
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
@@ -504,41 +512,66 @@ def lift_of(nulls: Floats, risen: Floats) -> Floats:
     return mean_of_read(np.stack(by_length, axis=1))
 
 
+def stretch_rows(
+    features: Floats, targets: Floats, starts: Sequence[int], length: int, held: Bools
+) -> tuple[Bools, Bools, Bools]:
+    """What a model of a stretch is handed for each segment, and the hours it answers.
+
+    A segment's stretch is the ``length`` hours that end a week before it. A temperature is
+    answered where enough of them are known, as a forecaster handed the stretch answers it,
+    from the stretch's hours no stop holds: those are the hours a model is read at, and every
+    model is handed the rotor's speed that says which they are. A model of the conditions is
+    fitted on those of them whose conditions are whole, and only where they are as many as
+    the ridge needs, so every such model answers the same temperatures from the same rows.
+
+    Returns:
+        ``level`` and ``rows``, both ``[segments, length, temperatures]``: the stretch's hours
+        a temperature's level is taken over, and those a model of the conditions is fitted on;
+        and ``read``, ``[segments, SEGMENT]``, the segment's hours such a model answers.
+    """
+    whole = np.isfinite(features).all(axis=1)
+    level = np.zeros((len(starts), length, targets.shape[1]), dtype=np.bool_)
+    rows = np.zeros(level.shape, dtype=np.bool_)
+    read = np.zeros((len(starts), SEGMENT), dtype=np.bool_)
+    for at, start in enumerate(starts):
+        end = start - GAP
+        if end - length < 0:
+            continue
+        stretch = slice(end - length, end)
+        known = np.isfinite(targets[stretch])
+        enough = known.sum(axis=0) >= least_known(length)
+        level[at] = known & ~held[stretch, None] & enough
+        fitted = level[at] & whole[stretch, None]
+        rows[at] = fitted & (fitted.sum(axis=0) >= ROWS_PER_FEATURE * features.shape[1])
+        read[at] = whole[start : start + SEGMENT]
+    return level, rows, read
+
+
 def stretch_models(
     features: Floats, targets: Floats, starts: Sequence[int], length: int, held: Bools
 ) -> tuple[Floats, Floats]:
     """What a stretch alone says of each segment's hours: its median, and a ridge fitted on it.
 
-    Both ``[hours, temperatures]``, missing outside the segments. A segment's stretch is the
-    ``length`` hours that end a week before it, and a temperature is answered where enough of
-    them are known, as a forecaster handed the stretch answers it. Both are fitted on the
-    stretch's hours no stop holds: those are the hours a model is read at, and every model is
-    handed the rotor's speed that says which they are. The ridge reads what the trees read,
-    the conditions and the loads before the hour: the cheapest model of a stretch. A
-    forecaster's stretch ends up to 23 hours earlier, at the hour of the day of the hour it
-    answers, so these read hours a little nearer the segment than it does.
+    Both ``[hours, temperatures]``, missing outside the segments, on the hours ``stretch_rows``
+    names. The ridge reads what the trees read, the conditions and the loads before the hour:
+    the cheapest model of a stretch. A forecaster's stretch ends up to 23 hours earlier, at the
+    hour of the day of the hour it answers, so these read hours a little nearer the segment
+    than it does.
     """
     median = np.full(targets.shape, np.nan)
     ridge = np.full(targets.shape, np.nan)
-    whole = np.isfinite(features).all(axis=1)
-    for start in starts:
-        end = start - GAP
-        if end - length < 0:
-            continue
-        stretch, segment = slice(end - length, end), slice(start, start + SEGMENT)
-        read = np.arange(start, start + SEGMENT)[whole[segment]]
+    level, rows, read = stretch_rows(features, targets, starts, length, held)
+    for at, start in enumerate(starts):
+        hours = np.arange(start - GAP - length, start - GAP)
+        answered = np.arange(start, start + SEGMENT)[read[at]]
         for t in range(targets.shape[1]):
-            known = np.isfinite(targets[stretch, t])
-            if known.sum() < least_known(length):
-                continue
-            rows = known & ~held[stretch]
-            if not rows.any():
-                continue
-            median[segment, t] = np.median(targets[stretch, t][rows])
-            rows &= whole[stretch]
-            if rows.any():
-                fit = ridge_fit(features[stretch][rows], targets[stretch, t][rows], 0)
-                ridge[read, t] = fit(features[read])
+            if level[at, :, t].any():
+                median[start : start + SEGMENT, t] = np.median(targets[hours[level[at, :, t]], t])
+            if rows[at, :, t].any():
+                handed = hours[rows[at, :, t]]
+                ridge[answered, t] = ridge_fit(features[handed], targets[handed, t], 0)(
+                    features[answered]
+                )
     return median, ridge
 
 
@@ -1166,13 +1199,14 @@ class Answers:
         Raises:
             ValueError: If the file says it was answered from something else, for other
                 segments than the plan's or in another form than the model's name; if a
-                forecaster's form says no segments; or, where a commit is held to, if the file
-                does not say that commit on a clean tree and what it was answered from.
+                forecaster's form, or a model named by a stretch's hours, says no segments; or,
+                where a commit is held to, if the file does not say that commit on a clean
+                tree, its form and what it was answered from.
         """
         held = np.load(self.directory / f"answers-{label}.npz")
         here = f"{label}: the answers in {self.directory}"
         if self.commit:
-            if "commit" not in held or "hourly_sha256" not in held:
+            if any(said not in held for said in ("commit", "hourly_sha256", "form")):
                 raise ValueError(f"{here} do not say what they were answered from and at")
             if str(held["commit"]) != self.commit or bool(held["dirty"]):
                 raise ValueError(f"{here} are of another commit")
@@ -1180,12 +1214,36 @@ class Answers:
             raise ValueError(f"{here} are of other hours or another table")
         if self.name and "form" in held and str(held["form"]) != self.name:
             raise ValueError(f"{here} are {held['form']}'s, not {self.name}'s")
-        framed = self.name.startswith("reference-") or "starts" in held
+        # A name that ends in a stretch's hours is of a model that answers segment by segment.
+        of_stretch = re.fullmatch(r".+_\d+", self.name) is not None
+        framed = self.name.startswith("reference-") or of_stretch or "starts" in held
         if framed and (
             "starts" not in held or [int(start) for start in held["starts"]] != list(starts)
         ):
             raise ValueError(f"{here} are of other segments")
         return np.asarray(held[self.key], dtype=np.float64)
+
+
+def names_these_rows(
+    table: Mapping[str, Any], features: Floats, targets: Floats, held: Bools
+) -> bool:
+    """Whether a table names the rows a model of the excerpt's stretches is handed here.
+
+    A table of the farm's other turbines names none and is taken; one of the excerpt's own
+    stretches must be what ``stretch_rows`` says of its segments and length now, since the
+    reading knows the table only by its digest.
+    """
+    if "rows" not in table:
+        return True
+    starts = [int(start) for start in table["starts"]]
+    _, rows, read = stretch_rows(features, targets, starts, int(table["length"]), held)
+    return np.array_equal(table["rows"], rows) and np.array_equal(table["read"], read)
+
+
+def stopped(hourly: Mapping[str, Any]) -> Bools:
+    """Per hour of an excerpt's hours file, whether a stop holds it or the day before it."""
+    speed = hourly["context"][:, hourly["targets"].shape[1] + ROTOR_SPEED]
+    return holds_stop(stops_of(speed, int(hourly["fitted"])), RECENT)
 
 
 def year_of(
@@ -1206,19 +1264,24 @@ def year_of(
     fault hours alike, and the rises are sized and the temperatures chosen on the hours read.
 
     Raises:
-        ValueError: If a model is neither built here nor named with its answers.
+        ValueError: If a model is neither built here nor named with its answers, or a table
+            of the excerpt's own stretches does not name the rows this reading does.
     """
     label = row["label"]
     hours = (trees / f"hourly-{label}.npz").read_bytes()
     beside = [np.asarray(siblings, dtype=np.bool_).tobytes()]
-    if tables is not None:
-        beside.append((tables / f"table-{label}.npz").read_bytes())
+    table = None if tables is None else (tables / f"table-{label}.npz").read_bytes()
+    if table is not None:
+        beside.append(table)
     digests = [hashlib.sha256(hours + extra).hexdigest() for extra in beside]
     hourly = np.load(io.BytesIO(hours))
     fitted = int(hourly["fitted"])
     targets = np.where(siblings[:, None], np.nan, hourly["targets"])
-    speed = hourly["context"][:, targets.shape[1] + ROTOR_SPEED]
-    held = holds_stop(stops_of(speed, fitted), RECENT)
+    held = stopped(hourly)
+    if table is not None and not names_these_rows(
+        np.load(io.BytesIO(table)), hourly["features"], targets, held
+    ):
+        raise ValueError(f"{label}: the table in {tables} does not name the rows of its stretches")
     fleet = np.where(
         held[:, None], np.nan, targets - np.load(trees / f"answers-{label}.npz")["fleet"]
     )
@@ -1375,6 +1438,59 @@ def write_tables(
         print(f"{label}: {len(features)} rows of {len(held)} excerpts", flush=True)
 
 
+def write_stretches(
+    rows: Sequence[Mapping[str, str]],
+    siblings: Mapping[str, Bools],
+    hourly: Path,
+    out: Path,
+    length: int,
+) -> None:
+    """Each planned excerpt's table of its own stretches: what a model of a stretch is handed.
+
+    ``table-<label>.npz`` holds the stretch's ``length``, the segments' ``starts``, and per
+    segment the stretch's hours a model is fitted on (``rows``, ``[segments, length,
+    temperatures]``) and the segment's hours it answers (``read``), as ``stretch_rows`` names
+    them, an hour holding a sibling excerpt's fault handed as missing.
+
+    Raises:
+        ValueError: If the stretch is longer than a segment: the first segment begins where
+            such a stretch ends.
+    """
+    if not 1 <= length <= SEGMENT:
+        raise ValueError(f"a stretch is of a segment's {SEGMENT} hours or fewer, not {length}")
+    out.mkdir(parents=True, exist_ok=True)
+    for row in rows:
+        label = row["label"]
+        held = np.load(hourly / f"hourly-{label}.npz")
+        starts = [int(start) for start in row["starts"].split()]
+        targets = np.where(np.asarray(siblings[label])[:, None], np.nan, held["targets"])
+        _, handed, read = stretch_rows(held["features"], targets, starts, length, stopped(held))
+        np.savez_compressed(
+            out / f"table-{label}.npz",
+            length=length,
+            starts=np.asarray(starts, dtype=np.int64),
+            rows=handed,
+            read=read,
+        )
+        counts = handed.sum(axis=1)
+        print(
+            f"{label}: {int((counts > 0).sum())} fits of {length} hours, "
+            f"{int(counts[counts > 0].min()) if counts.any() else 0} rows at the least",
+            flush=True,
+        )
+
+
+def stretched(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads files
+    """Each planned excerpt's table of the stretches before its segments."""
+    write_stretches(
+        planned_rows(arguments.plan),
+        np.load(arguments.trees / "siblings.npz"),
+        arguments.trees,
+        arguments.out,
+        arguments.length,
+    )
+
+
 def tabled(arguments: argparse.Namespace) -> None:  # pragma: no cover - reads the benchmark
     """Each planned excerpt's table of the farm's other turbines."""
     plan = planned_rows(arguments.plan)
@@ -1507,6 +1623,9 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
     answers = dict(Answers.named(spec, arguments.commit) for spec in arguments.answers)
     if TREES in answers:
         raise SystemExit(f"{TREES} are the trees: their answers lie with --trees")
+    for name in answers:
+        if re.fullmatch(r"(ridge|median|trees_stretch)_\d+", name):
+            raise SystemExit(f"{name} is built by the reading: answers bear another name")
     for model, control in pairs:
         if model.startswith("reference-"):
             try:
@@ -1648,10 +1767,10 @@ def read_turns(arguments: argparse.Namespace) -> None:  # pragma: no cover - rea
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads files
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("siblings", "plan", "tables", "read"):
+    for name in ("siblings", "plan", "tables", "stretches", "read"):
         command = commands.add_parser(name)
         command.add_argument("--trees", type=Path, required=True)
-        if name != "read":
+        if name not in ("read", "stretches"):
             command.add_argument("--root", type=Path, required=True)
         if name != "siblings":
             command.add_argument("--out", type=Path, required=True)
@@ -1659,6 +1778,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     tables.add_argument("--plan", type=Path, required=True)
     tables.add_argument("--rows", type=int, default=TABLE_ROWS)
     tables.add_argument("--seed", type=int, default=1)
+    stretches = commands.choices["stretches"]
+    stretches.add_argument("--plan", type=Path, required=True)
+    stretches.add_argument("--length", type=int, required=True, metavar="HOURS")
     read = commands.choices["read"]
     read.add_argument("--plan", type=Path, required=True)
     read.add_argument("--compare", nargs="+", required=True, metavar="MODEL:CONTROL")
@@ -1685,6 +1807,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
         "siblings": sibling_masks,
         "plan": planned,
         "tables": tabled,
+        "stretches": stretched,
         "read": read_turns,
     }
     commands_by_name[arguments.command](arguments)

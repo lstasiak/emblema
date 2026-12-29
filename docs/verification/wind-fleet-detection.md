@@ -1592,3 +1592,238 @@ already read two in 81, and most of their years' one.
 - The comparison with the earlier files, the count of pairs and the account of C-12 were
   computed after the reading, outside its script.
 - The limitations declared above hold.
+
+## 2026-12-28 — declared before the run: a tabular model on a turbine's own first days
+
+**Question.** Given three days of a turbine's own history and nothing else, does a tabular
+foundation model detect an added slow rise better than a ridge and small trees fitted on the
+same hours, and no worse than a ridge given a week? A week and a month are read beside it.
+
+**Why this form.** Given the farm's other turbines the tabular model was level with the tree
+model (2026-12-26). A new farm has no such history; the cheapest answer there is to wait and
+fit a classical model. The classical models were read first, below: on a week small trees lie
+within 0.012 of the month's ridge, which the test cannot resolve; on three days they trail the
+week's ridge by 0.048. The claim is made at three days, a length chosen from the classical
+models alone: no reading of the candidate's detection exists.
+
+**Conditions.** The commit of this section, clean tree; M1 Pro, MPS, fp32; validation numbers.
+`scripts/care_normal_behaviour_scores.py`; `scripts/care_known_truth_turns.py siblings`,
+`plan`, `stretches` and `read`; `scripts/care_tabular_answers.py answer`. Built with
+PriorLabs-TabPFN. Every file is written again at this commit, and each pair is read by its own
+command.
+
+**The test** is that of 2026-12-26 on the data and clocks of 2026-12-28: 27 fault-free years on
+18 turbines (farms A, B, C: 3, 4, 11), two clocks, 269 segments of 30 days of which 233 are
+read at 72 hours and 245 at 168, rises of 7, 15 and 30 days, a lead read over turbines and
+months and again over half-years.
+
+**What a model is handed.**
+
+| | |
+| --- | --- |
+| Stretch | The turbine's own hours that end a week before the segment: 72, 168 or 720 |
+| Rows | The stretch's hours with the temperature known, no stop in the last 24 hours, no fault in another excerpt of the turbine and every condition whole |
+| Fewest rows | A temperature known in half the stretch's hours and in at most 84 (36, 84 and 84), and 16 or 20 rows, twice the inputs; otherwise no model answers it |
+| Same rows | Written once by `stretches` for every model, and worked out again by the reading |
+| Fits | 5,831 at 72 hours on a median of 65 rows (least 16); 6,152 at 168 on 130; 6,568 at 720 on 530 |
+
+**Models.**
+
+| | |
+| --- | --- |
+| `tabpfn-v2_<hours>` | TabPFN v2's regressor (`tabpfn` 10.5.0), one estimator, its mean, the rows as context, the tree model's inputs |
+| `ridge_<hours>` | The reading's ridge of the stretch |
+| `trees-small_<hours>` | XGBoost, 100 rounds at a rate of 0.05, depth 3, 0.8 of the rows a round, 32 bins |
+
+**What the classical models read** before this section, by months, with this commit's scripts
+(at `ac91731ba`, before the branch was moved onto the main one; they are read again in the run):
+
+| Lead | At 72 hours | At 168 hours |
+| --- | --- | --- |
+| Small trees over the ridge of the same hours | 0.006 [−0.014; 0.025] | 0.024 [0.001; 0.048] |
+| The week's ridge over small trees | 0.048 [0.014; 0.083] | |
+| The month's ridge over small trees | 0.086 [0.051; 0.121] | 0.012 [−0.008; 0.033] |
+| The tree model over small trees | 0.107 [0.070; 0.145] | 0.039 [0.0005; 0.077] |
+| The tree model from its level over the stretch, beside the tree model | −0.037 [−0.059; −0.015] | −0.011 [−0.033; 0.012] |
+
+All 704 checks of the 16 readings passed, and `ridge-outside_168` read the figures of
+`ridge_168`.
+
+**Claims.**
+
+| | Rule |
+| --- | --- |
+| A | At 72 hours the candidate leads `ridge_72` and leads `trees-small_72`: each lower edge above zero by months and by half-years, one-sided 2.5 %. All four must hold, so the level is not divided |
+| B | Read only if A holds: beside `ridge_168`, by months, the lower edge lies above −0.03 |
+| Read beside | At 168 and 720 hours the candidate's lead over the ridge and over small trees of the same hours, at 168 also beside `ridge_720`, and every model beside the tree model: intervals. One wording rule, no claim: at 168 hours an upper edge of the lead over `trees-small_168` below 0.03, by months, is reported as no lead on a week, anything else as not resolved |
+
+**Checks before a model is judged**: those of 2026-12-26; the candidate's error beside the tree
+model's held to a band (1.0 to 2.8 at 72 hours, 0.7 to 2.0 at 168, 0.5 to 1.55 at 720: the
+trial's least and most widened by half); and the reading's ridge answered by the candidate's
+path, `ridge-outside_<hours>`, reading as `ridge_<hours>` does. Checks come first: if one fails
+in either pair of A, A is neither confirmed nor closed until its cause is known, and no other
+length stands in.
+
+**Power.** A simulation of claim A on this layout (400 readings each). The candidate's lead over
+small trees is drawn with the spreads of the week's ridge over `trees-small_72` (turbine 0.002,
+month 0.053, cell 0.105); its lead over the ridge adds, cell by cell, what small trees lead
+the ridge by. A is confirmed in:
+
+| Lead over small trees | Months independent | A month carrying 0.6 into the next | Carrying 0.8 |
+| --- | --- | --- | --- |
+| None | 0.0 % | 1.5 % | 4.3 % |
+| 0.03 | 26 % | 27 % | 30 % |
+| 0.048, the week's ridge | 70 % | 60 % | 58 % |
+| 0.086, the month's ridge | 99.5 % | 96.5 % | 94 % |
+
+With independent months a single pair confirms a lead of 0.048 by months in about nine readings
+in ten (three in four carrying 0.8); the half-years cost the rest. B is not simulated. By the
+same single-pair rows, a candidate equal to the week's ridge would pass it in about half of
+readings, and a lead of nought over both controls closes the claim in about half.
+
+**What each outcome changes.**
+
+| Outcome at 72 hours | Next step |
+| --- | --- |
+| A and B hold | From three days the model leads the classical models and lies within 0.03 of a ridge given a week. The reading on the held-out turbines is planned on this form |
+| A holds, B does not | It leads the classical models on the same three days; its distance to the week's ridge is reported |
+| A fails and both its leads have upper edges below 0.03 by months | Closed: on a turbine's own first days the model does not lead a classical one by 0.03. No foundation model is read on the faults or on the held-out turbines |
+| A fails otherwise | Not resolved: no claim and no closure, the intervals reported. No foundation model is read on the faults or on the held-out turbines either |
+| A check fails in a pair of A | A cause in the scripts or the layout is fixed and the reading repeated; a cause in the candidate's answers leaves A unconfirmed |
+
+Whatever the outcome, the work then returns to the forecast on the held-out turbines and years.
+
+**Trials before this declaration.**
+
+- Tests run the path from the table to the reading on synthetic excerpts; 27 deliberate
+  breakages of the new rules were each caught. On the 27 years the ridge through the table is
+  identical to the reading's own.
+- The candidate's command and the reading were run with `--trial` on two excerpts per farm at
+  the three lengths: 26 to 34, 34 to 42 and 46 to 61 seconds an excerpt; all 572 checks passed,
+  the bands among them.
+  Its error beside the tree model's, by farm: 1.50 to 1.84 at 72 hours, where the ridge's is
+  1.55 to 1.90; 1.07 to 1.32 at 168; 0.74 to 1.02 at 720.
+- On one excerpt the answers on MPS and on the processor lie a median of 0.02 °C apart, with the
+  same mean error.
+
+**Prediction.** No interval of this candidate on a stretch exists. The nearest is a non-linear
+model's lead over the ridge on the same three days, small trees' 0.006 [−0.014; 0.025], and in
+the trial the candidate's error is the ridge's within 4 %. Predicted: at 72 hours its lead over
+each control lies between −0.02 and 0.03 and A is not confirmed. At 168 hours its lead over
+small trees lies within 0.03 of zero.
+
+**Limitations.**
+
+- The rises are linear and affect one temperature.
+- A month's level may carry into the next: carrying 0.8, a lead that is not there is confirmed
+  in 4.3 % of simulated readings. The simulation's spreads are not the candidate's.
+- The stretch ends a week before the segment: a model read at once after its first hours is
+  not measured.
+- Eighteen turbines, eleven on one farm; the first days are cut from running turbines, not
+  from newly commissioned ones.
+- One estimator; eight changed the fit error by under 3 % on three excerpts.
+
+## 2026-12-29 — measured: on three days the tabular model leads both classical models by months, and the claim is not resolved
+
+**Question.** The declaration of 2026-12-28 above: from three days of a turbine's own hours,
+does the tabular model detect an added slow rise better than a ridge and small trees fitted on
+the same hours?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Commit and machine | `a5b9d59d5`, clean tree; M1 Pro; the tabular model on MPS, fp32, the rest on the processor. Validation numbers |
+| Steps | as declared: the trees 24 minutes; the tables and the classical answers three minutes; the tabular model 14, 19 and 24 minutes at 72, 168 and 720 hours; the 21 readings four to six minutes a length |
+| Order | mains power went as the tabular model began its answers at 72 hours (2026-12-28): those were written on the battery, every later step was refused, and the run went on the next day at the same commit; no reading existed before then |
+| Read | 233, 245 and 261 of the 269 segments at 72, 168 and 720 hours; 5,733, 6,030 and 6,421 turns of the 5,831, 6,152 and 6,568 fits, a turn left out where the hours its models share give no statistic |
+
+**Checks.**
+
+- All 924 checks of the 21 readings passed; 24 of them are of farm C's 30-day rises, read
+  on under half its turns, which stop nothing by the rule of 2026-12-26. The candidate's
+  error beside the tree model's, by farm: 1.38, 1.67 and 1.55 at 72 hours, 0.96, 1.21 and 1.07 at 168, 0.72, 0.98 and 0.81 at
+  720, inside the declared bands.
+- `ridge-outside_<hours>` reads as `ridge_<hours>` at the three lengths: the readings and the
+  turns are equal to the byte.
+- Every file of answers and every reading says the commit. The trees' files, the planned
+  years and the hours marked for a sibling's fault equal those of the reading of 2026-12-28,
+  and the seven pairs read before the declaration read the same to the byte.
+- Separate code recounted every lead from the turns: none differs by more than 0.00005.
+
+**Claim A, at 72 hours.**
+
+| Lead of `tabpfn-v2_72` over | By months | By half-years | Predicted |
+| --- | --- | --- | --- |
+| `ridge_72` | 0.029 [0.008; 0.050] | 0.024 [−0.006; 0.055] | −0.02 to 0.03 |
+| `trees-small_72` | 0.024 [0.006; 0.041] | 0.023 [0.008; 0.039] | −0.02 to 0.03 |
+
+Three of the four lower edges lie above zero; the lead over the ridge by half-years does not.
+A is not confirmed. Both upper edges by months lie above 0.03, so it is not closed: by the
+declared table the claim is not resolved. B is not judged; its pair, beside `ridge_168`,
+reads −0.024 [−0.060; 0.012]. With one farm left out the lead over small trees reads 0.025,
+0.025 and 0.017 by months (without A, B, C), and over the ridge 0.028, 0.034 and 0.024;
+without farm C both intervals reach below zero (from −0.001 and −0.004).
+
+**Read beside, no claim.** By months, then by half-years.
+
+| Lead of the candidate over | At 168 hours | At 720 hours |
+| --- | --- | --- |
+| The ridge of the same hours | 0.047 [0.021; 0.074], 0.043 [0.005; 0.081] | 0.063 [0.039; 0.086], 0.064 [0.040; 0.087] |
+| Small trees of the same hours | 0.023 [0.006; 0.041], 0.012 [−0.015; 0.038] | 0.018 [0.002; 0.033], 0.017 [−0.0005; 0.035] |
+| `ridge_720` | 0.011 [−0.012; 0.034], 0.008 [−0.022; 0.038] | |
+
+At 168 hours the upper edge of the lead over `trees-small_168` is 0.041: by the wording rule,
+not resolved. The lead lies within 0.03 of zero, as predicted.
+
+Each model beside the tree model fitted on the farm's history, by months, on the segments its
+stretch reads:
+
+| The turbine's own hours | Ridge | Small trees | Tabular model |
+| --- | --- | --- | --- |
+| 72 | −0.113 [−0.147; −0.079] | −0.107 [−0.145; −0.070] | −0.084 [−0.123; −0.045] |
+| 168 | −0.063 [−0.101; −0.025] | −0.039 [−0.077; −0.0005] | −0.016 [−0.055; 0.024] |
+| 720 | −0.024 [−0.061; 0.013] | 0.021 [−0.020; 0.061] | 0.038 [−0.0001; 0.077] |
+
+**After the reading**, outside its script: the simulation of the declaration run again with
+the spreads of the candidate's own pair with small trees (turbine 0.000, month 0.020, cell
+0.070; 400 readings each, a month independent of the next or carrying 0.6 or 0.8 into it).
+A is confirmed in:
+
+| Lead over small trees | Readings that confirm A |
+| --- | --- |
+| None | 0 % |
+| 0.0235, as measured | 27 to 31 % |
+| 0.03 | 52 to 56 % |
+| 0.04 | 80 to 89 % |
+
+**Conclusions.**
+
+1. The claim is not resolved. The leads lie at the top of the predicted range, and three of
+   the four edges hold; the fourth is −0.006. As declared, no foundation model is read on the
+   faults or on the held-out turbines, and the work returns to the forecast.
+2. A second reading of this size would not settle it: were the lead what was measured, it
+   would confirm A in about three readings in ten.
+3. Beside the claim, the candidate's lead over small trees is about 0.02 at each length, and
+   its lead over the ridge grows from 0.03 to 0.06. From a week of hours it is not resolved
+   from the month's ridge (0.011 [−0.012; 0.034]).
+4. From three days every model trails the tree model fitted on the farm's history, by 0.08
+   to 0.11. From a week the ridge and small trees trail it by 0.06 and 0.04, and the
+   candidate is not resolved from it. With a month of the turbine's own hours none of the
+   three is resolved from it: small trees read 0.021 [−0.020; 0.061] beside it and the
+   candidate 0.038 [−0.0001; 0.077].
+5. The alarms' model stays classical: where the tabular model leads, it leads small trees by
+   about 0.02.
+
+**Limitations.**
+
+- The rows read beside are many pairs at three lengths, each at its own level; none is a
+  claim.
+- The simulation after the reading takes its spreads from this reading's one pair.
+- Each length reads its own segments, so a column of the last table compares lengths on
+  different segments.
+- Two of the sixteen readings made before the declaration are in no table: at 168 hours a
+  ridge answering beyond the stretch's span unclipped and a ridge on the power and the
+  outside temperature alone read −0.010 [−0.024; 0.005] and −0.025 [−0.045; −0.005] beside
+  `ridge_168`. Their models stand at `f40207638` and are no longer in the scripts.
+- The limitations declared above hold.

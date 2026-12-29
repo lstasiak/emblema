@@ -2,13 +2,21 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from scripts.care_chronos2_answers import Provenance
-from scripts.care_tabular_answers import CONTROL, FORM, LEAST_ROWS, write_answers, year_answers
+from scripts.care_chronos2_answers import GAP, SEGMENT, Provenance
+from scripts.care_tabular_answers import (
+    CONTROL,
+    FORM,
+    LEAST_ROWS,
+    stretch_answers,
+    write_answers,
+    year_answers,
+)
 
 Floats = NDArray[np.float64]
 HOURS, FITTED, INPUTS, TEMPERATURES, CONDITIONS = 300, 250, 3, 40, 2
@@ -162,3 +170,94 @@ def test_a_ridge_in_the_models_seat_writes_its_own_answers_and_takes_no_others(
     assert str(held["form"]) == "ridge_table"
     # The same rows of the same table: one digest for the model and its control.
     assert str(held["hourly_sha256"]) == str(model["hourly_sha256"])
+
+
+def stretch_table(start: int = 2000, length: int = 168) -> dict[str, Any]:
+    """A table of one segment's stretch: every hour of it fitted on, every hour of it answered."""
+    return {
+        "length": np.asarray(length),
+        "starts": np.asarray([start]),
+        "rows": np.ones((1, length, TEMPERATURES), dtype=np.bool_),
+        "read": np.ones((1, SEGMENT), dtype=np.bool_),
+    }
+
+
+def test_a_segment_is_answered_from_the_rows_of_its_stretch_the_table_names() -> None:
+    _, _, hours, truth = table_and_hours()
+    features = np.tile(hours, (10, 1))
+    targets = np.tile(truth, (10, 1))
+    table = stretch_table()
+    first = 2000 - GAP - 168
+    # A row left out of one temperature's fit, a temperature with no rows, an hour not answered.
+    table["rows"][0, 3, 0] = False
+    table["rows"][0, :, 1] = False
+    table["read"][0, 7] = False
+    model = Lines()
+
+    answers = stretch_answers(features, targets, table, CONDITIONS, model)
+
+    segment = slice(2000, 2000 + SEGMENT)
+    assert np.allclose(answers[segment, 0][8:], targets[segment, 0][8:])
+    assert np.isnan(answers[2007]).all()
+    assert np.isnan(answers[segment, 1]).all()
+    # Two conditions leave 20 of 40 temperatures a place in the first call.
+    assert np.isnan(answers[:, 20:]).all()
+    assert np.isnan(answers[:2000]).all()
+    assert np.isnan(answers[2000 + SEGMENT :]).all()
+    assert model.fitted == [(167, INPUTS)] + [(168, INPUTS)] * 18
+    # Nothing outside the rows named is read: the segment's own hours, the week between, the
+    # row left out, and the temperature the table names no rows for.
+    moved = targets.copy()
+    moved[first + 168 :] += 100.0
+    moved[first + 3, 0] += 100.0
+    moved[:, 1] += 100.0
+    assert np.array_equal(
+        stretch_answers(features, moved, table, CONDITIONS, Lines()), answers, equal_nan=True
+    )
+    moved[first + 4, 0] += 100.0
+    again = stretch_answers(features, moved, table, CONDITIONS, Lines())
+    assert not np.array_equal(again[segment, 0], answers[segment, 0], equal_nan=True)
+    assert np.array_equal(again[segment, 2], answers[segment, 2], equal_nan=True)
+
+
+def test_a_model_of_a_stretch_says_its_segments_and_is_named_with_the_stretchs_hours(
+    tmp_path: Path,
+) -> None:
+    rows = written(tmp_path)
+    _, _, hours, truth = table_and_hours()
+    # A year long enough to hold a segment after its stretch and the week between.
+    np.savez_compressed(
+        tmp_path / "hourly-A-1.npz",
+        features=np.tile(hours, (4, 1)),
+        targets=np.tile(truth, (4, 1)),
+        fitted=4 * HOURS,
+        conditions=np.asarray(["c0", "c1"]),
+    )
+    (tmp_path / "weeks").mkdir()
+    np.savez_compressed(tmp_path / "weeks" / "table-A-1.npz", **stretch_table(start=300, length=24))
+    out = tmp_path / "out"
+    out.mkdir()
+
+    write_answers(rows, tmp_path, tmp_path / "weeks", out, Lines(), source=SOURCE)
+
+    held = np.load(out / "answers-A-1.npz")
+    assert str(held["form"]) == "tabpfn-v2_24"
+    assert held["starts"].tolist() == [300]
+    assert np.isfinite(held["answers"][300 : 300 + SEGMENT, :20]).all()
+    assert np.isnan(held["answers"][:300]).all()
+    # The cheaper models of a stretch take the same seat; the ridge of the farm's rows does not.
+    (tmp_path / "ridge").mkdir()
+    write_answers(
+        rows,
+        tmp_path,
+        tmp_path / "weeks",
+        tmp_path / "ridge",
+        Lines(),
+        source=SOURCE,
+        form="ridge-outside",
+    )
+    assert str(np.load(tmp_path / "ridge" / "answers-A-1.npz")["form"]) == "ridge-outside_24"
+    with pytest.raises(SystemExit, match="ridge_table is no model of a turbine's own stretch"):
+        write_answers(rows, tmp_path, tmp_path / "weeks", out, Lines(), source=SOURCE, form=CONTROL)
+    with pytest.raises(SystemExit, match="trees-small is no model of the farm's other turbines"):
+        write_answers(rows, tmp_path, tmp_path, out, Lines(), source=SOURCE, form="trees-small")

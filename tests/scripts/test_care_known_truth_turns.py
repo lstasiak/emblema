@@ -14,7 +14,7 @@ from emblema.evaluation.domain.identifiers import UnitKey
 from emblema.evaluation.domain.statistics.crossed_unit_reading import CrossedUnitReading
 from emblema.evaluation.domain.statistics.crossed_units import CrossedCell, CrossedUnits
 from scripts import care_known_truth_turns as turns
-from scripts.care_chronos2_answers import GAP, SEGMENT, Frame, stretch_end
+from scripts.care_chronos2_answers import GAP, RECENT, SEGMENT, Frame, stretch_end
 from scripts.care_detection_reading import SETTLING, Reading, settled, unusualness
 from scripts.care_excerpts import Event, Hours
 from scripts.care_known_truth_turns import (
@@ -58,12 +58,15 @@ from scripts.care_known_truth_turns import (
     sibling_hours,
     spreads_of,
     stretch_models,
+    stretch_rows,
     turn_statistics,
     turns_of,
+    write_stretches,
     write_tables,
     year_of,
 )
 from scripts.care_normal_behaviour_scores import scale_of
+from scripts.care_tabular_answers import ridge, write_answers
 from tests.scripts.test_care_excerpts import excerpt
 
 YEAR = 8760
@@ -586,6 +589,65 @@ def test_a_stretchs_models_are_fitted_on_the_hours_no_stop_holds() -> None:
     held[stretch] = True
     # A stretch held throughout says nothing.
     assert np.isnan(stretch_models(features, targets, [2000], 720, held)[0]).all()
+
+
+def test_every_model_of_a_stretch_is_handed_the_same_rows_of_it() -> None:
+    features, targets = conditions_and_temperatures(3000)
+    start, length = 2000, 168
+    first = start - GAP - length
+    held = none_held(3000)
+    # A stop, an hour whose conditions are not whole, a temperature unknown in thirty hours
+    # and one unknown in a hundred; and an hour of the segment whose conditions are not whole.
+    held[first : first + 10] = True
+    features[first + 20, 1] = np.nan
+    targets[first + 30 : first + 60, 1] = np.nan
+    targets[first : first + 100, 2] = np.nan
+    features[start + 5, 0] = np.nan
+
+    level, rows, read = stretch_rows(features, targets, [100, start], length, held)
+
+    assert level.shape == rows.shape == (2, length, 4)
+    assert read.shape == (2, SEGMENT)
+    # The first segment's stretch would begin before the excerpt does.
+    assert not level[0].any()
+    assert not rows[0].any()
+    assert not read[0].any()
+    assert level[1, :, 0].sum() == length - 10
+    assert rows[1, :, 0].sum() == length - 11
+    assert not rows[1, :10, 0].any()
+    assert not rows[1, 20, 0]
+    assert rows[1, :, 1].sum() == length - 11 - 30
+    # Known in 68 hours of 168, where 84 are asked: no level and no model.
+    assert not level[1, :, 2].any()
+    assert not rows[1, :, 2].any()
+    assert read[1].sum() == SEGMENT - 1
+    assert not read[1, 5]
+    # Nothing since the stretch ended is read.
+    moved = targets.copy()
+    moved[start - GAP :] = np.nan
+    again = stretch_rows(features, moved, [100, start], length, held)
+    assert np.array_equal(again[1], rows)
+
+
+def test_a_stretch_with_fewer_rows_than_the_ridge_needs_keeps_its_level_and_fits_no_model() -> None:
+    features, targets = conditions_and_temperatures(3000)
+    start, length = 2000, 168
+    first = start - GAP - length
+    held = none_held(3000)
+    # Three conditions: a ridge needs six rows, and the stops leave five hours of the stretch.
+    held[first + 5 : start - GAP] = True
+
+    level, rows, _ = stretch_rows(features, targets, [start], length, held)
+    median, ridge = stretch_models(features, targets, [start], length, held)
+
+    assert level[0].sum(axis=0).tolist() == [5, 5, 5, 5]
+    assert not rows.any()
+    assert np.isfinite(median[start : start + SEGMENT]).all()
+    assert np.isnan(ridge).all()
+    held[first + 5] = False
+    assert stretch_rows(features, targets, [start], length, held)[1].sum(axis=1).tolist() == [
+        [6] * 4
+    ]
 
 
 def test_a_temperature_known_in_too_few_hours_of_its_stretch_is_not_answered() -> None:
@@ -1312,6 +1374,75 @@ def test_answers_that_say_their_segments_are_refused_for_others_than_the_plans(
     form = {"reference-720": Answers(trees / "extra", "answers", "reference-720")}
     with pytest.raises(ValueError, match="are of other segments"):
         year_of(trees, first_row(trees), siblings, ("reference-720",), form)
+    # A name that ends in a stretch's hours is of a model that answers segment by segment.
+    weekly = {"lines_168": Answers(trees / "extra", "answers", "lines_168")}
+    with pytest.raises(ValueError, match="are of other segments"):
+        year_of(trees, first_row(trees), siblings, ("lines_168",), weekly)
+
+
+def test_a_planned_excerpts_table_of_stretches_names_the_rows_the_stretchs_ridge_reads(
+    tmp_path: Path,
+) -> None:
+    trees = planned_files(tmp_path)
+    rows = kept(trees / "years.csv")
+    siblings = np.load(trees / "siblings.npz")
+
+    write_stretches(rows, siblings, trees, tmp_path / "weeks", 720)
+
+    table = np.load(tmp_path / "weeks" / "table-A-1.npz")
+    starts = [int(start) for start in rows[0]["starts"].split()]
+    assert int(table["length"]) == 720
+    assert table["starts"].tolist() == starts
+    assert table["rows"].shape == (len(starts), 720, 4)
+    assert table["read"].shape == (len(starts), SEGMENT)
+    # The hour of a sibling excerpt's fault and the hours a stop holds are in no stretch's rows.
+    hours = np.asarray([np.arange(start - GAP - 720, start - GAP) for start in starts])
+    assert (hours == 2500).any()
+    assert not table["rows"][hours == 2500].any()
+    assert not table["rows"][(hours >= 3000) & (hours < 3010 + RECENT)].any()
+    assert table["rows"][hours == 2499].all()
+    assert int(np.load(tmp_path / "weeks" / "table-B-4.npz")["length"]) == 720
+    with pytest.raises(ValueError, match="a segment's 720 hours or fewer, not 721"):
+        write_stretches(rows, siblings, trees, tmp_path / "weeks", 721)
+
+
+def test_a_ridge_from_outside_on_the_table_of_stretches_reads_as_the_readings_own(
+    tmp_path: Path,
+) -> None:
+    trees = planned_files(tmp_path)
+    rows = kept(trees / "years.csv")
+    siblings = np.load(trees / "siblings.npz")
+    weeks, out = tmp_path / "weeks", tmp_path / "outside"
+    out.mkdir()
+    write_stretches(rows, siblings, trees, weeks, 720)
+    write_answers(
+        rows[:1],
+        trees,
+        weeks,
+        out,
+        ridge,
+        source=(COMMIT, False),
+        form="ridge-outside",
+    )
+    name = "ridge-outside_720"
+    answers = {name: Answers(out, "answers", name, COMMIT)}
+
+    read = year_of(trees, rows[0], siblings["A-1"], ("ridge_720", name), answers, weeks)
+
+    assert np.isfinite(read.residuals[name]).sum() > 10_000
+    assert np.array_equal(read.residuals[name], read.residuals["ridge_720"], equal_nan=True)
+    # Without its table, or with one of another stretch, the answers are of another table.
+    with pytest.raises(ValueError, match="are of other hours or another table"):
+        year_of(trees, rows[0], siblings["A-1"], (name,), answers)
+    write_stretches(rows, siblings, trees, tmp_path / "shorter", 168)
+    with pytest.raises(ValueError, match="are of other hours or another table"):
+        year_of(trees, rows[0], siblings["A-1"], (name,), answers, tmp_path / "shorter")
+    # A table that names other rows than the reading does is no table of the stretches.
+    table = dict(np.load(weeks / "table-A-1.npz"))
+    table["rows"][0, 5] = False
+    np.savez_compressed(weeks / "table-A-1.npz", **table)
+    with pytest.raises(ValueError, match=r"A-1: the table in .+ does not name the rows"):
+        year_of(trees, rows[0], siblings["A-1"], ("ridge_720",), {}, weeks)
 
 
 COMMIT = "c" * 40
@@ -1573,8 +1704,9 @@ def test_a_reading_that_judges_takes_answers_that_say_its_commit_and_their_sourc
     tmp_path: Path,
 ) -> None:
     said: dict[str, Any] = {"answers": np.zeros((4, 2)), "commit": COMMIT, "hourly_sha256": "d1"}
-    np.savez_compressed(tmp_path / "answers-A-1.npz", dirty=False, **said)
-    np.savez_compressed(tmp_path / "answers-A-2.npz", dirty=True, **said)
+    np.savez_compressed(tmp_path / "answers-A-1.npz", dirty=False, form="model", **said)
+    np.savez_compressed(tmp_path / "answers-A-2.npz", dirty=True, form="model", **said)
+    np.savez_compressed(tmp_path / "answers-A-6.npz", dirty=False, **said)
     np.savez_compressed(tmp_path / "answers-A-3.npz", answers=np.ones((4, 2)))
     np.savez_compressed(
         tmp_path / "answers-A-4.npz", answers=np.ones((4, 2)), commit=COMMIT, dirty=False
@@ -1587,8 +1719,8 @@ def test_a_reading_that_judges_takes_answers_that_say_its_commit_and_their_sourc
         held.of("A-2", [], ["d1"])
     with pytest.raises(ValueError, match=r"A-1: the answers in .+ are of another commit"):
         Answers(tmp_path, "answers", commit="d" * 40).of("A-1", [], ["d1"])
-    # A file that does not say where it comes from, or from what, judges nothing.
-    for label in ("A-3", "A-4", "A-5"):
+    # A file that does not say where it comes from, from what, or in which form judges nothing.
+    for label in ("A-3", "A-4", "A-5", "A-6"):
         with pytest.raises(ValueError, match="do not say what they were answered from and at"):
             held.of(label, [], ["d1"])
     # A trial holds to no commit and takes them all.
@@ -1728,6 +1860,10 @@ def test_a_forecasters_form_is_read_beside_the_ridge_of_its_own_stretch(tmp_path
         main([*arguments, "--answers", f"reference-720={tmp_path}"])
     with pytest.raises(SystemExit, match="reference-long names no reference form"):
         main([*reading_arguments(tmp_path, tmp_path / "read", "reference-long:ridge_720")])
+    # A model the reading builds itself is not taken from outside under its name.
+    built = reading_arguments(tmp_path, tmp_path / "read", "ridge_168:median_168")
+    with pytest.raises(SystemExit, match="ridge_168 is built by the reading"):
+        main([*built, "--answers", f"ridge_168={tmp_path}"])
 
     assert not (tmp_path / "read").exists()
 
