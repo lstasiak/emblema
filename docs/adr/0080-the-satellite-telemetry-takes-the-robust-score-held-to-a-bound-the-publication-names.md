@@ -75,3 +75,4 @@ Mission1's channels 41 to 46.
   the bound is lowered, or the telemetry returns to the standard score.
 - The readings-count floor is fixed at its source → the bars are chosen again on the new
   publication under the fixed detector.
+  On 2026-12-19 the floor was fixed at its source (ADR-0088).

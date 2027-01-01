@@ -98,3 +98,60 @@ them. The invariance is shown on the recorded run's arrays under the exact map, 
 republished block; the bins' departures were recomputed from the published cells. The validation
 months, whose readings reach 26,000 SD (`composition-screen.md`, 2026-10-30), were not read. Tier
 M, Mac CPU, no label of a validation month touched.
+
+## 2026-12-19 — measured: the readings count floored in its own unit, on the fitting side, before the bars are read again
+
+**Question.** The readings count's floor was a tenth of the values' typical spread (above). Floored
+in its own unit instead, does the channel-local detector stop depending on how a publication
+scales the values, and how far does it move from the ranking it gave?
+
+**Conditions.**
+
+| | |
+| --- | --- |
+| Code | branch over `d956b6847`; the rules applied to the reports' own history arrays by untracked scripts under `data/report/l50/blind/` (`options.py`, `m2_floors.py`); the Mac's CPU |
+| Data | the first mission's task on the robust publication `durable/sha256/490c1547…` (task `60bbbcf4…`), cells laid anew; the refit's first 61,324 loaded windows, the fitting side, each scored against its own earlier hours; the second mission's fitting side from the standard publication's run (15,335 windows). No label and no window of the validation months read |
+| Arms | `hour-24h`, `bins-24h` and `bins-72h`, the largest and the mean over the channels; today's departures recomputed here equal the refit's stored ones to the bit |
+| Rules for the count | today's; (a) the count leaves the departure; (b) a ratio of 1.1 between a window's readings and its history's, either way (log 1.1); (c) a tenth of the count's own standard deviation on the fitting side |
+
+**The first mission's fitting side.**
+
+| | Today | (a) | (b) | (c) |
+| --- | --- | --- | --- | --- |
+| Count floor | 0.0960 | infinite | 0.0953 | 0.003 to 0.059, median 0.019 |
+| Scores under a stress map of each channel's values (a from 0.05 to 50, b from −5 to 5), largest relative change | 8.4 % | 6 × 10⁻¹⁴ | 6 × 10⁻¹⁴ | 6 × 10⁻¹⁴ |
+| Top 1 % kept against today, `bins-24h` (max / mean) | — | 0.77 / 0.80 | 1.00 / 0.998 | 0.60 / 0.70 |
+| Top 1 % kept against today, `hour-24h`, `bins-72h` | — | 0.69 to 0.86 | 1.00 | 0.70 to 0.92 |
+| Rank correlation with today, `bins-24h` max / mean | — | 0.996 / 0.965 | 1.000 / 1.000 | 0.244 / 0.743 |
+| Top 1 % (max) that the count carries | 14 to 35 % | 0 | 14 to 35 % | 58 to 79 % |
+
+**A loss of readings alone** (values unchanged), the count's departure in floors:
+
+| Readings an hour | One reading lost | A tenth lost | Half lost |
+| --- | --- | --- | --- |
+| 40, today / (b) | 0.26 / 0.26 | 1.07 / 1.08 | 6.97 / 7.02 |
+| 176, today / (b) | 0.06 / 0.06 | 1.12 / 1.13 | 7.16 / 7.21 |
+
+Both rules depart alike at either density; today's does so in a unit the values' scale sets.
+
+**What lacks spread.** Over the whole fitting side every value summary spreads: none of the first
+mission's 192 and none of the second's 44. Fitted on the first mission's first 7, 30, 90 and 365
+days, 47, 22, 9 and 5 of the 192 do not, and those still borrow the values' typical spread. On the
+second mission (standard score) today's count floor is 0.0609, so under (b) its count departures
+are 0.64 of what they were where the floor binds.
+
+**Conclusions.**
+
+- Rule (b) removes the dependence: the count's departures no longer move with how a publication
+  scales the values (ADR-0088).
+- On the robust publication it keeps today's ranking almost exactly, since today's borrowed floor,
+  0.096, lay close to log 1.1. Rule (a) changes 14 to 31 % of the top 1 % windows; rule (c) lets
+  the count carry most of them and loosens the ranking from today's.
+- Whether the count's departures find events is unread. The arms without the count are read
+  beside (b) when the bars are read again.
+- A value summary without spread still borrows; on the telemetry this happens only in fits on a
+  mission's first days.
+
+**Limitations.** The fitting side alone, with the reports' arrays. Rule (b)'s ratio of 1.1 is
+chosen by analogy with the values' tenth and for keeping today's ranking, not by a reading of
+events. The second mission was read on the standard publication's run only. Tier M, Mac CPU.

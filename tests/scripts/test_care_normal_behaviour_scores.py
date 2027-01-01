@@ -1,6 +1,7 @@
 """The model of normal behaviour over an excerpt: what it is fitted on and what it answers."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -15,17 +16,24 @@ from scripts.care_normal_behaviour_scores import (
     Hourly,
     answers_of,
     behaviour_scores,
+    context_of,
     deviations,
     explained,
     fleet_answers,
     folds_of,
+    held_to,
+    held_to_spans,
     hourly_mean,
     loads_before,
+    other_spans,
     others_of,
     reduced,
     ridge_fit,
+    scale_of,
+    temperature_answers,
 )
 from tests.scripts.test_care_excerpts import excerpt
+from tests.support.pinned import digest_of, patterned
 
 HOURS, FITTED = 24 * 7 * 14, 24 * 7 * 12
 
@@ -242,6 +250,84 @@ def test_a_temperature_that_leaves_its_answer_scores_high_in_the_scored_window()
         assert np.median(series[FITTED + 24 :]) > 5 * np.median(series[:FITTED])
 
 
+def test_a_forecasters_context_reads_a_stopped_hour_the_model_leaves_out() -> None:
+    values = 10.0 + np.arange(6 * 4 * 3, dtype=np.float64).reshape(6 * 4, 3)
+    status = np.zeros(6 * 4, dtype=np.int64)
+    status[6:9] = 4
+    read = excerpt(values, fitted_rows=6 * 3, event_rows=(6 * 3, 6 * 4 - 1), status=status)
+    sensors = Sensors(
+        channels=read.columns, temperatures=read.columns[2:], conditions=read.columns[:2]
+    )
+    hours = Hours.of(read)
+
+    context = context_of(read, hours, sensors)
+
+    # The temperatures first, then the conditions, as a forecaster is handed its targets.
+    assert context.shape == (4, 3)
+    assert context[1].tolist() == pytest.approx(values[6:12][:, [2, 0, 1]].mean(axis=0))
+    assert np.isnan(Hourly.of(read, hours, sensors).targets[1]).all()
+
+
+def test_a_temperature_with_no_reading_moves_no_score() -> None:
+    read, other = hourly(), hourly(3)
+    wide = Hourly(read.features, np.column_stack([read.targets, np.full(HOURS, np.nan)]), FITTED)
+    beside = Hourly(other.features, np.column_stack([other.targets, other.targets[:, 0]]), FITTED)
+
+    scores, shares = behaviour_scores(wide, [beside], ridge_fit, seed=1)
+    plain, plain_shares = behaviour_scores(read, [other], ridge_fit, seed=1)
+
+    for arm, series in plain.items():
+        assert np.array_equal(scores[arm], series, equal_nan=True), arm
+    assert np.array_equal(shares[:2], plain_shares)
+    assert np.isnan(shares[2])
+
+
+def test_a_temperature_with_no_fitted_residual_has_no_scale() -> None:
+    residuals = np.r_[np.full(10, np.nan), 1.0, 2.0]
+
+    scale = scale_of(residuals, fitted=12)
+
+    assert scale_of(residuals, fitted=10) is None
+    assert scale is not None
+    assert scale[0] == 1.5
+    assert scale[1] == pytest.approx(0.5 * 1.4826)
+
+
+def test_the_scores_are_the_deviations_from_the_answers_kept() -> None:
+    read, other = hourly(), hourly(3)
+
+    answered = temperature_answers(read, [other], ridge_fit, seed=1)
+    scores, _ = behaviour_scores(read, [other], ridge_fit, seed=1)
+
+    assert answered.fleet is not None
+    for family, answers in ((FAMILY, answered.own), (FLEET, answered.fleet)):
+        far = np.column_stack(
+            [deviations(answers[:, t], read.targets[:, t], FITTED) for t in range(2)]
+        )
+        assert np.array_equal(reduced(far)["max"], scores[f"{family}/max"], equal_nan=True)
+
+
+def median_fit(
+    rows: np.ndarray, targets: np.ndarray, seed: int
+) -> Callable[[np.ndarray], np.ndarray]:
+    """A model standing in whose answer no processor rounds apart: the fitted targets' median."""
+    level = float(np.median(targets))
+    return lambda new: np.full(len(new), level)
+
+
+def test_the_scores_and_shares_hold_to_the_bit() -> None:
+    def laid(shift: int) -> Hourly:
+        values = patterned(HOURS + shift, 5)[shift:]
+        return Hourly(features=values[:, :3], targets=values[:, 3:], fitted=FITTED)
+
+    scores, shares = behaviour_scores(laid(0), [laid(7)], median_fit, seed=1)
+
+    parts = [part for name in sorted(scores) for part in (name, scores[name])]
+    assert digest_of(*parts, shares) == (
+        "8f654b1c629c6a873fde0c9405ee42ff42ce72716336f9ea81af6b4a1db09843"
+    )
+
+
 def test_an_excerpt_alone_in_its_farm_has_no_farms_model() -> None:
     scores, _ = behaviour_scores(hourly(), [], ridge_fit, seed=1)
 
@@ -266,3 +352,138 @@ def test_an_excerpt_is_read_by_its_conditions_its_loads_and_its_temperatures() -
     # The second condition is the power, whose mean over the three hours before is the load.
     assert laid.features[5, 2] == pytest.approx(values[12:30, 1].mean())
     assert laid.targets[5, 0] == pytest.approx(values[30:36, 2].mean())
+
+
+# --- a condition beyond what the farm's other turbines read -------------------------------------
+
+
+def year(low: float, high: float, hours: int = 48) -> np.ndarray:
+    """A turbine's fitted hours of two conditions: one between two ends, one at one."""
+    return np.column_stack([np.linspace(low, high, hours), np.full(hours, 1.0)])
+
+
+def test_a_turbine_s_conditions_are_held_to_the_other_turbines_and_never_to_its_own() -> None:
+    years = {
+        1: [year(0.0, 30.0)],
+        2: [year(2.0, 34.0)],
+        3: [year(4.0, 38.0)],
+        9: [year(60.0, 150.0)],
+    }
+
+    spans = other_spans(9, years)
+
+    assert spans == [(2.0, 34.0), (1.0, 1.0)]
+    # The failed turbine stands among the others of a healthy one and moves its span little.
+    assert other_spans(1, years) == [(4.0, 38.0), (1.0, 1.0)]
+
+
+def test_a_turbine_s_excerpts_count_as_one_turbine() -> None:
+    twice = {1: [year(0.0, 10.0), year(5.0, 30.0)], 2: [year(2.0, 34.0)], 3: [year(4.0, 38.0)]}
+
+    assert other_spans(3, twice) == [(1.0, 32.0), (1.0, 1.0)]
+
+
+def test_a_farm_of_one_turbine_holds_its_conditions_to_nothing() -> None:
+    assert other_spans(1, {1: [year(0.0, 30.0)]}) is None
+
+
+def test_a_turbine_not_among_the_farms_is_held_to_them_all() -> None:
+    read = {1: [year(0.0, 30.0)], 2: [year(2.0, 34.0)], 3: [year(4.0, 38.0)]}
+
+    assert other_spans(21, read) == [(2.0, 34.0), (1.0, 1.0)]
+
+
+def test_an_hour_with_a_condition_beyond_the_span_loses_every_feature() -> None:
+    features = np.array(
+        [
+            [20.0, 1.0, 0.3],
+            [90.0, 1.0, 0.3],
+            [20.0, 1.0, np.nan],
+            [np.nan, 1.0, 0.3],
+            [51.0, 1.0, 0.3],
+            [95.0, 1.0, np.nan],
+        ]
+    )
+    context = np.column_stack([np.full(6, 60.0), features[:, :2]])
+    context[2, 1] = 90.0
+
+    held, read, lost, removed = held_to(features, context, 1, [(10.0, 30.0), (1.0, 1.0)])
+
+    # Half the span's width past its end is forty; fifty-one, ninety and ninety-five lie beyond.
+    assert np.isnan(held).all(axis=1).tolist() == [False, True, False, False, True, True]
+    assert held[0].tolist() == [20.0, 1.0, 0.3]
+    # Of the three hours lost, the two whose features were whole are counted.
+    assert lost == 2
+    # In the hours' means of every row, the condition alone goes missing, the temperature stays.
+    assert np.isnan(read[:, 1]).tolist() == [False, True, True, True, True, True]
+    assert read[:, 0].tolist() == [60.0] * 6
+    assert not np.isnan(read[:, 2]).any()
+    # Four conditions of the context go missing: one of them in an hour whose features were
+    # within the span, and none where the context held none.
+    assert removed == 4
+
+
+def test_a_condition_within_the_span_s_margin_is_read_as_it_is() -> None:
+    features = np.column_stack([np.linspace(0.0, 40.0, 9), np.full(9, 1.0)])
+    context = np.column_stack([np.full(9, 60.0), features])
+
+    held, read, lost, removed = held_to(features, context, 1, [(10.0, 30.0), (1.0, 1.0)])
+
+    assert (lost, removed) == (0, 0)
+    assert np.array_equal(held, features)
+    assert np.array_equal(read, context)
+
+
+def laid_hours(directory: Path, turbines: dict[int, tuple[float, float]]) -> dict:
+    """One laid excerpt per turbine of farm C: a condition between two ends, and a temperature."""
+    paths, events = {}, []
+    for turbine, (low, high) in turbines.items():
+        features = np.column_stack([np.linspace(low, high, 60), np.full(60, 0.5)])
+        path = directory / f"hourly-C-{turbine}.npz"
+        np.savez_compressed(
+            path,
+            features=features,
+            targets=np.full((60, 1), 40.0),
+            fitted=48,
+            first=50,
+            last=59,
+            context=np.column_stack([np.full(60, 40.0), features[:, 0]]),
+            temperatures=np.asarray(["sensor_1_avg"]),
+            conditions=np.asarray(["sensor_2_avg"]),
+            alarm=np.zeros(60),
+        )
+        paths["C", turbine] = path
+        events.append(Event("C", turbine, turbine, False, 50, 59))
+    return {"paths": paths, "events": events}
+
+
+def test_every_excerpt_is_held_to_the_spans_the_others_had_before_any_was_held(
+    tmp_path: Path,
+) -> None:
+    laid = laid_hours(tmp_path, {1: (0.0, 30.0), 2: (2.0, 34.0), 3: (4.0, 38.0), 9: (60.0, 150.0)})
+    # An hour of the third turbine that is not whole: its rows' mean of the condition is far
+    # beyond the others' span, and no model reads the hour.
+    third = dict(np.load(laid["paths"]["C", 3]))
+    third["features"][5] = np.nan
+    third["context"][5, 1] = 200.0
+    np.savez_compressed(laid["paths"]["C", 3], **third)
+
+    lines = held_to_spans(laid["paths"], laid["events"])
+
+    held = {turbine: np.load(path) for (_, turbine), path in laid["paths"].items()}
+    assert [int(held[turbine]["unanswered"]) for turbine in (1, 2, 3, 9)] == [0, 0, 0, 60]
+    assert np.isnan(held[9]["features"]).all()
+    assert np.isnan(held[9]["context"][:, 1]).all()
+    assert (held[9]["context"][:, 0] == 40.0).all()
+    # The failed turbine's hours were still the others' to be held to: none of theirs changed.
+    assert not np.isnan(held[1]["features"]).any()
+    assert np.isnan(held[3]["context"][5, 1])
+    assert lines == [
+        "C-3: 0 hours answered by no model and 1 conditions of hours of any status, beyond "
+        "the other turbines' span",
+        "C-9: 60 hours answered by no model and 60 conditions of hours of any status, beyond "
+        "the other turbines' span",
+    ]
+    # Held again, the files say the same and hold one count.
+    assert held_to_spans(laid["paths"], laid["events"]) == []
+    assert int(np.load(laid["paths"]["C", 9])["unanswered"]) == 0

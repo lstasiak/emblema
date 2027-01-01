@@ -28,6 +28,7 @@ from scripts.care_detection_reading import (
     shift_of,
     shuffled_labels,
     size_rows,
+    unstamped,
     unusualness,
     verdict_rows,
 )
@@ -788,3 +789,18 @@ def test_the_excerpts_table_holds_every_detectors_statistic() -> None:
 
     assert {"farm", "event", "turbine", "anomaly", "ranked", "event_hours", *DETECTORS} <= set(row)
     assert row["event_hours"] == LAST - FIRST + 1
+
+
+def test_a_score_file_is_read_only_if_it_says_the_readings_commit_and_a_clean_tree() -> None:
+    commit = "a" * 40
+    stamped = {"commit": np.asarray(commit), "dirty": np.asarray(False)}
+
+    assert unstamped(stamped, commit) is None
+    assert unstamped({"arms": np.asarray(["x"])}, commit) == "says no commit it was scored at"
+    assert unstamped({"commit": np.asarray(commit)}, commit) == "says no commit it was scored at"
+    assert unstamped(stamped | {"commit": np.asarray("b" * 40)}, commit) == (
+        "was scored at bbbbbbbbb, not at aaaaaaaaa"
+    )
+    assert unstamped(stamped | {"dirty": np.asarray(True)}, commit) == (
+        "was scored with tracked changes"
+    )

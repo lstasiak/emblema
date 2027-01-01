@@ -288,6 +288,8 @@ module = [
     "aeon", "aeon.*",
     # The forecaster and its trainer: run in their own environment, never installed here.
     "chronos", "chronos.*", "peft", "peft.*", "transformers", "transformers.*",
+    # The tabular model a report reads beside the trees: run in its own environment.
+    "tabpfn", "tabpfn.*",
 ]
 ignore_missing_imports = true
 

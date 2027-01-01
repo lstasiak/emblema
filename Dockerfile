@@ -79,7 +79,9 @@ CMD ["celery", "-A", "emblema.entrypoints.workers.general.celery_app", "worker",
 # The image the suite runs in. Everything installed — every extra and every development group —
 # because one run of the tests is the gate, and the source is bind-mounted over the working
 # directory so a run needs no rebuild. Git is here because the command line reads the revision
-# it is installed at, and the test of that reads it out of a repository it makes.
+# it is installed at, and the test of that reads it out of a repository it makes. Procps is here
+# because the fine-tuning cell's tests end a run as its operator would, with pkill, and look for
+# what it left with pgrep and ps.
 FROM python:${PYTHON_VERSION}-slim AS tests
 COPY --from=uv /uv /usr/local/bin/uv
 
@@ -92,7 +94,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install --no-install-recommends --yes git
+    apt-get update && apt-get install --no-install-recommends --yes git procps
 
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE NOTICE ./
