@@ -6,7 +6,9 @@ one transient archive, and only then the ledger says the piece is published: whe
 is, which piece it is by what it runs and reads, and which of the needed products it was made
 from. A piece is current while it is published as the plan now has it, made from the current
 products of the pieces it needs: an answer of a fit since redone is not, nor a piece whose
-arguments or inputs changed under its name, whose earlier product is cleared before it runs.
+arguments or the inputs it names changed under its name, whose earlier product is cleared
+before it runs. Inputs laid beside those a piece names change nothing of it, so a later run may
+lay more of them — the answers' cells, made after the fits — and the fits stand.
 
 A piece whose process runs for hours may mark, inside its product, points it could go on from
 (``adaptation_kept.py``). The run looks for new marks as the process runs, and after it ends
@@ -32,7 +34,7 @@ Ending the run's process ends its pieces, each with all it started
 ``adaptation_cell.py``'s cell:
 
     python scripts/adaptation_run.py --name NAME --commit SHA --platform colab \
-        --work DIR --out DIR --inputs DIR --reads DIGEST --kept-days 7 \
+        --work DIR --out DIR --inputs DIR --archives DIGEST [DIGEST ...] --kept-days 7 \
         --stage fits.txt --stage answers.txt --device cuda --workers 4 \
         --command "python -I scripts/fleet_chronos2_adapted.py"
 """
@@ -951,7 +953,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - a mac
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--reads", required=True, help="the digest of the inputs' archive")
+    parser.add_argument(
+        "--archives", nargs="+", required=True, help="the digests of the archives laid as inputs"
+    )
     parser.add_argument("--stage", type=Path, action="append", required=True)
     parser.add_argument("--command", required=True, help="what runs a piece, as one string")
     parser.add_argument("--device", default="cuda")
@@ -970,7 +974,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - a mac
     stages: list[tuple[Piece, ...]] = []
     for path in a.stage:
         earlier = [piece for stage in stages for piece in stage]
-        stages.append(pieces_of(path.read_text(), earlier, reads=a.reads))
+        stages.append(pieces_of(path.read_text(), earlier, inputs=a.inputs))
     a.work.mkdir(parents=True, exist_ok=True)
     ledger = Ledger(a.work / "ledger.jsonl", lambda: datetime.now(UTC))
     if a.continues:
@@ -1007,6 +1011,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - a mac
         name=a.name,
         commit=a.commit,
         platform=a.platform,
+        archives=" ".join(a.archives),
         started=begun.isoformat(),
         ended=datetime.now(UTC).isoformat(),
     )

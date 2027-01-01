@@ -50,6 +50,29 @@ Table = Mapping[str, Any]
 
 
 @dataclass(frozen=True)
+class GroupCells:
+    """One farm's cells of a comparison, as the reading reads them.
+
+    Attributes:
+        keys: Every cell of the three days: its hour, its turbine's start, its temperature.
+        target: What each cell read.
+        answer: The answer's forecast of each cell, the mean of its parts.
+        columns: Every column of the kinds' files, by name.
+        members: The bar's members read, in the order the rows state them.
+        cells: The cells read: answered by the answer and by every member, on no hour the
+            turbine's record stood still.
+    """
+
+    farm: str
+    keys: Sequence[Key]
+    target: np.ndarray
+    answer: np.ndarray
+    columns: Mapping[str, np.ndarray]
+    members: Sequence[str]
+    cells: np.ndarray
+
+
+@dataclass(frozen=True)
 class Side:
     """One farm's side of a comparison: the member led least, and each turbine's mean log ratio."""
 
@@ -109,8 +132,8 @@ def stood_still(hourly: Path, turbine: str) -> set[int]:
     return set(hours[1:][same].tolist())
 
 
-def group_counted(group: Table, dropped: set[tuple[str, str, str]]) -> Side:
-    """One farm's side of a comparison: each turbine's mean log ratio at the member led least."""
+def group_cells(group: Table, dropped: Collection[tuple[str, str, str]]) -> GroupCells:
+    """One farm's cells of a comparison: the answer, the members read and the cells they share."""
     farm, cells = str(group["farm"]), Path(str(group["cells"]))
     keys, columns = columns_of(cells, farm, list(group["kinds"]))
     of = str(group["of"])
@@ -134,14 +157,25 @@ def group_counted(group: Table, dropped: set[tuple[str, str, str]]) -> Side:
             continue
         members.append(member)
     read_cells = scope & np.all([np.isfinite(columns[f"mean_{m}"]) for m in members], axis=0)
+    return GroupCells(farm, keys, target, answer, columns, members, read_cells)
+
+
+def group_counted(group: Table, dropped: Collection[tuple[str, str, str]]) -> Side:
+    """One farm's side of a comparison: each turbine's mean log ratio at the member led least."""
+    found = group_cells(group, dropped)
+    farm, members, target = found.farm, found.members, found.target
     windows: dict[tuple[str, int], list[int]] = {}
-    for place in np.flatnonzero(read_cells):
-        windows.setdefault((keys[place][1], int(hours[place])), []).append(int(place))
+    for place in np.flatnonzero(found.cells).tolist():
+        key = found.keys[place]
+        windows.setdefault((key[1], int(key[0])), []).append(place)
     losses = {
         name: np.asarray(
             [np.mean((values[at] - target[at]) ** 2) for at in windows.values()], dtype=np.float64
         )
-        for name, values in (("", answer), *((m, columns[f"mean_{m}"]) for m in members))
+        for name, values in (
+            ("", found.answer),
+            *((m, found.columns[f"mean_{m}"]) for m in members),
+        )
     }
     kept = np.all([loss > 0 for loss in losses.values()], axis=0)
     of_turbine = np.asarray([axis.split("@")[0] for axis, _ in windows])[kept]
@@ -156,7 +190,7 @@ def group_counted(group: Table, dropped: set[tuple[str, str, str]]) -> Side:
 
 
 def counted(
-    rows: Table, dropped: set[tuple[str, str, str]], unread: Collection[str] = ()
+    rows: Table, dropped: Collection[tuple[str, str, str]], unread: Collection[str] = ()
 ) -> list[Counted]:
     """Every comparison of every row read: its ratio, turbines, windows and members.
 
@@ -203,6 +237,14 @@ def differing(again: Sequence[Counted], read_rows: Sequence[Mapping[str, str]]) 
     return out
 
 
+def dropped_by(checks: Mapping[str, Any]) -> set[tuple[str, str, str]]:
+    """The members the check's rule dropped from a bar: the cells, the farm and the member."""
+    return {
+        (cells, farm, member)
+        for cells, farm, member in (*checks["dropped"], *checks["dropped_in_parts"])
+    }
+
+
 def read_rows_of(read: Path, opening: Opening) -> list[dict[str, str]]:
     """The reading's rows, where the log holds them as its result.
 
@@ -228,11 +270,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
     opening = opened(arguments.opened_by)
     read = read_rows_of(arguments.read, opening)
     checks = json.loads((arguments.read / "checks.json").read_text())
-    dropped = {
-        (cells, farm, member)
-        for cells, farm, member in (*checks["dropped"], *checks["dropped_in_parts"])
-    }
-    again = counted(tomllib.loads(arguments.rows.read_text()), dropped, checks["unread"])
+    again = counted(tomllib.loads(arguments.rows.read_text()), dropped_by(checks), checks["unread"])
     apart = differing(again, read)
     record(opening, {"purpose": "recount", "comparisons": len(again), "apart": len(apart)})
     for row in again:

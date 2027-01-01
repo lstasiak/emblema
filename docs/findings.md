@@ -1,12 +1,14 @@
 # Findings
 
-What the project has measured, on one page. Every number is on the **validation side** and
-preliminary: each task's frozen test side is opened once, at the end. Each comparison was judged
-by a rule registered before its run ([preregistration](preregistration.md)); each row links the
-note that holds its evidence ([`verification/`](verification/README.md)). A row states direction
-and size; conditions and caveats are in its note.
+What the project has measured, on one page. Every number but one reading is on the
+**validation side** and preliminary: each task's frozen test side is opened once, at the end.
+The one is the fleet forecaster's reading on turbines and years held unread, named where it
+stands. Each comparison was judged by a rule registered before its run
+([preregistration](preregistration.md)); each row links the note that holds its evidence
+([`verification/`](verification/README.md)). A row states direction and size; conditions and
+caveats are in its note.
 
-Last updated 2026-12-29.
+Last updated 2027-01-01.
 
 ## Status
 
@@ -107,6 +109,12 @@ Last updated 2026-12-29.
   forecaster gains 18 % over zero-shot), but mixed in or read first they add nothing beyond
   equal steps on the real series, which already teach what they teach
   ([note](verification/synthetic-systems.md)).
+  **Read once on sixteen turbines and two years held unread**, it leads in every row of its
+  declared family: the farm's trees on a new turbine, and the best answer without the farm and
+  its own zero-shot form on a farm it never read, of the same maker or of another. These are
+  ratios of squared errors at the typical hour; in degrees its mean error on a new turbine is
+  12 % to 17 % under the trees', and its root mean square is level with theirs on one farm
+  ([note](verification/fleet-held-out-reading.md)).
   On labelled faults of wind turbines the departures, unchanged, do not rank the excerpts with a
   fault above those without (0.68 for the best of twelve; 0.73 with every value floored in its
   own channel's unit, no difference seen), and a model of normal behaviour ranked
@@ -313,6 +321,7 @@ Frozen encoder against its initialisation; M1, M2 = the two satellite missions.
 | The interval a lead on turbines read as new is judged by, simulated on the held-out reading's layout (two, four and ten turbines, starts every 35 days through two years) with spreads measured on validation cells, no lead planted, at a nominal 2.5 % | drawn over the starts alone it confirms a lead that is not there in 5 % to 34 % of readings, over the turbines alone in 1 % to 25 %; **both spreads added and read against Student's t: 0.1 % to 1.5 %**, the interval the held-out reading takes. It finds a true 0.80 in 80 % of readings on six turbines and 98.5 % on ten (39 % and 91 % in a family of four rows); in that family the least gain of 0.80 is reached in 32 % of readings on six turbines at a true 0.65. The validation rows of a farm read as new keep their leads under it: 0.554 [0.514; 0.598] and 0.569 [0.534; 0.605] of the bar, 0.816 [0.778; 0.857] of the zero-shot model | [forecaster-adaptation](verification/forecaster-adaptation.md) |
 | Chronos-2 fine-tuned for a new turbine of the third farm on that farm's other turbines (Hill of Towie, eleven turbines in four folds, fitted before 2020), first month of 31 starts in 2020 to 2022, the mean of two seeds at 64,000 steps, declared before the run; the interval over the turbines and the months of their starts, a family of two rows under Holm | from the start against the trees tuned or corrected by the turbine's own hours **0.689** [0.633; 0.751]; from 47 hours against the tuned trees **0.688** [0.597; 0.793]: both leads stand, below 1 on every turbine (0.60 to 0.75; 0.52 to 0.87), and both rows go to the held-out reading. The curves read 0.91 and 0.92 of their level at 32,000 steps, most of it by 48,000, so the steps are not settled. Over starts: without the converter's water 0.70 and 0.70; no lead on the main bearing (1.09 [0.99; 1.19], 1.05 [0.92; 1.19]) | [forecaster-adaptation](verification/forecaster-adaptation.md) |
 | Chronos-2's recipe for the held-out reading, read on one fold of each farm, the transfer on every read turbine, at a cut of 2022 (first month of starts in 2022, ten dates a farm): a constant rate, adapters kept every 16,000 steps, the mean of two seeds, declared before the runs | steps by the declared rule: **512,000** on the two farms of one maker (s 3.2 %, c47 7.5 % below 256,000) and **384,000** on the third; at those steps, over dates, Penmanshiel 0.711 [0.621; 0.796] of the trees with the turbine's history from the start and 0.730 [0.680; 0.782] of the tuned trees from 47 hours, Hill of Towie 0.580 [0.522; 0.641] and 0.671 [0.545; 0.801]. The mean of six kept adapters' answers reads **0.954** [0.945; 0.963] of the last two over five pairs: taken. Twice the rate saves no steps. Fitted on the maker's other farm, a farm read as new levels by 128,000 steps under the rule, 0.38 and 0.40 of the best answer from the turbine's own hours; 256,000 reads 2.0 % lower jointly (averaged 3.3 %), beyond the noise of the dates, and the held-out reading takes it at no cost (after the run). On two turbines that fit trails one on the farm's own other turbines by 31 %, with half their series | [forecaster-adaptation](verification/forecaster-adaptation.md) |
+| The fine-tuned forecaster **read once on the turbines and years held unread** (sixteen turbines of three farms, first month of starts in 2023 and 2024; fourteen fits, none reading a held turbine or an hour from 2023; a family of five rows under the interval over the turbines and the months of their starts, declared before the fits) | a lead in every row of the family. A new turbine from the start against the trees with its history **0.631** [0.562; 0.708] on two farms of one maker and **0.539** [0.449; 0.648] on the third; a new farm of the same maker **0.454** [0.392; 0.527] of the best answer without the farm and **0.385** [0.341; 0.434] of the zero-shot model; a farm of another maker **0.545** [0.491; 0.605] and **0.816** [0.768; 0.867]; from 47 hours on the third farm **0.660** [0.535; 0.814], on the two farms 0.735 [0.591; 0.914] beside. The least gain of 0.80 is reached in all but the zero-shot comparison on another maker's farm and the 47-hour row. No turbine reads at or over 1; six of eight predicted ranges held, the two of a new farm of the same maker read 1 % under. In degrees, read after the fact, the mean error on a new turbine falls from 0.87, 0.95 and 0.62 °C to 0.76, 0.84 and 0.52 °C, and the root mean square is level on one farm (1.55 °C) | [fleet-held-out-reading](verification/fleet-held-out-reading.md) |
 | Synthetic thermal systems (each one turbine's grey-box models on a real span's operating conditions, randomised within calibrated widths; a generic arm of coupled random filters) as fine-tuning data beside a farm's turbines, Kelmarsh fold 0, 2,000 steps, one seed, the 2019 cells of one turbine; a diagnostic of the method, no registered rule | mixed at 1/8 of the draws 1.009 [0.983; 1.037] of the real series alone (generic 1.030 [1.010; 1.048], harm); read first, then the real series, 0.991 [0.964; 1.016] of the real series twice at equal steps; fitted on the systems alone 0.817 of zero-shot, against 0.710 for the real series alone; on held-out systems the real series alone answer as well as the systems (1.817 and 1.800 of an oracle). The systems match the real changes' correlations to about 0.08, but a classifier still tells them apart (no heat flow between components, no sensor noise) | [synthetic-systems](verification/synthetic-systems.md) |
 | Events the channels' departures miss, against other detectors with no label at 1 % false alarms | others find 6 of 13, 3.67 beyond chance, at most 10.67 possible, least 11; stays deferred; fusion +0.131 [+0.037; +0.234] over `channel_local`, +0.066 [−0.052; +0.176] over the mean of the departures | [telemetry-ceiling](verification/telemetry-ceiling.md) |
 | The 11 events nothing found, on their annotated channels, ten minutes against the hour | one gained, two lost, least 4; not queued; six stand out at the hour beyond chance | [telemetry-ceiling](verification/telemetry-ceiling.md) |
@@ -366,18 +375,12 @@ Frozen encoder against its initialisation; M1, M2 = the two satellite missions.
    the base stays a comparison on the half. The named levers for a larger gain remain the
    pretext (a cell's mean, which interpolation answers on a grid) and the scale of data in the
    tasks' regime (credentialed MIMIC-IV or the full eICU).
-2. On validation years the fine-tuned forecaster leads the farm's trees on a new turbine, and its
-   recipe is fixed for the held-out reading: low-rank adapters at a constant rate for 512,000
-   steps on the farms of one maker and 384,000 on the third (a farm of the maker read as new
-   at 256,000 of the fit on the other), draws of 47 to 720 hours from the start and of exactly
-   47 hours for the 47-hour rung, each answer the mean of the last three kept adapters of each of
-   two seeds, 16,000 steps apart; synthetic thermal systems in its fine-tuning added nothing beyond
-   equal steps, so it reads without them. Its leads are read by an interval over the turbines
-   and the months of their starts
-   ([ADR-0087](adr/0087-a-lead-on-a-few-units-is-held-to-their-spread-as-well-as-the-occasions.md)),
-   since the interval over starts alone confirms a lead on a new turbine too easily. The third
-   farm's new turbines, fitted on their own farm, lead its trees under that interval and join
-   the reading. One declared reading follows on the turbines and years held unread. The
+2. Read once on turbines and years held unread, the fine-tuned forecaster leads in every row
+   of its declared family, by the least gain on a new turbine from the start and on a farm of
+   the same maker read as new, under an interval over the turbines and the months of their
+   starts
+   ([ADR-0087](adr/0087-a-lead-on-a-few-units-is-held-to-their-spread-as-well-as-the-occasions.md)).
+   Whether that lead finds faults sooner is not shown. The
    detector of faults for the fault benchmark's held-out turbines is not set yet. On the
    repaired test of added slow rises a tabular foundation model given the farm's other
    turbines passed the floor, level with the farm's trees. With a failed sensor's readings
@@ -387,5 +390,5 @@ Frozen encoder against its initialisation; M1, M2 = the two satellite missions.
    benchmark's held-out turbines stay unopened until a foundation model shows more than a tie with the trees.
    On a turbine's own first three days the tabular model's lead over a ridge and small trees
    was not resolved, so no foundation model is read on the faults or on the fault benchmark's
-   held-out turbines, and the work returns to the forecast's reading.
+   held-out turbines.
 3. Open the frozen test side once.

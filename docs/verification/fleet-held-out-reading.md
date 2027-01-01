@@ -114,3 +114,125 @@ for Kelmarsh and Penmanshiel, the store's stamps on the publications. The fits' 
 of two seeds' averaged answers on five validation pairs (0.005 to 0.046, root mean square 0.0253, stated as 0.026). Row 4 reads one adapter a seed:
 the seeds of such a fit lay 0.021 apart at 16,000 on validation (0.004 to 0.021 at five kept
 points); the last adapters of the long fits, 0.033.
+
+## 2027-01-01 — measured: the fine-tuned forecaster leads in every row of the declared family on the turbines and years held unread
+
+**Question.** As declared on 2026-12-17: on turbines nothing read, in 2023 and 2024, does the
+fine-tuned forecaster lead the farm's trees on a turbine new to it, and the best answer
+without the farm and the zero-shot model on a farm new to it?
+
+**Conditions.** Declared at `d956b6847`, read once at `45ff1ed75` as `read --amended`; tier M.
+
+- *Amended.* Three scripts that run the fits on the card changed before anything was opened:
+  a fit is known by the bytes of the inputs it names, not by the digest of the whole input
+  archive, so the answering session, which adds the opened hours, keeps the fourteen fits. No
+  reading script, row, bar or threshold changed, nor the register.
+- *Fits.* A Colab RTX PRO 6000, 2026-12-30 10:39 to 2026-12-31 17:17 UTC, under the pinned
+  packages, in three sessions: one stopped on purpose at 32,000 steps, to show that a fit goes
+  on (four did, from there), one cut by the platform's limit of 24 hours (four went on from
+  368,000 or 384,000). No fit was withdrawn.
+- *Opening.* 2026-12-31 19:42 UTC, after the last fit was published; the hours, cells,
+  zero-shot model, local models and trees on an M1 Pro (MPS, fp32), about seven hours.
+- *Answers.* One session on the same card, 2027-01-01: 104 answers and three anchors in
+  2,728 s; no fit ran.
+- *Checks by counts, before any loss.* Passed over 1,166 files: no member dropped, no row left
+  unread. By the declared rule the three ridges of a turbine's own hours, which answer 33 % to
+  67 % of the cells, are no members of the bars of rows 3 and 4; row 3's bar leaves 0.1 % of
+  Penmanshiel's cells unanswered.
+- *Second count.* All 48 comparisons alike in ratio, turbines, windows and member
+  (`fleet_held_out_recount.py`).
+
+**The declared rows.** A ratio is the geometric mean over windows, each a turbine's hour, of
+the answer's squared error over the bar's, in scores; under 1 the forecaster leads.
+
+| Row | Against | Turbines | Ratio | Each turbine | Predicted | Reads as |
+|---|---|---|---|---|---|---|
+| 1. A new turbine from the start | the trees with the turbine's history | 6 | 0.631 [0.562; 0.708] | 0.57 to 0.69 | 0.59 to 0.84 | leads, by a fifth |
+| 2. The same from 47 hours, beside | the tuned trees | 6 | 0.735 [0.591; 0.914] | 0.54 to 0.91 | 0.30 to 0.82 | descriptive |
+| 3. A new farm of the same maker | the bar without the farm | 6 | 0.454 [0.392; 0.527] | 0.41 to 0.57 | 0.46 to 0.63 | leads, by a fifth |
+| | the zero-shot model | 6 | 0.385 [0.341; 0.434] | 0.35 to 0.41 | 0.39 to 0.51 | leads, by a fifth |
+| 4. A farm of another maker as new | the bar without the farm | 10 | 0.545 [0.491; 0.605] | 0.42 to 0.58 | 0.52 to 0.63 | leads, by a fifth |
+| | the zero-shot model | 10 | 0.816 [0.768; 0.867] | 0.78 to 0.86 | 0.76 to 0.88 | leads, no fifth |
+| 5. A new turbine of Hill of Towie from the start | the trees with the turbine's history | 10 | 0.539 [0.449; 0.648] | 0.27 to 0.65 | 0.50 to 0.66 | leads, by a fifth |
+| 6. The same from 47 hours | the tuned trees | 10 | 0.660 [0.535; 0.814] | 0.35 to 0.80 | 0.52 to 0.82 | leads, no fifth |
+
+**Read beside.**
+
+| Row | 2023 | 2024 | Other |
+|---|---|---|---|
+| 1 | 0.631 [0.558; 0.714] | 0.604 [0.504; 0.724] | |
+| 2 | 0.743 [0.601; 0.918] | 0.665 [0.446; 0.993] | |
+| 3, the bar | 0.471 [0.415; 0.534] | 0.442 [0.343; 0.568] | read before 0.466 [0.429; 0.506]; at 128,000 0.467 [0.401; 0.543] |
+| 3, zero-shot | 0.380 [0.330; 0.437] | 0.400 [0.340; 0.472] | read before 0.381 [0.341; 0.426]; at 128,000 0.395 [0.352; 0.444] |
+| 4, the bar | 0.538 [0.482; 0.600] | 0.554 [0.473; 0.648] | read before 0.557 [0.522; 0.595]; mean of six 0.539 [0.485; 0.598] |
+| 4, zero-shot | 0.805 [0.746; 0.868] | 0.830 [0.765; 0.899] | read before 0.810 [0.764; 0.858]; mean of six 0.806 [0.758; 0.857] |
+| 5 | 0.552 [0.476; 0.641] | 0.524 [0.411; 0.667] | |
+| 6 | 0.726 [0.641; 0.824] | 0.588 [0.409; 0.846] | |
+
+- *Hill of Towie's interventions.* Within the works on blades against the same starts on the
+  turbines whose works had ended, rows 4 (the bar, the zero-shot model), 5 and 6 read 0.522,
+  0.796, 0.584 and 0.750 against 0.528, 0.762, 0.560 and 0.794; within the tuning campaign
+  against the turbines out of it, 0.503, 0.824, 0.476 and 0.557 against 0.510, 0.766, 0.615
+  and 0.763. Every point lies under 1; row 6's intervals on the two sets of blade works
+  reach 1.21 and 1.26, on 263 and 432 windows.
+- *By turbine.* None of the 346 turbine ratios of the 48 comparisons reaches 1 (largest 0.94).
+- *A farm at a time, over starts.* Every first-month ratio lies under 1 with its interval,
+  the weakest row 4 against the zero-shot model at 0.816 [0.788; 0.843]; a seed alone reads
+  0.01 to 0.04 above the two seeds' mean.
+- *By group of temperatures.* Of 88 readings two points lie over 1, both in row 2 on
+  Penmanshiel: the stator 1.072 [0.916; 1.246] and the pitch motors 1.111 [1.000; 1.253]. Four
+  more intervals reach 1: Penmanshiel's stator in row 1 (0.890), Hill of Towie's main bearing
+  in rows 4 and 5 (0.880, 0.902) and its transformer in row 4 (0.908), each against the bar.
+
+**In degrees, read after the fact.** The ratio is of squared errors in scores at the typical
+window. `fleet_held_out_celsius.py`, written after the reading and run at `a5dde2d3d`, turns
+the same cells into degrees Celsius, the answer beside the member the reading named, with no
+interval and no verdict. The last column is the two mean squared errors in scores, pooled
+over cells.
+
+| Row | Farm | Mean error, answer / member | Root mean square | Cells nearer | Squared, pooled |
+|---|---|---|---|---|---|
+| 1 | Kelmarsh | 0.76 / 0.87 | 1.55 / 1.55 | 60 % | 0.81 |
+| 1 | Penmanshiel | 0.84 / 0.95 | 1.78 / 1.85 | 60 % | 0.56 |
+| 2 | Kelmarsh | 0.83 / 0.92 | 1.75 / 1.57 | 61 % | 1.04 |
+| 2 | Penmanshiel | 0.96 / 0.97 | 1.95 / 1.86 | 56 % | 0.74 |
+| 3, the bar | Kelmarsh | 0.87 / 1.15 | 1.69 / 2.13 | 63 % | 0.42 |
+| 3, the bar | Penmanshiel | 1.02 / 1.32 | 2.09 / 2.41 | 63 % | 0.36 |
+| 3, zero-shot | Kelmarsh | 0.87 / 1.37 | 1.69 / 2.51 | 69 % | 0.38 |
+| 3, zero-shot | Penmanshiel | 1.02 / 1.65 | 2.09 / 3.23 | 68 % | 0.32 |
+| 4, the bar | Hill of Towie | 0.80 / 1.04 | 1.48 / 1.93 | 60 % | 0.40 |
+| 4, zero-shot | Hill of Towie | 0.80 / 0.95 | 1.48 / 1.68 | 58 % | 0.89 |
+| 5 | Hill of Towie | 0.52 / 0.62 | 0.94 / 1.09 | 57 % | 0.74 |
+| 6 | Hill of Towie | 0.59 / 0.66 | 1.09 / 1.18 | 55 % | 0.41 |
+
+On a new turbine from the start the median error is 0.33, 0.31 and 0.29 against the trees'
+0.46, 0.43 and 0.35. In these rows the hundredth of cells an answer misses most holds 35 % to
+46 % of its squared error in degrees. A score is held to a bound, and a miss there reads
+smaller than it was: 70 of Hill of Towie's 143,076 cells lie at it, none on the other farms.
+
+**Conclusions.**
+
+1. The forecaster leads in every row of the family. It leads by a fifth on a new turbine from
+   the start (rows 1 and 5), on a new farm of the same maker against both comparators, and on
+   a farm of another maker against the bar without it; not against the zero-shot model there,
+   as predicted, nor from 47 hours on Hill of Towie.
+2. Six of the eight predicted ranges held. Row 3 read 1 % under its range on both comparisons;
+   the turbines read before read the same in the same years (0.466 and 0.381), so the cause
+   lies in the fits' further year of hours or in the later years, not in the turbines held
+   unread. Row 1 was predicted to lead without a gain, and gains.
+3. The turbines held unread read as those read before in rows 3 and 4, and every row's
+   interval lies under 1 within 2023 and within 2024.
+4. The lead is one of the typical window. In degrees the mean error is lower in every row on
+   every farm: by 12 % to 17 % against the farm's trees from the start, 1 % to 12 % from 47
+   hours, 16 % to 38 % on a farm read as new. The root mean square is level on Kelmarsh in
+   row 1 and 5 % to 12 % higher in row 2, where a few large misses weigh most.
+5. The weak places are those validation named: the temperatures that follow load and pitch on
+   Penmanshiel, whose early years lack the blade angle, and Hill of Towie's main bearing.
+
+**Limitations.** Those declared stand. The table in degrees was designed after the reading and
+is a description. An upper edge lies 1.24, 1.20 and 1.23 over its point in rows 2, 5 and 6,
+further than the simulation's 1.18 and 1.12 to 1.15. The fits ran in three sessions, one cut
+by the platform; each went on from its kept state, and the check held every fit to one
+record. The published weights were fetched by name, at no pinned revision. Row 3's departure
+cannot be parted between the longer fit and the later years without another fit. A forecast's
+lead says nothing yet of faults found from its residuals.

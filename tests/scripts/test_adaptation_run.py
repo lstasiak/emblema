@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,14 @@ f2 fit --hourly @IN@/h --seed 2 --out @OUT@/fits/f2
 ANSWERS = """
 a1 answer --fits @OUT@/fits/f1 @OUT@/fits/f2 --out @OUT@/answers/a1.csv
 a2 answer --fits @OUT@/fits/f2 --out @OUT@/answers/a2.csv
+"""
+# Fits that read inputs of their own, and an answer of cells laid only after them.
+FITS_APART = """
+f1 fit --hourly @IN@/h --seed 1 --out @OUT@/fits/f1
+f2 fit --hourly @IN@/g --seed 2 --out @OUT@/fits/f2
+"""
+ANSWERS_LATER = """
+a1 answer --cells @IN@/cells/c.csv --fits @OUT@/fits/f1 @OUT@/fits/f2 --out @OUT@/answers/a1.csv
 """
 # A piece's process: a fit writes its record, its adapters and its weights; an answer reads each
 # fit's record and writes what it read. Every call is recorded, with what the process could see.
@@ -107,8 +116,11 @@ if kind == "fit":
         sys.exit(4)
 else:
     fits = arguments[arguments.index("--fits") + 1 : arguments.index("--out")]
+    read = [open(fit + "/fit.json").read() for fit in fits]
+    if "--cells" in arguments:
+        read.append(open(arguments[arguments.index("--cells") + 1]).read())
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    open(out, "w").write("; ".join(open(fit + "/fit.json").read() for fit in fits))
+    open(out, "w").write("; ".join(read))
 """
 
 
@@ -177,6 +189,7 @@ class Bench:
         self.store = DirectoryStore(tmp_path / "store")
         self.work = tmp_path / "work"
         self.calls = tmp_path / "calls.txt"
+        self.inputs = tmp_path / "in"
         (tmp_path / "stand_in.py").write_text(STAND_IN)
         monkeypatch.setenv("CALLS", str(self.calls))
         monkeypatch.setenv("REPO", str(Path(__file__).resolve().parents[2]))
@@ -202,7 +215,7 @@ class Bench:
         made = Machine(
             command=(sys.executable, str(self.root / "stand_in.py")),
             device="cpu",
-            inputs=self.root / "in",
+            inputs=self.inputs,
             out=self.root / machine / "out",
             work=self.work,
             workers=workers,
@@ -304,11 +317,66 @@ def test_a_piece_makes_what_it_names_and_needs_the_pieces_whose_products_it_read
             "no earlier stage",
         ),
         ("a3 answer --fits x@OUT@/fits/f1 --out @OUT@/answers/a3.csv", "no earlier stage makes"),
+        ("f3 fit --hourly x@IN@/h --out @OUT@/fits/f3", "not a path under @IN@"),
+        ("f3 fit --hourly=@IN@/h --out @OUT@/fits/f3", "not a path under @IN@"),
+        ("f3 fit --hourly @IN@ --out @OUT@/fits/f3", "not a path under @IN@"),
+        ("f3 fit --hourly @IN@/ --out @OUT@/fits/f3", "not a path under @IN@"),
+        ("f3 fit --hourly @IN@//h --out @OUT@/fits/f3", "not a path under @IN@"),
+        ("f3 fit --hourly @IN@/./h --out @OUT@/fits/f3", "not a path under @IN@"),
+        ("f3 fit --hourly @IN@/h/../../x --out @OUT@/fits/f3", "not a path under @IN@"),
+        ("f3 fit --hourly @IN@/h@IN@/g --out @OUT@/fits/f3", "not a path under @IN@"),
     ],
 )
 def test_a_piece_whose_product_or_needs_cannot_be_told_is_refused(line: str, said: str) -> None:
     with pytest.raises(SystemExit, match=said):
         pieces_of(line, pieces_of(FITS))
+
+
+def laid(root: Path, files: dict[str, str]) -> Path:
+    """Inputs as a run lays them: each file at its path under ``root``."""
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return root
+
+
+def test_a_piece_is_known_by_the_bytes_of_the_inputs_it_names_wherever_they_lie(
+    tmp_path: Path,
+) -> None:
+    files = {"h/x.csv": "h", "h/deep/y.csv": "y", "g/x.csv": "g"}
+
+    def known(name: str, **changed: str | None) -> dict[str, str]:
+        given = {k: v for k, v in {**files, **changed}.items() if v is not None}
+        pieces = pieces_of(FITS_APART, inputs=laid(tmp_path / name, given))
+        return {p.label: p.command for p in pieces}
+
+    here = known("here")
+    # Not where the inputs lie, nor what else lies beside them.
+    assert known("elsewhere/deeper") == here
+    assert known("beside", **{"cells/c.csv": "opened", "h2/x.csv": "h"}) == here
+    # What lies under a path a piece names, by name and bytes: that piece alone is another.
+    for name, changed in (
+        ("byte", {"h/deep/y.csv": "Y"}),
+        ("more", {"h/z.csv": "z"}),
+        ("renamed", {"h/x.csv": None, "h/x2.csv": "h"}),
+        ("gone", {"h/x.csv": None, "h/deep/y.csv": None}),
+    ):
+        other = known(name, **changed)
+        assert (other["f1"] != here["f1"], other["f2"]) == (True, here["f2"]), name
+
+    # A file it names, by its bytes; and a file is not a directory, even an empty one of each.
+    def file_named(name: str, files: dict[str, str]) -> str:
+        line = "f1 fit --cells @IN@/c.csv --out @OUT@/f"
+        return pieces_of(line, inputs=laid(tmp_path / name, files))[0].reads
+
+    assert file_named("c1", {"c.csv": "c"}) != file_named("c2", {"c.csv": "C"})
+    assert file_named("c3", {"c.csv": "c", "d.csv": "d"}) == file_named("c4", {"c.csv": "c"})
+    (tmp_path / "empty-directory/c.csv").mkdir(parents=True)
+    assert file_named("empty-file", {"c.csv": ""}) != file_named("empty-directory", {})
+    # A piece that names no input, and any piece read with no inputs laid, reads nothing.
+    fits = pieces_of(FITS_APART, inputs=tmp_path / "here")
+    assert pieces_of(ANSWERS, fits, inputs=tmp_path / "here")[0].reads == ""
+    assert {p.reads for p in pieces_of(FITS_APART)} == {""}
 
 
 def test_a_piece_cannot_need_a_piece_of_its_own_stage() -> None:
@@ -340,10 +408,8 @@ def test_an_answer_stands_only_as_planned_and_on_the_products_it_was_made_from()
     # Nor does a product made by another command under the same label, or what was made from it.
     other = Published(reference="one", command="another command", made_from={})
     assert current(pieces, {**held, "f1": other}) == {"f2"}
-    # A piece is what it runs and what it reads: the same lines over other inputs are others.
-    again = {p.label: p for p in pieces_of(FITS, reads="other inputs")}
-    assert current(again, held) == set()
-    assert again["f1"].command != pieces["f1"].command
+    # A piece is what it runs and what it reads: the same line over other inputs is another.
+    assert current({**pieces, "f1": replace(pieces["f1"], reads="other inputs")}, held) == {"f2"}
     assert pieces_of(FITS)[0].command == pieces["f1"].command
 
 
@@ -554,6 +620,47 @@ def test_on_a_new_machine_no_fit_is_redone_and_an_answer_reads_the_fetched_produ
     assert bench.run("two").left() == []
     # What no piece left to run needs is not fetched: a2's product stays in the store alone.
     assert not (bench.root / "two/out/answers/a2.csv").exists()
+
+
+def test_inputs_laid_beside_leave_every_fit_standing_and_its_answers_read_them(
+    bench: Bench,
+) -> None:
+    bench.inputs = laid(
+        bench.root / "first", {"h/x.csv": "h", "g/x.csv": "g", "cells/c.csv": "old"}
+    )
+    bench.stages = (pieces_of(FITS_APART, inputs=bench.inputs), ())
+    assert bench.ran() == ["f1", "f2"]
+
+    # Another machine, the same inputs laid elsewhere and the answers' cells laid over them.
+    bench.inputs = laid(
+        bench.root / "second", {"h/x.csv": "h", "g/x.csv": "g", "cells/c.csv": "opened"}
+    )
+    fits = pieces_of(FITS_APART, inputs=bench.inputs)
+    bench.stages = (fits, pieces_of(ANSWERS_LATER, fits, inputs=bench.inputs))
+
+    assert bench.ran_on("two") == ["a1"]
+    assert (bench.root / "two/out/answers/a1.csv").read_text() == (
+        "f1 generation 1; f2 generation 1; opened"
+    )
+    assert [len(bench.events(fit, "started")) for fit in ("f1", "f2")] == [1, 1]
+    assert bench.run("two").left() == []
+
+
+def test_inputs_laid_over_a_file_a_fit_reads_make_that_fit_again_and_no_other(
+    bench: Bench,
+) -> None:
+    bench.inputs = laid(bench.root / "first", {"h/x.csv": "h", "g/x.csv": "g"})
+    bench.stages = (pieces_of(FITS_APART, inputs=bench.inputs), ())
+    bench.ran()
+
+    bench.inputs = laid(
+        bench.root / "second", {"h/x.csv": "h, laid over", "g/x.csv": "g", "cells/c.csv": "c"}
+    )
+    fits = pieces_of(FITS_APART, inputs=bench.inputs)
+    bench.stages = (fits, pieces_of(ANSWERS_LATER, fits, inputs=bench.inputs))
+
+    assert bench.ran_on("two") == ["a1", "f1"]
+    assert bench.run("two").left() == []
 
 
 def test_only_what_a_piece_still_to_run_needs_is_fetched(bench: Bench) -> None:

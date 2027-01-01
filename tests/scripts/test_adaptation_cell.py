@@ -13,17 +13,20 @@ from typing import Any
 import pytest
 
 from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifactStore
+from emblema.shared.kernel.retention import Retention
 from scripts.adaptation_cell import (
     TORCH_INDEX,
     WEIGHTS,
     cell_of,
     main,
+    place_of,
     read_plan,
     wrapped,
 )
 from scripts.cell_parts import COLAB, KAGGLE, MAC, Platform, faults_of
 from scripts.fetch_published import fetch_run
 from scripts.forecaster_pins import FORECASTER, TORCH
+from scripts.put_archive import archived, files_of
 
 REPO = Path(__file__).resolve().parents[2]
 COMMIT = "a" * 40
@@ -42,9 +45,11 @@ def plan_file(tmp_path: Path, **changed: object) -> Path:
     """A plan's files, the fits given as ``fits`` in place of the usual two."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     fits = changed.pop("fits", FITS)
+    answers = changed.pop("answers", ANSWERS)
     assert isinstance(fits, tuple)
+    assert isinstance(answers, tuple)
     (tmp_path / "fits.txt").write_text("# the fits\n" + "\n".join(fits) + "\n")
-    (tmp_path / "answers.txt").write_text("\n".join(ANSWERS) + "\n")
+    (tmp_path / "answers.txt").write_text("".join(f"{answer}\n" for answer in answers))
     fields: dict[str, object] = {
         "name": "run",
         "commit": COMMIT,
@@ -61,7 +66,7 @@ def plan_file(tmp_path: Path, **changed: object) -> Path:
 def test_the_plan_reads_its_pieces_and_what_each_makes_and_needs(tmp_path: Path) -> None:
     plan = read_plan(plan_file(tmp_path, per_card=3, continues="c" * 64, kept_days=5))
 
-    assert (plan.name, plan.commit, plan.inputs) == ("run", COMMIT, INPUTS)
+    assert (plan.name, plan.commit, plan.inputs) == ("run", COMMIT, (INPUTS,))
     assert (plan.per_card, plan.cards, plan.continues, plan.kept_days) == (3, 1, "c" * 64, 5)
     assert [(p.label, p.product, p.needs) for p in (*plan.fits, *plan.answers)] == [
         ("f1", "fits/f1", ()),
@@ -70,6 +75,8 @@ def test_the_plan_reads_its_pieces_and_what_each_makes_and_needs(tmp_path: Path)
         ("a2", "answers/a2.csv", ("f2",)),
     ]
     assert read_plan(plan_file(tmp_path / "plain")).kept_days == 7
+    several = read_plan(plan_file(tmp_path / "several", inputs=[INPUTS, "c" * 64]))
+    assert several.inputs == (INPUTS, "c" * 64)
 
 
 @pytest.mark.parametrize(
@@ -77,6 +84,12 @@ def test_the_plan_reads_its_pieces_and_what_each_makes_and_needs(tmp_path: Path)
     [
         ({"commit": "abc"}, "40 hex"),
         ({"inputs": "abc"}, "by its digest"),
+        ({"inputs": []}, "by its digest"),
+        ({"inputs": [INPUTS, "abc"]}, "by its digest"),
+        ({"inputs": [INPUTS, INPUTS]}, "each archive once"),
+        ({"inputs": [1]}, "by a list of digests"),
+        ({"inputs": [["x"]]}, "by a list of digests"),
+        ({"inputs": 5}, "by a list of digests"),
         ({"continues": "abc"}, "by its digest"),
         ({"name": "a run"}, "no plain directory name"),
         ({"per_card": 0}, "at least"),
@@ -266,8 +279,11 @@ if kind == "fit":
     open(out + "/checkpoint/model.safetensors", "w").write("x" * 1000)
 else:
     fits = arguments[arguments.index("--fits") + 1 : arguments.index("--out")]
+    read = [open(fit + "/fit.json").read() for fit in fits]
+    if "--cells" in arguments:
+        read.append(open(arguments[arguments.index("--cells") + 1]).read())
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    open(out, "w").write("; ".join(open(fit + "/fit.json").read() for fit in fits))
+    open(out, "w").write("; ".join(read))
 """,
     "put_archive.py": """
 import argparse, os, sys
@@ -290,8 +306,17 @@ from pathlib import Path
 from emblema.shared.adapters.storage.local_directory import LocalDirectoryArtifactStore
 from scripts.fetch_published import fetch_archive, transient
 store = LocalDirectoryArtifactStore(Path(os.environ["STORE"]))
+refused_once = Path(os.environ["CALLS"] + ".refused")
+if sys.argv[1] == "archive":
+    with open(os.environ["CALLS"] + ".fetched", "a") as fetched:
+        fetched.write(sys.argv[2] + "\\n")
 if sys.argv[1] == "holds":
     print("yes" if store.exists(transient(sys.argv[2])) else "no")
+elif sys.argv[2] in os.environ.get("REFUSED", "").split():
+    sys.exit("refused")
+elif sys.argv[2] in os.environ.get("REFUSED_ONCE", "").split() and not refused_once.exists():
+    refused_once.write_text(sys.argv[2])
+    sys.exit("refused once")
 elif sys.argv[2] == os.environ["INPUTS"]:
     Path(sys.argv[3]).mkdir(parents=True, exist_ok=True)
 else:
@@ -348,6 +373,7 @@ class Rented:
             (self.tmp / "MyDrive").mkdir(exist_ok=True)
             (root / "drive/MyDrive").symlink_to(self.tmp / "MyDrive")
         self.calls.unlink(missing_ok=True)
+        Path(str(self.calls) + ".fetched").unlink(missing_ok=True)
         script = cell.split("\n", 1)[1] if cell.startswith("%%bash") else cell
         done = subprocess.run(
             ["/bin/bash" if self.platform.hosted else "bash"],
@@ -372,6 +398,11 @@ class Rented:
 
     def labels(self) -> list[str]:
         return sorted(str(call["label"]) for call in self.called())
+
+    def fetched(self) -> list[str]:
+        """The archives the cell asked for since the run began, in order."""
+        said = Path(str(self.calls) + ".fetched")
+        return said.read_text().split() if said.exists() else []
 
     def work(self, machine: str = "one") -> Path:
         if self.platform is COLAB:
@@ -411,6 +442,89 @@ def test_the_whole_cell_runs_every_piece_and_leaves_a_run_to_read_back(tmp_path:
     assert record["products_kept_until"] is not None
     assert (tmp_path / "back/logs/f1.log").exists()
     assert (tmp_path / "back/fits.txt").exists()
+
+
+def test_a_run_that_lays_the_answers_cells_beside_its_inputs_fits_nothing_again(
+    tmp_path: Path,
+) -> None:
+    machine = Rented(tmp_path)
+    store = LocalDirectoryArtifactStore(machine.store)
+
+    def archive(name: str, files: dict[str, str]) -> str:
+        root = tmp_path / "archives" / name
+        for path, text in files.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+        ref = store.put(archived(root, files_of(root, sorted(files))), Retention.TRANSIENT)
+        return str(ref.checksum).removeprefix("sha256:")
+
+    first = archive("first", {"h/x.csv": "h", "cells/c.csv": "old"})
+    cells = archive("cells", {"cells/c.csv": "opened", "cells/later.csv": "later"})
+    answer = "a1 answer --cells @IN@/cells/c.csv --fits @OUT@/fits/f1 --out @OUT@/answers/a1.csv"
+    said = machine.run("one", plan="first", inputs=[first], answers=())
+    assert (machine.labels(), "=== not published: none" in said) == (["f1", "f2"], True)
+
+    # The machine is gone; the next run lays the cells over the same inputs, in the plan's order.
+    shutil.rmtree(tmp_path / "one")
+    said = machine.run("two", plan="second", inputs=[first, cells], answers=(answer,))
+
+    assert machine.labels() == ["a1"]
+    assert "=== not published: none" in said
+    assert (tmp_path / "two/out/run/answers/a1.csv").read_text() == "fit f1; opened"
+    record = json.loads((machine.work() / "run.json").read_text())
+    assert record["archives"] == f"{first} {cells}"
+    # An archive laid over a file the fits read makes them others, and they run again; the
+    # stand-ins make the same products, so the answer made from them stands.
+    over = archive("over", {"h/x.csv": "h, laid over"})
+    machine.run("two", plan="third", inputs=[first, cells, over], answers=(answer,))
+    assert machine.labels() == ["f1", "f2"]
+    # Each list of archives is laid apart: a run of the first alone sees nothing the others laid.
+    machine.run("two", plan="fourth", inputs=[first], answers=())
+    laid = sorted(p.name for p in (tmp_path / "two/inputs").iterdir())
+    assert laid == sorted([first, place_of((first, cells)), place_of((first, cells, over))])
+    assert not (tmp_path / "two/inputs" / first / "cells/later.csv").exists()
+
+
+def test_inputs_are_laid_whole_and_apart_and_a_run_that_cannot_lay_them_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    machine = Rented(tmp_path)
+    store = LocalDirectoryArtifactStore(machine.store)
+    digests = []
+    # The fits read h; the second archive lays what no fit reads.
+    for name, text in (("h", "h"), ("c", "c")):
+        root = tmp_path / "archives" / name
+        (root / name).mkdir(parents=True)
+        (root / name / "x.csv").write_text(text)
+        ref = store.put(archived(root, files_of(root, [name])), Retention.TRANSIENT)
+        digests.append(str(ref.checksum).removeprefix("sha256:"))
+    machine.environment["REFUSED_ONCE"] = digests[1]
+
+    said = machine.run("one", inputs=digests, answers=())
+
+    # The second attempt goes on from the archive the first did not lay.
+    assert "inputs attempt 1 did not finish" in said
+    assert machine.fetched() == [digests[0], digests[1], digests[1]]
+    assert machine.labels() == ["f1", "f2"]
+    inputs = tmp_path / "one/inputs"
+    laid = inputs / place_of(tuple(digests))
+    assert sorted(p.name for p in inputs.iterdir()) == [laid.name]
+    assert sorted(p.name for p in laid.iterdir()) == ["c", "h"]
+    # A file no archive holds, left among the inputs the fits read, is gone before the next run
+    # of the same plan on this machine reads them: the fits stand.
+    (laid / "h/.DS_Store").write_text("left by another program")
+    machine.run("one", inputs=digests, answers=())
+    assert machine.labels() == []
+    assert not (laid / "h/.DS_Store").exists()
+    # An archive that cannot be fetched at all: the cell says so, starts no run, and leaves the
+    # inputs an earlier run laid as they lie.
+    machine.environment["REFUSED"] = digests[1]
+    said = machine.run("one", plan="refused", name="refused", inputs=digests, answers=())
+    assert "inputs not fetched" in said
+    assert "=== not published" not in said
+    assert machine.labels() == []
+    assert sorted(p.name for p in laid.iterdir()) == ["c", "h"]
+    assert sorted(p.name for p in inputs.iterdir()) == [laid.name]
 
 
 def test_a_machine_taken_away_costs_no_fit_the_store_holds(tmp_path: Path) -> None:
