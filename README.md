@@ -76,7 +76,8 @@ label budgets.
 
 ## Status
 
-Preliminary, on validation data; each task's test data is used once, at the end.
+Preliminary, on validation data but for one reading of wind turbines held unread; each task's
+test data is used once, at the end.
 
 **The research question: does pretraining without labels pay off at few labels?**
 
@@ -103,9 +104,9 @@ Preliminary, on validation data; each task's test data is used once, at the end.
   first mission, about 10 fewer than trees taught the events; no pretext tried does better.
 - A published forecaster (Chronos-2) zero-shot halves the best classical error on one mission's
   later years, where our pretrained forecaster does not carry, is level on the other, and trails
-  the farm's trees on a new wind turbine. Fine-tuned on a farm's other turbines it leads those
-  trees by 13 to 28 %; fine-tuned on one maker's farms, it leads its zero-shot form by 18 % on another
-  maker's farm (validation years); both await one reading on turbines and years held unread.
+  the farm's trees on a new wind turbine. Fine-tuned and read once on turbines and years held
+  unread, it leads those trees on a new turbine of a farm it was tuned on (mean error 12 to
+  17 % lower in degrees) and its zero-shot form on a farm it never read.
 - On wind turbines' labelled faults the departures rank them at an area of 0.73 and a
   model of normal behaviour at 0.66 to 0.69 without a failed sensor's readings, neither
   confirmed; the share of an event out of normal operation ranks them at 0.80 with no model.
