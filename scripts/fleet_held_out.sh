@@ -4,9 +4,10 @@
 # Each stage skips what is written, so a stage cut short is run again.
 #   C=<the declaration's commit on main> [RUN=<the card's run, fetched>] fleet_held_out.sh STAGE [FARM]
 # Stages, in order: plan, hours (behind the door), cells, zero, local, trees FARM, lay, check,
-# read, recount, farms. The card's fits come before `hours`: they read nothing held unread. A
-# rehearsal on stand-ins says REHEARSAL=<divisor>, with STARTS=<count> for fewer starts, and
-# runs the plan's pieces here with `pieces`. PY names another interpreter than the tree's.
+# read, recount, farms, and celsius beside them after the fact. The card's fits come before
+# `hours`: they read nothing held unread. A rehearsal on stand-ins says REHEARSAL=<divisor>,
+# with STARTS=<count> for fewer starts, and runs the plan's pieces here with `pieces`. PY names
+# another interpreter than the tree's.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 D=data/report/l60c
@@ -169,6 +170,8 @@ case ${1:?stage} in
   recount) $PY scripts/fleet_held_out_recount.py --rows scripts/fleet_held_out_rows.toml --read $D/read \
     --opened-by "${C:?}" ;;
   farms) kept $D/read/farms.txt $PY scripts/fleet_held_out_reading.py farms --opened-by "${C:?}" ;;
+  celsius) kept $D/read/celsius.txt $PY scripts/fleet_held_out_celsius.py \
+    --rows scripts/fleet_held_out_rows.toml --read $D/read --opened-by "${C:?}" ;;
   *) echo "unknown stage $1"; exit 2 ;;
 esac
 status=$?
